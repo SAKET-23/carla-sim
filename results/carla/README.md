@@ -85,7 +85,32 @@ Through the ROS bridge, the same full rig runs at about 2 ticks/s. So the bridge
 
 ### Sessions 2–19 (2026-11-28/29, pod `carla-g2-migration`, 11.8 h, about $3.30)
 
-Each session ran up to five CARLA servers in parallel on one pod (one server per port). The raw outputs stayed on the pod and the Mac; the final runs, charts and calibration files are in [`g2/final/`](g2/final/). Every number below comes from those files.
+Each session ran up to five CARLA servers in parallel on one pod (one server per port). The final runs, charts and calibration files are in [`g2/final/`](g2/final/). Every number below comes from those files. Earlier sessions' raw outputs are kept off the repo.
+
+What is in `g2/final/`:
+
+| Path | Contents |
+|---|---|
+| [`final_runs.csv`](g2/final/final_runs.csv) | One row per final run (28): completion, driving score, tracking errors, MPC stats, infractions |
+| [`runs/`](g2/final/runs/) | Per run: `metrics.json`, `config.json` (all parameters and their hashes), `git.txt` (commit 15e3a8c), `trace.npz` (every 0.05 s tick: pose, speeds, controls, MPC status and solve time, slacks, nearest object, the 24-D feature vector) |
+| [`replays/`](g2/final/replays/) | Animated top-down replays built from the traces (below) |
+| [`episodes/`](g2/final/episodes/) | Static per-episode plots |
+| [`integration/`](g2/final/integration/) | Integration-test JUnit reports (route, features, infractions, determinism) and the session 18/19 step tables |
+| `*_identify.json`, `friction_wet_curve.yaml` | Raw identification and friction-calibration outputs |
+
+The routes are the set in [`configs/scenarios/carla_routes.yaml`](../../configs/scenarios/carla_routes.yaml), re-picked in session 17 with the 30 m first-stop rule.
+
+#### Simulation replays
+
+Top-down replays of CARLA episodes at 4× real time, built from `trace.npz`. Blue is the ego car (Model 3 footprint), orange the nearest object, grey the driven path. The strip below shows speed and brake over the whole episode.
+
+| Expert route 0 (clean) | Expert route 8 (open finding 1: swerve, then timeout) |
+|---|---|
+| ![Expert route 0](g2/final/replays/expert_route0.gif) | ![Expert route 8](g2/final/replays/expert_route8.gif) |
+| **Wet curve** (friction drop) | **Merge deadlock** |
+| ![Wet curve](g2/final/replays/layout_wet_curve.gif) | ![Merge deadlock](g2/final/replays/layout_merge_deadlock.gif) |
+| **Town10HD** | **Expert route 5** |
+| ![Town10HD](g2/final/replays/layout_town10hd.gif) | ![Expert route 5](g2/final/replays/expert_route5.gif) |
 
 #### Result by task
 
