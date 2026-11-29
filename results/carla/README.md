@@ -22,7 +22,7 @@ Results from the phases that need a GPU.
    - [3.6 Open issues](#36-open-issues)
    - [3.7 Bugs found on real CARLA and fixed](#37-bugs-found-on-real-carla-and-fixed)
    - [3.8 Data files](#38-data-files)
-4. [G3: perception (in progress)](#g3-perception-in-progress)
+4. [G3: perception (paused for GPU budget)](#g3-perception-paused-for-gpu-budget)
 5. [Appendix: how G2 was run](#4-appendix-how-g2-was-run)
 
 ## 1. Summary
@@ -200,7 +200,7 @@ uv run python scripts/run_scenario.py --backend carla --mode A --family nominal 
     --reference-config configs/reference/carla_reference.yaml --out runs/carla
 ```
 
-## G3: perception (in progress)
+## G3: perception (paused for GPU budget)
 
 Datasets generated on two pods in parallel (RTX A5000 and RTX 4000 Ada), one CARLA server per map. Town10HD is held out as the test map.
 
@@ -224,7 +224,7 @@ The held-out town exposes a domain gap. Town10HD has elevated rail structures an
 
 Video of all 500 test frames: [`town10hd_test_segmentation.mp4`](g3/segmentation/town10hd_test_segmentation.mp4).
 
-**PointPillars detection:** training (80 epochs). Car AP on Town10HD is reported when it finishes.
+**PointPillars detection:** trained 67 of 80 epochs (loss 1.65 → 0.16), then paused when the GPU budget ran low. The epoch-67 checkpoint is saved off the pod and training can resume from it. Car AP on Town10HD is still to evaluate.
 
 | PointPillars loss | PIDNet-S loss |
 |---|---|

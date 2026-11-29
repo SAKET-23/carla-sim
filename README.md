@@ -34,7 +34,7 @@ The stack runs in two simulators:
 | Does the vehicle model match CARLA's physics? | CARLA | Steady-state yaw-rate gain within **3 %** from 8 to 16 m/s, after calibration |
 | Can the camera segmenter read CARLA scenes? | CARLA, PIDNet-S | **Yes on familiar maps** (val mIoU **91.3 %**, road 99.6 %). **Not yet on the unseen Town10HD map** (mIoU 53.4 %, road 90.1 %): a domain gap. *G3* |
 | Can LiDAR alone localise the car? | CARLA, KISS-ICP | Drift is small (RPE **0.21 %**, aligned error 0.03 m). The unaligned error is **0.34 m** against a 0.15 m target, a rigid anchor offset still to fix. *G3* |
-| Can a 3-D detector find cars in CARLA LiDAR? | CARLA, PointPillars | Training on 6,400 frames; Car AP on Town10HD is reported when it finishes. *G3* |
+| Can a 3-D detector find cars in CARLA LiDAR? | CARLA, PointPillars | Trained 67 of 80 epochs on 6,400 frames (loss 1.65 → 0.16), then paused to save budget. The checkpoint is saved; Car AP on Town10HD is still to evaluate. *G3* |
 
 ## 2. The idea
 
@@ -176,7 +176,7 @@ On familiar-looking maps it is accurate. On Town10HD it fails under elevated rai
 
 Video of 500 test frames: [`town10hd_test_segmentation.mp4`](results/carla/g3/segmentation/town10hd_test_segmentation.mp4).
 
-**Detection, PointPillars** (OpenPCDet): training, epoch 29 of 80, loss 1.65 → 0.28. **Localisation, KISS-ICP:** unaligned ATE 0.34 m over the first 100 m (target < 0.15 m); RPE 0.21 %.
+**Detection, PointPillars** (OpenPCDet): trained 67 of 80 epochs (loss 1.65 → 0.16), then paused when the GPU budget ran low. The epoch-67 checkpoint is saved and training can resume from it; Car AP on Town10HD is still to evaluate. **Localisation, KISS-ICP:** unaligned ATE 0.34 m over the first 100 m (target < 0.15 m); RPE 0.21 %.
 
 | PointPillars training loss | PIDNet-S training loss |
 |---|---|
@@ -200,7 +200,7 @@ All G3 results, dataset samples and step logs: [`results/carla/README.md`](resul
 | 0–7 | Scaffold, vehicle model and MPC, LiteSim, policy and PPO, weight-space pipeline, tracking and perception code, ROS 2 packages, CARLA backend and pod image | Done, tested on CPU |
 | G1 | GPU pod bring-up: headless CARLA with Vulkan, ROS 2, smoke tests | **Done** ([summary](results/carla/g1/g1_summary.md)) |
 | G2 | CARLA integration check and vehicle calibration | **Done**, open issues logged ([report](results/carla/README.md)) |
-| G3 | Perception: CARLA datasets, segmenter and 3-D detector training, TensorRT, LiDAR odometry accuracy | **In progress.** Datasets and segmenter done; detector training; showcase videos done ([results](results/carla/README.md#g3-perception-in-progress)) |
+| G3 | Perception: CARLA datasets, segmenter and 3-D detector training, TensorRT, LiDAR odometry accuracy | **Paused (GPU budget).** Datasets, segmenter and showcase videos done; detector at epoch 67 of 80 (checkpoint saved). Left: detector evaluation, TensorRT, tracking, latency, perception closed loop ([results](results/carla/README.md#g3-perception-in-progress)) |
 | G4 | Policy training in CARLA, nominal benchmark | Planned |
 | G5 | Out-of-distribution scenarios, weight edits and ablations in CARLA | Planned |
 
