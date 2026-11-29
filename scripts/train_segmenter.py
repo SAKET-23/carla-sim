@@ -185,7 +185,7 @@ def main(argv=None) -> None:
                     {k: v for k, v in model.state_dict().items() if not k.startswith(_AUX)}
                 )
                 miou = evaluate(eval_model, mk("val"), a.device)["miou"]
-                print(f"val mIoU {miou:.4f}", flush=True)
+                print(f"val epoch {epoch + 1} miou {miou:.4f}", flush=True)
             if miou >= best:  # no val set: the latest checkpoint wins
                 best = miou
                 save(model, a.out / "seg.pth")

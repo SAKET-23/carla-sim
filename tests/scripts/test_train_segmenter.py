@@ -30,12 +30,15 @@ def _dataset(root: Path):
         Image.fromarray(lab).save(root / f"labels/{i:06d}.png")
 
 
-def test_train_one_step_then_eval_and_strict_load(tmp_path):
+def test_train_one_step_then_eval_and_strict_load(tmp_path, capsys):
     ts = _load("train_segmenter")
     _dataset(tmp_path / "d")
+    (tmp_path / "d/ImageSets").mkdir()
+    (tmp_path / "d/ImageSets/val.txt").write_text("000000 000001\n")
     common = ["--config", str(CFG), "--data", str(tmp_path / "d"), "--out", str(tmp_path / "o")]
     ts.main([*common, "--init", "none", "--epochs", "1", "--batch", "2", "--crop", "64", "64",
              "--workers", "0", "--device", "cpu"])  # fmt: skip
+    assert "val epoch 1 miou " in capsys.readouterr().out
     ts.main([*common, "--eval", "--split", "train", "--device", "cpu"])  # no val/test split: reuse train
     res = json.loads((tmp_path / "o/eval_train.json").read_text())
     assert set(res["iou"]) >= {"road", "sky"} and 0.0 <= res["miou"] <= 1.0
