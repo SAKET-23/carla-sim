@@ -58,7 +58,8 @@ def draw_hud(
     bw, bh, y = int(w * 0.16), int(h * 0.016), py + int(h * 0.075)
     steer = float(tr["steer"][i])
     d.rectangle([px, y, px + bw, y + bh], outline=(255, 255, 255, 160))
-    d.rectangle([px + bw / 2, y, px + bw / 2 + steer * bw / 2, y + bh], fill=(90, 170, 255))
+    sx = sorted((px + bw / 2, px + bw / 2 + steer * bw / 2))  # left steer draws leftwards from the centre
+    d.rectangle([sx[0], y, sx[1], y + bh], fill=(90, 170, 255))
     d.text((px + bw + 8, y - 2), f"steer {steer:+.2f}", fill="white", font=small)
     _bar(
         d,

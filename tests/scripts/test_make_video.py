@@ -114,3 +114,10 @@ def test_end_to_end_mp4_and_gif(tmp_path):
         ).returncode
         == 0
     )
+
+
+def test_hud_draws_left_steer():
+    tr = _trace(5)
+    tr["steer"] = tr["steer"] * 0 - 0.4  # left steer: the bar runs leftwards from the centre
+    out = mv.draw_hud(Image.new("RGB", (320, 180)), tr, 2, "route", "done")
+    assert out.size == (320, 180)
