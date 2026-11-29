@@ -1,7 +1,8 @@
 backend: gt  # gt | torch | trt
 min_points: 10  # gt label rule (detection-3d.md)
-checkpoint: /workspace/checkpoints/pointpillars.pth  # torch backend (OpenPCDet checkpoint)
-engine: /workspace/engines/pointpillars.plan  # trt backend
+checkpoint: /workspace/models/checkpoints/pointpillars.pth  # torch backend (OpenPCDet checkpoint)
+onnx: /workspace/models/onnx/pointpillars.onnx
+engine: /workspace/models/engines/rtx-4000-ada/pointpillars.plan  # trt backend
 device: cuda
 pillars:  # detection-3d.md §3; same values as PillarConfig defaults
   pc_range: [-51.2, -51.2, -1.0, 51.2, 51.2, 5.0]

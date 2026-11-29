@@ -54,6 +54,13 @@ def test_encode_decode_roundtrip():
     np.testing.assert_allclose(decode_boxes(encode_boxes(boxes, anchors), anchors), boxes, atol=1e-5)
 
 
+def test_box_coding_matches_openpcdet_residual_coder():
+    anchor = np.array([[10.0, 2.0, 0.78, 3.9, 1.6, 1.56, 0.0]])
+    box = decode_boxes(np.array([[0.1, 0.2, 0.5, 0.0, 0.0, np.log(2.0), 0.0]]), anchor)[0]
+    assert box[2] == pytest.approx(0.5 * 1.56 + 0.78)  # zg = zt * ha + za
+    assert box[5] == pytest.approx(3.12)
+
+
 def test_postprocess_nms_keeps_best_of_overlapping():
     anchors = np.array(
         [

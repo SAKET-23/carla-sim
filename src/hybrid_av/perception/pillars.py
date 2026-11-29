@@ -87,7 +87,10 @@ def voxelize(points: np.ndarray, cfg: PillarConfig) -> tuple[np.ndarray, np.ndar
 
 
 def make_anchors(cfg: PillarConfig, grid_hw: tuple[int, int]) -> np.ndarray:
-    """(H*W*A, 7) x, y, z, l, w, h, yaw; layout (H, W, class, rotation)."""
+    """(H*W*A, 7) x, y, z, l, w, h, yaw; layout (H, W, class, rotation).
+
+    Cell-centred (x0 + (i + 0.5) * stride), so the OpenPCDet config must set `align_center: True`; z is the box
+    centre (OpenPCDet's anchor_bottom_heights = z_centre - h/2)."""
     h, w = grid_hw
     x0, y0, _, x1, y1, _ = cfg.pc_range
     xs = x0 + (np.arange(w) + 0.5) * (x1 - x0) / w
@@ -111,7 +114,7 @@ def encode_boxes(boxes: np.ndarray, anchors: np.ndarray) -> np.ndarray:
         [
             (xg - xa) / diag,
             (yg - ya) / diag,
-            (zg + hg / 2 - za - ha / 2) / ha,
+            (zg - za) / ha,  # box centres, no h/2 term: OpenPCDet ResidualCoder
             np.log(lg / la),
             np.log(wg / wa),
             np.log(hg / ha),
@@ -124,15 +127,14 @@ def decode_boxes(deltas: np.ndarray, anchors: np.ndarray) -> np.ndarray:
     xa, ya, za, la, wa, ha, ra = anchors.T
     xt, yt, zt, lt, wt, ht, rt = deltas.T
     diag = np.hypot(la, wa)
-    hg = np.exp(ht) * ha
     return np.column_stack(
         [
             xt * diag + xa,
             yt * diag + ya,
-            zt * ha + za + ha / 2 - hg / 2,
+            zt * ha + za,
             np.exp(lt) * la,
             np.exp(wt) * wa,
-            hg,
+            np.exp(ht) * ha,
             rt + ra,
         ]
     )

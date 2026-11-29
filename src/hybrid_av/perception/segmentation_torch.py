@@ -35,14 +35,17 @@ class TorchSegmenter:
 
 
 def load_segmentation_model(cfg: dict) -> nn.Module:
-    """Build `cfg["name"]` (segmentation.md) and load `cfg["weights"]`. Backends are imported lazily; both are
-    unverified on the Mac (PIDNet repo on PYTHONPATH, HF transformers on the pod)."""
+    """Build `cfg["name"]` (segmentation.md) and load `cfg["weights"]`. Backends are imported lazily (HF transformers
+    for segformer is pod-only)."""
     name = cfg["name"]
     if name == "pidnet_s":
-        from models.pidnet import get_pred_model  # PIDNet repo (XuJiacong/PIDNet), not a dependency
+        from hybrid_av.perception.pidnet.pidnet import get_pred_model  # vendored XuJiacong/PIDNet
 
         model = get_pred_model("pidnet_s", len(TRAIN_CLASSES))
-        model.load_state_dict(torch.load(cfg["weights"], map_location="cpu"))
+        sd = torch.load(cfg["weights"], map_location="cpu")
+        sd = sd.get("state_dict", sd)
+        # training builds the aux-head variant; inference has no seghead_p / seghead_d
+        model.load_state_dict({k: v for k, v in sd.items() if not k.startswith(("seghead_p", "seghead_d"))})
         return model
     if name == "segformer_b0":
         from transformers import SegformerForSemanticSegmentation

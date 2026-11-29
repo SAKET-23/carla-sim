@@ -156,6 +156,7 @@ def test_factory_builds_torch_detector_from_yaml_pillars(tmp_path):
 
 @pytest.mark.gpu
 def test_trt_detector_runs_on_gpu(built_engine_path):
+    pytest.importorskip("tensorrt")
     from hybrid_av.perception.detection_trt import TrtDetector
 
     assert isinstance(TrtDetector(built_engine_path, CFG)(np.zeros((0, 4), np.float32)), list)

@@ -60,6 +60,7 @@ def test_build_engine_module_is_lazy():
 
 @pytest.mark.gpu
 def test_build_engine_on_gpu(tmp_path):
+    pytest.importorskip("tensorrt")
     from hybrid_av.perception.build_engine import build_engine
 
     m = nn.Sequential(nn.Conv2d(3, 5, 1)).eval()
