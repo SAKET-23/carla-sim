@@ -1,0 +1,116 @@
+import importlib.util
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from hybrid_av.eval.recorder import Recorder, to_rgb, write_rig
+from hybrid_av.sim.carla_backend.sensors import load_rig
+
+_SPEC = importlib.util.spec_from_file_location(
+    "make_video", Path(__file__).resolve().parents[2] / "scripts/make_video.py"
+)
+mv = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(mv)
+
+
+def _trace(n):
+    z = np.zeros(n)
+    inf = np.zeros(n, np.int8)
+    inf[n - 1] = 4
+    return {"t": np.arange(n) * 0.05, "vx": z + 10, "steer": z + 0.2, "throttle": z + 0.5, "brake": z,
+            "route_s": np.linspace(0, 100, n), "solve_ms": z + 15, "infraction": inf}  # fmt: skip
+
+
+def _fake_run(tmp_path, n=30, every=2):
+    run = tmp_path / "run"
+    for k in range(0, n, every):
+        (run / "chase").mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (320, 180), (k * 8 % 255, 90, 90)).save(run / "chase" / f"{k:06d}.jpg")
+    rows = (
+        ["view,file,tick,sim_time,carla_frame"]
+        + [f"chase,chase/{k:06d}.jpg,{k},{k * 0.05:.4f},{100 + k}" for k in range(0, n, every)]
+        + [f"chase,chase/{n:06d}.jpg,{n},{n * 0.05:.4f},{100 + n}"]
+    )  # last obs: no trace row
+    (run / "frames.csv").write_text("\n".join(rows) + "\n")
+    np.savez(run / "trace.npz", **_trace(n))
+    (run / "metrics.json").write_text(
+        json.dumps({"scenario": "nominal", "seed": 0, "route_completion": 1.0, "driving_score": 99.0})
+    )
+    return run
+
+
+def test_load_frames_aligns_ticks_and_drops_untraced(tmp_path):
+    run = _fake_run(tmp_path)
+    fr = mv.load_frames(run, "chase", 30)
+    assert [t for _, t, _ in fr] == list(range(0, 30, 2))
+    assert all(abs(st - t * 0.05) < 1e-9 for _, t, st in fr)
+
+
+def test_hud_draws_and_flags_infraction(tmp_path):
+    base = Image.new("RGB", (640, 360), (40, 40, 40))
+    tr = _trace(10)
+    calm = mv.draw_hud(base, tr, 0, "t", "f")
+    flagged = mv.draw_hud(base, tr, 9, "t", "f", pip=base)
+    assert calm.size == (640, 360) and calm.tobytes() != base.tobytes()
+    assert flagged.tobytes() != calm.tobytes()
+
+
+def test_ffmpeg_cmd_flags():
+    cmd = mv.ffmpeg_cmd("x/%06d.jpg", 10.0, Path("o.mp4"))
+    assert {"libx264", "yuv420p", "+faststart"} <= set(cmd) and cmd[cmd.index("-crf") + 1] == "23"
+
+
+def test_recorder_saves_every_kth_tick_and_skips_missing(tmp_path):
+    class Img:
+        height, width, raw_data = 4, 6, bytes(4 * 6 * 4)
+
+    class Sim:
+        last_frame = 7
+        last_sensor_data = {"chase": Img()}  # noqa: RUF012
+
+        def reset(self, sc):
+            return SimpleNamespace(ego=SimpleNamespace(t=0.0))
+
+        def step(self, cmd):
+            self.last_sensor_data = {"chase": None} if self.k == 2 else {"chase": Img()}
+            return None, SimpleNamespace(sim_time=0.05)
+
+        k = 0
+
+        def close(self):
+            pass
+
+    sim = Sim()
+    rec = Recorder(sim, tmp_path / "rec", ["chase"], every=2)
+    rec.reset(None)
+    for _ in range(4):
+        sim.k = rec.k + 1
+        rec.step(None)
+    rec.close()
+    lines = (tmp_path / "rec/frames.csv").read_text().splitlines()[1:]
+    assert [ln.split(",")[2] for ln in lines] == ["0", "4"]
+    assert to_rgb(Img()).size == (6, 4)
+
+
+def test_write_rig_loads_with_flipped_pitch(tmp_path):
+    specs = load_rig(write_rig(tmp_path / "rig.yaml", ["chase", "bev"]))
+    assert [s.id for s in specs] == ["chase", "bev"] and specs[0].x == -6.5 and specs[1].z == 40.0
+
+
+@pytest.mark.skipif(not Path(mv.FFMPEG).exists(), reason="no ffmpeg")
+def test_end_to_end_mp4_and_gif(tmp_path):
+    run = _fake_run(tmp_path, n=60, every=2)  # 30 frames
+    out, gif = tmp_path / "o.mp4", tmp_path / "o.gif"
+    mv.main(["--run", str(run), "--out", str(out), "--preview-gif", str(gif)])
+    assert out.stat().st_size > 1000 and 0 < gif.stat().st_size <= 6_000_000
+    assert (
+        subprocess.run(
+            [mv.FFMPEG, "-v", "error", "-i", str(out), "-f", "null", "-"], check=False, capture_output=True
+        ).returncode
+        == 0
+    )

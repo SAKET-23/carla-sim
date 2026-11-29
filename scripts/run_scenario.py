@@ -4,6 +4,7 @@ import argparse
 import dataclasses
 import json
 import math
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -13,6 +14,7 @@ import numpy as np
 from hybrid_av.config import load_dataclass, make_run_dir
 from hybrid_av.eval.metrics import steady_state_metrics
 from hybrid_av.eval.plots import plot_episode
+from hybrid_av.eval.recorder import Recorder, write_rig
 from hybrid_av.eval.runner import run_episode
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
@@ -105,7 +107,21 @@ def main() -> None:
     ap.add_argument(
         "--mode", choices=["A", "C"], default="C", help="A: no rendering, no sensors; C: full sensor rig"
     )
+    ap.add_argument(
+        "--record", type=Path, metavar="DIR",
+        help="CARLA only: save rendered camera frames + frames.csv + trace/metrics to DIR "
+        "(turns rendering on and replaces the sensor rig with the recording cameras; slower, see make_video.py)",
+    )  # fmt: skip
+    ap.add_argument("--record-views", default="chase", help="comma list from: chase, bev")
+    ap.add_argument(
+        "--record-every", type=int, default=2, help="save every k-th tick (2 = 10 fps at dt 0.05)"
+    )
     a = ap.parse_args()
+    views = a.record_views.split(",")
+    if a.record and a.backend != "carla":
+        ap.error("--record needs --backend carla")
+    if a.record and not set(views) <= {"chase", "bev"}:
+        ap.error("--record-views: chase and/or bev")
     if a.source == "constant":
         source = ConstantAction()
     elif a.source == "expert":
@@ -121,14 +137,18 @@ def main() -> None:
     sc = make_scenario(a.family, a.seed)
     if a.backend == "carla":
         sc = carla_scenario(sc, a.family, a.seed, a.town, a.route_set, a.route_index)
+        if a.record:  # --record overrides --mode: cameras need rendering
+            a.record.mkdir(parents=True, exist_ok=True)
+            sensors, no_rendering = write_rig(a.record / "rig.yaml", views), False
+        else:
+            sensors, no_rendering = (None if a.mode == "A" else RIG), a.mode == "A"
         sim = CarlaSim(
             CarlaSimConfig(
-                town=sc.carla_route["town"],
-                quality=a.quality,
-                sensors=None if a.mode == "A" else RIG,
-                no_rendering=a.mode == "A",
+                town=sc.carla_route["town"], quality=a.quality, sensors=sensors, no_rendering=no_rendering
             )
         )
+        if a.record:
+            sim = Recorder(sim, a.record, views, a.record_every)
     else:
         sim = LiteSim(params, lm)
     sim = Measured(sim, a.ticks)
@@ -162,6 +182,9 @@ def main() -> None:
     meta.update(steady_state_metrics(res.trace, sc, sim.dt))
     (d / "metrics.json").write_text(json.dumps(meta, indent=2))
     plot_episode(res, route, d / "episode.png")
+    if a.record:  # make the record dir self-contained for make_video.py
+        for name in ("trace.npz", "metrics.json"):
+            shutil.copy(d / name, a.record / name)
     print(
         f"{a.family} seed {a.seed} {a.source}: completion {res.route_completion:.3f} "
         f"infractions { {k: v for k, v in res.infractions.items() if v} } "
