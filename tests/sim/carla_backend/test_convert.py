@@ -112,3 +112,18 @@ def test_module_does_not_import_carla():
     import sys
 
     assert "carla" not in sys.modules
+
+
+def test_bbox_z_is_relative_to_ego_world_z():
+    from hybrid_av.types import EgoState, ObjectClass
+
+    ego = EgoState(t=0, x=0, y=0, psi=0, vx=0, vy=0, r=0)
+    b = C.bbox_to_box3d(
+        NS(location=NS(x=10, y=0, z=5.8), rotation=NS(yaw=0, pitch=0, roll=0)),
+        NS(x=2.0, y=1.0, z=0.75),
+        NS(x=0, y=0, z=0),
+        ego,
+        cls=ObjectClass.CAR,
+        ego_z=5.0,
+    )
+    assert b.z == pytest.approx(0.8)

@@ -64,3 +64,10 @@ def test_seg_pair(tmp_path):
     SegWriter(tmp_path).write_pair(1, np.zeros((2, 2, 3), np.uint8), tags)
     lab = np.array(Image.open(tmp_path / "labels/000001.png"))
     assert lab.tolist() == [[CARLA_TAG_TO_TRAIN[1], CARLA_TAG_TO_TRAIN[24]], [CARLA_TAG_TO_TRAIN[14], 255]]
+
+
+def test_split_appends_without_duplicates(tmp_path):
+    w = DetectionWriter(tmp_path)
+    w.write_split("train", [0, 1])
+    w.write_split("train", [1, 2])
+    assert (tmp_path / "ImageSets/train.txt").read_text().split() == ["000000", "000001", "000002"]

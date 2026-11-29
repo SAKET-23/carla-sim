@@ -7,11 +7,14 @@ The server's quality level is not readable through the API: start_carla.sh write
 """
 
 import argparse
+import os
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
 
+from hybrid_av.perception.datasets.carla_kitti_writer import append_meta
 from hybrid_av.perception.datasets.carla_seg_writer import SegWriter
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig, carla_session
 from hybrid_av.sim.carla_backend.traffic import open_collector
@@ -25,6 +28,10 @@ def check_quality(quality: str, directory: Path, port: int) -> None:
     if got != quality:
         print(f"refusing to run: {f} says {got!r}, --quality is {quality!r} (ECC-26)", file=sys.stderr)
         sys.exit(2)
+
+
+def session_dt(a) -> float:
+    return CarlaSimConfig().dt  # fixed_delta_seconds of the session
 
 
 def main(argv=None) -> None:
@@ -41,7 +48,7 @@ def main(argv=None) -> None:
     ap.add_argument("--walkers", type=int, default=40)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--host", default="localhost")
-    ap.add_argument("--port", type=int, default=2000)
+    ap.add_argument("--port", type=int, default=int(os.environ.get("CARLA_PORT", "2000")))
     a = ap.parse_args(argv)
     check_quality(a.quality, a.quality_dir, a.port)
     writer = SegWriter(a.out)
@@ -50,25 +57,39 @@ def main(argv=None) -> None:
     for town in a.towns.split(","):
         with carla_session(CarlaSimConfig(host=a.host, port=a.port, town=town, seed=a.seed)) as session:
             c = open_collector(
-                session, RIG, ["camera_front", "camera_front_semantic"], a.seed, a.vehicles, a.walkers
-            )
-            saved = 0
-            for k in range(a.warmup + a.frames_per_town * a.stride):
-                _, data = c.tick()
-                rgb_d, sem_d = data["camera_front"], data["camera_front_semantic"]
-                if k < a.warmup or (k - a.warmup) % a.stride or rgb_d is None or sem_d is None:
+                session, RIG, ["camera_front", "camera_front_semantic"], a.seed, a.vehicles, a.walkers,
+                sensor_tick=(a.stride - 0.5) * session_dt(a),
+            )  # fmt: skip
+            # cameras render only every stride ticks (half a tick early so float error cannot skip one), so
+            # only collect on ticks where they fire; the first fire's phase is unknown, so a miss retries next tick
+            saved, ticks, t0, nxt, town_ids, tags_seen = 0, 0, time.monotonic(), a.warmup, [], set()
+            while saved < a.frames_per_town and ticks < a.warmup + (a.frames_per_town + 1) * a.stride:
+                _, data = c.tick(collect=ticks >= nxt)
+                ticks += 1
+                if data is None:
                     continue
+                rgb_d, sem_d = data["camera_front"], data["camera_front_semantic"]
+                if rgb_d is None or sem_d is None:
+                    nxt = ticks
+                    continue
+                nxt = ticks - 1 + a.stride
                 if saved % 100 == 0:
                     c.set_weather(saved // 100)
                 bgra = np.frombuffer(rgb_d.raw_data, np.uint8).reshape(rgb_d.height, rgb_d.width, 4)
                 tags = np.frombuffer(sem_d.raw_data, np.uint8).reshape(sem_d.height, sem_d.width, 4)[
                     :, :, 2
                 ]  # ECC-31
+                tags_seen.update(np.unique(tags).tolist())
                 writer.write_pair(idx0 + n, bgra[:, :, 2::-1], tags)
+                append_meta(a.out, idx0 + n, town, a.split)
+                town_ids.append(idx0 + n)
                 n += 1
                 saved += 1
-        print(f"{town}: {saved} frames")
-    (a.out / f"{a.split}.txt").write_text("".join(f"{i:06d}\n" for i in range(idx0, idx0 + n)))
+        writer.write_split(a.split, town_ids)  # per town: a crash keeps the finished towns
+        writer.flush_hist(a.split)
+        print(
+            f"{town}: {saved} frames, {ticks / (time.monotonic() - t0):.2f} ticks/s, semantic tags {sorted(tags_seen)}"
+        )
 
 
 if __name__ == "__main__":

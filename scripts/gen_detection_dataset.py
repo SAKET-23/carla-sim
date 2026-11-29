@@ -7,13 +7,15 @@ asynchronous mode. Boxes and scan come from the same snapshot frame (ECC-30).
 
 import argparse
 import math
+import os
+import time
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 from hybrid_av.perception.classes import CARLA_ACTOR_TO_CLASS
-from hybrid_av.perception.datasets.carla_kitti_writer import DetectionWriter
+from hybrid_av.perception.datasets.carla_kitti_writer import DetectionWriter, append_meta
 from hybrid_av.sim.carla_backend import convert
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig, carla_session
 from hybrid_av.sim.carla_backend.traffic import open_collector
@@ -51,6 +53,9 @@ def label_boxes(world, ego, snap, pts: np.ndarray) -> list:
     state = convert.ego_from_actor(
         e.get_transform(), e.get_velocity(), e.get_angular_velocity(), e.get_acceleration(), 0.0, lambda p: p
     )
+    ego_z = (
+        e.get_transform().location.z
+    )  # points are in base_link: boxes must be relative to the ego's world z
     boxes = []
     for actor in world.get_actors():
         if actor.id == ego.id or not actor.type_id.startswith(("vehicle.", "walker.")):
@@ -60,7 +65,7 @@ def label_boxes(world, ego, snap, pts: np.ndarray) -> list:
         if at is None or cls == ObjectClass.UNKNOWN:
             continue
         box = actor.bounding_box
-        b = convert.bbox_to_box3d(at.get_transform(), box.extent, box.location, state, cls)
+        b = convert.bbox_to_box3d(at.get_transform(), box.extent, box.location, state, cls, ego_z)
         if math.hypot(b.x, b.y) <= RANGE and points_in_box(pts, b) >= MIN_POINTS:
             boxes.append(b)
     return boxes
@@ -99,33 +104,45 @@ def main(argv=None) -> None:
     ap.add_argument("--walkers", type=int, default=40)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--host", default="localhost")
-    ap.add_argument("--port", type=int, default=2000)
+    ap.add_argument("--port", type=int, default=int(os.environ.get("CARLA_PORT", "2000")))
+    ap.add_argument(
+        "--no-rendering",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="no_rendering_mode: ray-cast LiDAR needs no rendering",
+    )
     a = ap.parse_args(argv)
     writer = DetectionWriter(a.out)
     idx0 = len(list((a.out / "points").glob("*.npy")))  # val/test runs append to the same directory
-    indices, checks = [], 0
+    n, checks = 0, 0
     for town in a.towns.split(","):
-        with carla_session(CarlaSimConfig(host=a.host, port=a.port, town=town, seed=a.seed)) as session:
+        with carla_session(
+            CarlaSimConfig(host=a.host, port=a.port, town=town, seed=a.seed, no_rendering=a.no_rendering)
+        ) as session:
             c = open_collector(session, RIG, ["lidar"], a.seed, a.vehicles, a.walkers)
-            saved = 0
+            saved, ticks, t0 = 0, 0, time.monotonic()
+            town_ids = []
             for k in range(a.warmup + a.frames_per_town * a.stride):
                 snap, data = c.tick()
+                ticks += 1
                 if k < a.warmup or (k - a.warmup) % a.stride or data["lidar"] is None:
                     continue
                 if saved % 100 == 0:
                     c.set_weather(saved // 100)
                 pts = lidar_in_base(data["lidar"], c.specs[0])
                 boxes = label_boxes(session.world, c.ego, snap, pts)
-                idx = idx0 + len(indices)
+                idx = idx0 + n
                 writer.write_frame(idx, pts, boxes)
-                indices.append(idx)
+                append_meta(a.out, idx, town, a.split)
+                town_ids.append(idx)
+                n += 1
                 saved += 1
                 if checks < a.render_check:
                     (a.out / "render_check").mkdir(exist_ok=True)
                     bev_png(pts, boxes, a.out / f"render_check/{idx:06d}.png")
                     checks += 1
-        print(f"{town}: {saved} frames")
-    writer.write_split(a.split, indices)
+        writer.write_split(a.split, town_ids)  # per town: a crash keeps the finished towns
+        print(f"{town}: {saved} frames, {ticks / (time.monotonic() - t0):.2f} ticks/s")
 
 
 if __name__ == "__main__":

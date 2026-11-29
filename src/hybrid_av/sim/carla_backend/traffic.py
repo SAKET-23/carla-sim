@@ -1,7 +1,7 @@
 """A driving ego with Traffic Manager traffic and walkers, for dataset generation. `carla` is imported lazily."""
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from hybrid_av.sim.carla_backend.sensors import SensorQueues, SensorSpec, load_rig, spawn_rig
@@ -17,11 +17,12 @@ class Collector:
     queues: SensorQueues
     specs: list[SensorSpec]
 
-    def tick(self):
-        """Advance one tick; returns (snapshot, frame-matched sensor data of that snapshot)."""
+    def tick(self, collect: bool = True):
+        """Advance one tick; returns (snapshot, frame-matched sensor data of that snapshot).
+        `collect=False` skips the wait (data None): for ticks where sensors with a `sensor_tick` stay silent."""
         self.session.world.tick()
         snap = self.session.world.get_snapshot()
-        return snap, self.queues.collect(snap.frame, _SENSOR_TIMEOUT)
+        return snap, (self.queues.collect(snap.frame, _SENSOR_TIMEOUT) if collect else None)
 
     def set_weather(self, index: int) -> None:
         import carla
@@ -31,7 +32,13 @@ class Collector:
 
 
 def open_collector(
-    session, rig: Path, sensor_ids: list[str], seed: int, n_vehicles: int = 30, n_walkers: int = 40
+    session,
+    rig: Path,
+    sensor_ids: list[str],
+    seed: int,
+    n_vehicles: int = 30,
+    n_walkers: int = 40,
+    sensor_tick: float | None = None,
 ) -> Collector:
     """Spawn an autopilot ego with the chosen sensors of the rig, `n_vehicles` TM vehicles and `n_walkers` walkers.
     Everything is tracked in `session.actors`, so the session's cleanup destroys it."""
@@ -47,6 +54,8 @@ def open_collector(
     session.actors.append(ego)
     ego.set_autopilot(True, tm.get_port())
     specs = [s for s in load_rig(rig) if s.id in sensor_ids]
+    if sensor_tick is not None:  # sensors then render only every `sensor_tick` s of simulation time
+        specs = [replace(s, attributes={**s.attributes, "sensor_tick": str(sensor_tick)}) for s in specs]
     queues = SensorQueues([s.id for s in specs], multi=())
     spawn_rig(session, ego, specs, queues)
 
@@ -59,6 +68,7 @@ def open_collector(
 
     walkers = bp_lib.filter("walker.pedestrian.*")
     controller_bp = bp_lib.find("controller.ai.walker")
+    walking = []
     for _ in range(n_walkers):
         loc = (
             world.get_random_location_from_navigation()
@@ -69,7 +79,12 @@ def open_collector(
         session.actors.append(walker)
         controller = world.spawn_actor(controller_bp, carla.Transform(), attach_to=walker)
         session.actors.append(controller)
+        walking.append(controller)
+    world.tick()  # controllers must exist in a ticked world before start()
+    for controller in walking:
         controller.start()
-        controller.go_to_location(world.get_random_location_from_navigation())
+        target = world.get_random_location_from_navigation()
+        if target is not None:
+            controller.go_to_location(target)
         controller.set_max_speed(1.4)
     return Collector(session, ego, queues, specs)

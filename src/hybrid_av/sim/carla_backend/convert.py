@@ -113,11 +113,14 @@ def mount_to_carla(x, y, z, yaw):
     return (x, -y, z), lib_to_yaw(yaw)
 
 
-def bbox_to_box3d(actor_transform, bbox_extent, bbox_location, ego: EgoState, cls) -> Box3D:
+def bbox_to_box3d(
+    actor_transform, bbox_extent, bbox_location, ego: EgoState, cls, ego_z: float = 0.0
+) -> Box3D:
+    # ego_z: the ego actor's world z; box z is relative to it, like base_link points
     o = object_from_actor(0, "", actor_transform, bbox_extent, bbox_location, _ZERO, number_of_wheels=4)
     x, y = world_to_base(np.array([o.x, o.y]), ego)
     return Box3D(
-        x=float(x), y=float(y), z=o.z, length=o.length, width=o.width, height=o.height,
+        x=float(x), y=float(y), z=o.z - ego_z, length=o.length, width=o.width, height=o.height,
         yaw=wrap_angle(o.yaw - ego.psi), cls=cls, score=1.0,
     )  # fmt: skip
 

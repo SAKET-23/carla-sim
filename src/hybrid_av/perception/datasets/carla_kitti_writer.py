@@ -17,6 +17,22 @@ _NAME = {
 _CLASS = {"Car": ObjectClass.CAR, "Pedestrian": ObjectClass.PEDESTRIAN, "Cyclist": ObjectClass.CYCLIST}
 
 
+def append_ids(path: Path, indices: Sequence[int]) -> None:
+    """Add `indices` to a split file (one id per line), keeping what is there and skipping duplicates."""
+    have = path.read_text().split() if path.exists() else []
+    new = [f"{i:06d}" for i in indices if f"{i:06d}" not in have]
+    path.write_text("".join(f"{i}\n" for i in have + new))
+
+
+def append_meta(root: Path, idx: int, town: str, split: str) -> None:
+    """One `idx,town,split` row per saved frame (header written once), to check Town10HD is test-only."""
+    f = Path(root) / "meta.csv"
+    with f.open("a") as fh:
+        if fh.tell() == 0:
+            fh.write("idx,town,split\n")
+        fh.write(f"{idx},{town},{split}\n")
+
+
 class DetectionWriter:
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
@@ -32,7 +48,7 @@ class DetectionWriter:
         (self.root / f"labels/{idx:06d}.txt").write_text("".join(lines))
 
     def write_split(self, name: str, indices: Sequence[int]) -> None:
-        (self.root / f"ImageSets/{name}.txt").write_text("".join(f"{i:06d}\n" for i in indices))
+        append_ids(self.root / f"ImageSets/{name}.txt", indices)
 
 
 def read_labels(path: Path) -> list[Box3D]:
