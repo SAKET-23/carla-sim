@@ -1,4 +1,4 @@
-# Hybrid Autonomy: MPC + a 5,955-parameter policy you can edit by hand
+# Hybrid Autonomy: MPC-Shielded Driving with Editable Neural Policies
 
 [![ci](https://github.com/SAKET-23/carla-sim/actions/workflows/ci.yml/badge.svg)](https://github.com/SAKET-23/carla-sim/actions/workflows/ci.yml)
 [![ros](https://github.com/SAKET-23/carla-sim/actions/workflows/ros.yml/badge.svg)](https://github.com/SAKET-23/carla-sim/actions/workflows/ros.yml)
