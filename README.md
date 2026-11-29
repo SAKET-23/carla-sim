@@ -32,6 +32,9 @@ The stack runs in two simulators:
 | Does the MPC drive real CARLA routes? | CARLA, 10 routes | **Yes.** 10/10 routes complete with a constant-action policy, and 9/10 with zero infractions under the rule-based expert |
 | How well does the MPC track the route in CARLA? | CARLA, 5 routes | Cross-track error **0.001–0.052 m**, no solver fallbacks |
 | Does the vehicle model match CARLA's physics? | CARLA | Steady-state yaw-rate gain within **3 %** from 8 to 16 m/s, after calibration |
+| Can the camera segmenter read CARLA scenes? | CARLA, PIDNet-S | **Yes on familiar maps** (val mIoU **88.2 %**, road 99.2 %). **Not yet on the unseen Town10HD map** (mIoU 49.3 %, road 89.9 %): a domain gap. *G3, training in progress* |
+| Can LiDAR alone localise the car? | CARLA, KISS-ICP | Drift is small (RPE **0.21 %**, aligned error 0.03 m). The unaligned error is **0.34 m** against a 0.15 m target, a rigid anchor offset still to fix. *G3* |
+| Can a 3-D detector find cars in CARLA LiDAR? | CARLA, PointPillars | Training on 6,400 frames; Car AP on Town10HD is reported when it finishes. *G3* |
 
 ## 2. The idea
 
@@ -105,7 +108,7 @@ The wet curve keeps a driving score of 100 because the MPC shield prevents a cra
 ## 5. Results in CARLA
 
 **Setup:**
-- CARLA 0.9.16 in synchronous mode (0.05 s steps) on a RunPod RTX 4000 Ada (20 GB);
+- CARLA 0.9.16 in synchronous mode (0.05 s steps) on RunPod GPUs: RTX 4000 Ada (20 GB) and RTX A5000 (24 GB), with two pods in parallel in G3;
 - the vehicle model calibrated to CARLA's Tesla Model 3;
 - up to five CARLA servers in parallel on one pod.
 
@@ -118,7 +121,7 @@ Full report, including calibration, performance, the bugs found and the session 
 | Test | Runs | Result | Pass bar |
 |---|---|---|---|
 | Constant action + MPC, nominal routes | 10 | **10/10** complete, no collisions | ≥ 9/10 |
-| Expert + MPC, nominal routes | 10 | **9/10** complete with zero infractions (route 8: timeout, see 5.4) | ≥ 9/10 |
+| Expert + MPC, nominal routes | 10 | **9/10** complete with zero infractions (route 8: timeout, see 5.5) | ≥ 9/10 |
 | MPC tracking (routes 0–4) | 5 | cross-track **0.001–0.052 m**, heading ≤ 1.42° on 4 of 5 (1.74° on route 3), 0 fallbacks | < 0.12 m, < 1.5° |
 | Wet curve, merge deadlock, Town10HD (expert) | 3 | all complete, driving score 100 | complete |
 
@@ -149,11 +152,46 @@ All six replays are in [`results/carla/g2/final/replays/`](results/carla/g2/fina
 |---|---|
 | ![Expert route 0](results/carla/g2/final/replays/expert_route0.gif) | ![Expert route 8](results/carla/g2/final/replays/expert_route8.gif) |
 
-### 5.4 Open issues
+### 5.4 Perception (G3, in progress)
+
+Datasets were generated in CARLA with one server per map, across two pods. Town10HD is held out for testing.
+
+| Dataset | Train (Town01, 03, 04, 05) | Val (Town02) | Test (Town10HD) |
+|---|---|---|---|
+| Detection: LiDAR with 3-D boxes | 6,400 frames | 800 | 1,000 |
+| Segmentation: camera with CARLA labels | 6,000 frames | 800 | 1,000 |
+
+**Segmentation, PIDNet-S** (trained from scratch, checkpoint at epoch 66 of 120):
+
+| Split | Road IoU (bar ≥ 95 %) | Vehicle IoU | mIoU (goal ≥ 70 %) |
+|---|---|---|---|
+| Val, Town02 | **99.2 %** ✅ | 96.6 % | **88.2 %** ✅ |
+| Test, Town10HD (unseen) | 89.9 % ❌ | 28.9 % | 49.3 % ❌ |
+
+On familiar-looking maps it is accurate. On Town10HD it fails under elevated rail structures the training maps never show: there it labels the road as an obstacle. More varied training maps and colour augmentation are the planned fix.
+
+| Typical Town10HD test frame: camera, prediction, ground truth | Worst frame, under the elevated rail |
+|---|---|
+| ![median](results/carla/g3/segmentation/test_median.jpg) | ![worst](results/carla/g3/segmentation/test_worst.jpg) |
+
+Video of 500 test frames: [`town10hd_test_segmentation.mp4`](results/carla/g3/segmentation/town10hd_test_segmentation.mp4).
+
+**Detection, PointPillars** (OpenPCDet): training, epoch 29 of 80, loss 1.65 → 0.28. **Localisation, KISS-ICP:** unaligned ATE 0.34 m over the first 100 m (target < 0.15 m); RPE 0.21 %.
+
+| PointPillars training loss | PIDNet-S training loss |
+|---|---|
+| ![pointpillars](results/carla/g3/training/pointpillars_loss.png) | ![pidnet](results/carla/g3/training/pidnet_loss.png) |
+
+All G3 results, dataset samples and step logs: [`results/carla/README.md`](results/carla/README.md#g3-perception-in-progress).
+
+### 5.5 Open issues
 
 1. **The MPC can swerve instead of braking.** On expert route 8, a crossing car passed about 4 m ahead. The obstacle constraint went into slack, and the MPC steered out of the lane by 2.7 m instead of braking. This happened in 1 of 20 runs. It must be fixed before G4.
 2. **MPC solve time** is 15.1 ms at the median on the pod CPU, against a 10 ms target.
-3. **The ROS bridge is slow with the full sensor rig.** It runs at about 2 ticks/s through ROS, against 7.95 ticks/s for the same rig without ROS. The bridge's handling of camera messages is the bottleneck, not the GPU.
+3. **The ROS bridge is slow with the full sensor rig.** It runs at about 2 ticks/s through ROS, against 7.95 ticks/s for the same rig without ROS. The bridge's handling of camera messages is the bottleneck, not the GPU. A fix is committed and still to measure.
+4. **Segmentation domain gap** on the unseen Town10HD: mIoU 49 % against 88 % on val.
+5. **KISS-ICP anchor offset:** 0.34 m unaligned error against the 0.15 m target.
+6. **Pedestrians are rare in the LiDAR dataset:** 12 boxes in train, against 9,533 cars. Car AP is the pass bar; pedestrian AP will not be meaningful.
 
 ## 6. Project status
 
@@ -162,7 +200,7 @@ All six replays are in [`results/carla/g2/final/replays/`](results/carla/g2/fina
 | 0–7 | Scaffold, vehicle model and MPC, LiteSim, policy and PPO, weight-space pipeline, tracking and perception code, ROS 2 packages, CARLA backend and pod image | Done, tested on CPU |
 | G1 | GPU pod bring-up: headless CARLA with Vulkan, ROS 2, smoke tests | **Done** ([summary](results/carla/g1/g1_summary.md)) |
 | G2 | CARLA integration check and vehicle calibration | **Done**, open issues logged ([report](results/carla/README.md)) |
-| G3 | Perception: CARLA dataset, segmenter and 3-D detector training, TensorRT, LiDAR odometry accuracy | Next |
+| G3 | Perception: CARLA datasets, segmenter and 3-D detector training, TensorRT, LiDAR odometry accuracy | **In progress.** Datasets done; segmenter and detector training; showcase videos done ([results](results/carla/README.md#g3-perception-in-progress)) |
 | G4 | Policy training in CARLA, nominal benchmark | Planned |
 | G5 | Out-of-distribution scenarios, weight edits and ablations in CARLA | Planned |
 
