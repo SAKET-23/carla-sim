@@ -22,7 +22,8 @@ Results from the phases that need a GPU.
    - [3.6 Open issues](#36-open-issues)
    - [3.7 Bugs found on real CARLA and fixed](#37-bugs-found-on-real-carla-and-fixed)
    - [3.8 Data files](#38-data-files)
-4. [Appendix: how G2 was run](#4-appendix-how-g2-was-run)
+4. [G3: perception (in progress)](#g3-perception-in-progress)
+5. [Appendix: how G2 was run](#4-appendix-how-g2-was-run)
 
 ## 1. Summary
 
@@ -198,6 +199,36 @@ uv run python scripts/run_scenario.py --backend carla --mode A --family nominal 
     --longitudinal-map configs/vehicle/carla_model3_longitudinal.yaml \
     --reference-config configs/reference/carla_reference.yaml --out runs/carla
 ```
+
+## G3: perception (in progress)
+
+Datasets generated on two pods in parallel (RTX A5000 and RTX 4000 Ada), one CARLA server per map. Town10HD is held out as the test map.
+
+| Dataset | Train (Town01, 03, 04, 05) | Val (Town02) | Test (Town10HD) |
+|---|---|---|---|
+| Detection (LiDAR, KITTI-style boxes) | 6,400 frames | 800 | 1,000 |
+| Segmentation (camera + CARLA labels) | 6,000 frames | 800 | 1,000 |
+
+**PIDNet-S segmentation, trained from scratch, checkpoint at epoch 66 of 120:**
+
+| Split | Road IoU | Vehicle IoU | mIoU | Bars: road ≥ 95 %, mIoU goal ≥ 70 % |
+|---|---|---|---|---|
+| Val (Town02, seen style) | 99.2 % | 96.6 % | **88.2 %** | pass |
+| **Test (Town10HD, unseen)** | 89.9 % | 28.9 % | **49.3 %** | **miss** |
+
+The held-out town exposes a domain gap. Town10HD has elevated rail structures and a building style the training maps lack, and under the rails the model calls the road "static obstacle". Files: [`g3/segmentation/`](g3/segmentation/).
+
+| Typical test frame (camera, prediction, ground truth) | Worst test frame (under the elevated rail) |
+|---|---|
+| ![median](g3/segmentation/test_median.jpg) | ![worst](g3/segmentation/test_worst.jpg) |
+
+Video of all 500 test frames: [`town10hd_test_segmentation.mp4`](g3/segmentation/town10hd_test_segmentation.mp4).
+
+**PointPillars detection:** training (80 epochs). Car AP on Town10HD is reported when it finishes.
+
+| PointPillars loss | PIDNet-S loss |
+|---|---|
+| ![pp](g3/training/pointpillars_loss.png) | ![pid](g3/training/pidnet_loss.png) |
 
 ## 4. Appendix: how G2 was run
 
