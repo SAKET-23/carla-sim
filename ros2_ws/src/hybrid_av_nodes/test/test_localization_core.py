@@ -41,3 +41,27 @@ def test_map_to_odom_maps_odom_pose_to_map_pose():
         ty + math.sin(tyaw) * 3.0 + math.cos(tyaw) * 1.0,
     ) == (pytest.approx((e.x, e.y)))
     assert tyaw + 0.1 == pytest.approx(e.psi)
+
+
+def _gt_run(c, yaw=0.0):
+    for k in range(21):  # 0..2 s, 10 m/s along heading
+        t = k * 0.1
+        c.on_ground_truth(
+            t, EgoState(t=t, x=10 * t * math.cos(yaw), y=10 * t * math.sin(yaw), psi=yaw, vx=10, vy=0, r=0)
+        )
+
+
+def test_anchor_uses_gt_at_first_odom_stamp():
+    c = LocalizationCore()
+    _gt_run(c)
+    assert c.on_odom(1.0, 0.0, 0.0, 0.0).x == pytest.approx(10.0)
+    assert c.on_odom(1.5, 5.0, 0.0, 0.0).x == pytest.approx(15.0)
+
+
+def test_anchor_interpolates_and_keeps_heading():
+    c = LocalizationCore(divergence_m=100)
+    _gt_run(c, yaw=math.pi / 2)
+    e = c.on_odom(1.05, 0.0, 0.0, 0.0)  # between GT samples
+    assert (e.x, e.y, e.psi) == pytest.approx((0.0, 10.5, math.pi / 2), abs=1e-9)
+    e = c.on_odom(1.55, 5.0, 0.0, 0.0)
+    assert (e.x, e.y) == pytest.approx((0.0, 15.5))

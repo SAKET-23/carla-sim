@@ -1,11 +1,12 @@
 """Aligns KISS-ICP odometry to the map once at start. Pure core: no rclpy.
 
-The map -> odom alignment is fixed from the first ground-truth pose and never updated (initialisation only: after
+The map -> odom alignment is fixed from the ground-truth pose at the first odom stamp and never updated (initialisation only: after
 that the output is odometry, so ATE excludes nothing). Later ground-truth poses feed the divergence monitor, which
 raises `localization_failed` but never changes the output (01-theory/localization.md section 3).
 """
 
 import math
+from collections import deque
 
 from hybrid_av.types import EgoState
 
@@ -15,13 +16,15 @@ class LocalizationCore:
         self.divergence_m = divergence_m
         self.localization_failed = False
         self._gt: EgoState | None = None  # latest ground truth
-        self._gt0: EgoState | None = None
+        self._hist: deque[tuple[float, EgoState]] = deque(
+            maxlen=200
+        )  # recent (t, GT), same sim clock as odom
         self._align: tuple[float, float, float] | None = None  # map -> odom (x, y, yaw)
         self._vx = self._vy = self._r = 0.0
 
     def on_ground_truth(self, t: float, ego: EgoState) -> None:
         self._gt = ego
-        self._gt0 = self._gt0 or ego
+        self._hist.append((t, ego))
 
     def on_wheel(self, t: float, vx: float, vy: float) -> None:
         self._vx, self._vy = vx, vy
@@ -32,11 +35,25 @@ class LocalizationCore:
     def map_to_odom(self) -> tuple[float, float, float]:
         return self._align if self._align is not None else (0.0, 0.0, 0.0)
 
+    def _gt_at(self, t: float) -> EgoState:
+        # KISS publishes its first pose after the car has moved: anchor on GT at the odom stamp, not the first GT.
+        # shortcut: outside the buffered range the nearest sample is used (no extrapolation).
+        h = self._hist
+        if t <= h[0][0]:
+            return h[0][1]
+        for (t0, a), (t1, b) in zip(h, list(h)[1:]):
+            if t0 <= t <= t1:
+                f = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
+                dpsi = math.atan2(math.sin(b.psi - a.psi), math.cos(b.psi - a.psi))
+                return EgoState(t=t, x=a.x + f * (b.x - a.x), y=a.y + f * (b.y - a.y), psi=a.psi + f * dpsi,
+                                vx=a.vx, vy=a.vy, r=a.r)  # fmt: skip
+        return h[-1][1]
+
     def on_odom(self, t: float, x: float, y: float, yaw: float) -> EgoState | None:
         if self._align is None:
-            if self._gt0 is None:
+            if not self._hist:
                 return None
-            g = self._gt0
+            g = self._gt_at(t)
             dyaw = g.psi - yaw
             c, s = math.cos(dyaw), math.sin(dyaw)
             self._align = (g.x - (c * x - s * y), g.y - (s * x + c * y), dyaw)
