@@ -209,12 +209,12 @@ Datasets generated on two pods in parallel (RTX A5000 and RTX 4000 Ada), one CAR
 | Detection (LiDAR, KITTI-style boxes) | 6,400 frames | 800 | 1,000 |
 | Segmentation (camera + CARLA labels) | 6,000 frames | 800 | 1,000 |
 
-**PIDNet-S segmentation, trained from scratch, checkpoint at epoch 66 of 120:**
+**PIDNet-S segmentation, trained from scratch, 120 epochs (final model):**
 
 | Split | Road IoU | Vehicle IoU | mIoU | Bars: road ≥ 95 %, mIoU goal ≥ 70 % |
 |---|---|---|---|---|
-| Val (Town02, seen style) | 99.2 % | 96.6 % | **88.2 %** | pass |
-| **Test (Town10HD, unseen)** | 89.9 % | 28.9 % | **49.3 %** | **miss** |
+| Val (Town02, seen style) | 99.6 % | 97.9 % | **91.3 %** | pass |
+| **Test (Town10HD, unseen)** | 90.1 % | 33.2 % | **53.4 %** | **miss** |
 
 The held-out town exposes a domain gap. Town10HD has elevated rail structures and a building style the training maps lack, and under the rails the model calls the road "static obstacle". Files: [`g3/segmentation/`](g3/segmentation/).
 
