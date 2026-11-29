@@ -17,12 +17,17 @@ class Collector:
     queues: SensorQueues
     specs: list[SensorSpec]
 
-    def tick(self, collect: bool = True):
-        """Advance one tick; returns (snapshot, frame-matched sensor data of that snapshot).
-        `collect=False` skips the wait (data None): for ticks where sensors with a `sensor_tick` stay silent."""
+    def tick(self):
+        """Advance one tick; returns (snapshot, frame-matched sensor data of that snapshot)."""
         self.session.world.tick()
         snap = self.session.world.get_snapshot()
-        return snap, (self.queues.collect(snap.frame, _SENSOR_TIMEOUT) if collect else None)
+        return snap, self.queues.collect(snap.frame, _SENSOR_TIMEOUT)
+
+    def tick_matched(self):
+        """Advance one tick without waiting; returns (snapshot, (frame, data) once every sensor has the same frame, else None).
+        For sensors with a `sensor_tick`, whose fire phase is unknown."""
+        self.session.world.tick()
+        return self.session.world.get_snapshot(), self.queues.take_matched()
 
     def set_weather(self, index: int) -> None:
         import carla

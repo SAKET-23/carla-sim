@@ -187,3 +187,36 @@ def test_seg_appends_hist_meta_and_sensor_tick(fake_carla, tmp_path, capsys):
     assert sum(hist.values()) == 4 * 8  # 4 frames of 4x2 px
     assert (out / "meta.csv").read_text().split()[-1] == "3,Town03_Opt,train"
     assert "tags" in capsys.readouterr().out
+
+
+def test_seg_phase_offset_cameras_save_without_blocking(fake_carla, tmp_path, monkeypatch):
+    from hybrid_av.sim.carla_backend.sensors import SensorQueues
+
+    def no_wait(*a, **k):
+        raise AssertionError("seg collection must not block")
+
+    monkeypatch.setattr(SensorQueues, "collect", no_wait)
+    monkeypatch.setattr(type(fake_carla.FakeWorld()), "sensor_tick_phase", 3)
+    q = tmp_path / "logs"
+    q.mkdir()
+    (q / "carla-2000.quality").write_text("Low\n")
+    _load("gen_seg_dataset").main(
+        ["--towns", "Town01", "--frames-per-town", "3", "--split", "train", "--out", str(tmp_path / "seg"),
+         "--quality", "Low", "--quality-dir", str(q), "--stride", "4", "--warmup", "5", "--vehicles", "1", "--walkers", "0"]
+    )  # fmt: skip
+    assert len(list((tmp_path / "seg/images").glob("*.png"))) == 3
+
+
+def test_seg_raises_when_cameras_never_fire(fake_carla, tmp_path, monkeypatch):
+    monkeypatch.setattr(type(fake_carla.FakeWorld()), "sensor_tick_phase", 3)
+    monkeypatch.setattr(
+        type(fake_carla.FakeWorld()), "_fires", lambda self, sensor: "camera" not in sensor.type_id
+    )
+    q = tmp_path / "logs"
+    q.mkdir()
+    (q / "carla-2000.quality").write_text("Low\n")
+    with pytest.raises(RuntimeError, match="camera not firing"):
+        _load("gen_seg_dataset").main(
+            ["--towns", "Town01", "--frames-per-town", "1", "--split", "train", "--out", str(tmp_path / "seg"),
+             "--quality", "Low", "--quality-dir", str(q), "--stride", "2", "--warmup", "0", "--vehicles", "1", "--walkers", "0"]
+        )  # fmt: skip

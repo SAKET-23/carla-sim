@@ -82,6 +82,23 @@ class SensorQueues:
                     self.missing[i] += 1
             return out
 
+    def take_matched(self) -> tuple[int, dict[str, Any]] | None:
+        """Non-blocking: the oldest frame that every sensor has delivered (data of all frames <= it is consumed), else None.
+        Data older than the newest frame all sensors have reached can never match and is dropped."""
+        with self._cv:
+            common = set.intersection(*({d.frame for d in q} for q in self._q.values()))
+            if common:
+                f = min(common)
+                out = {i: next(d for d in q if d.frame == f) for i, q in self._q.items()}
+                for i, q in self._q.items():
+                    self._q[i] = [d for d in q if d.frame > f]
+                return f, out
+            if all(self._q.values()):
+                m = min(max(d.frame for d in q) for q in self._q.values())
+                for i, q in self._q.items():
+                    self._q[i] = [d for d in q if d.frame >= m]
+            return None
+
 
 def spawn_rig(session, ego, specs: Sequence[SensorSpec], queues: SensorQueues) -> list:
     import carla

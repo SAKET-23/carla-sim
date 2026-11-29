@@ -60,19 +60,20 @@ def main(argv=None) -> None:
                 session, RIG, ["camera_front", "camera_front_semantic"], a.seed, a.vehicles, a.walkers,
                 sensor_tick=(a.stride - 0.5) * session_dt(a),
             )  # fmt: skip
-            # cameras render only every stride ticks (half a tick early so float error cannot skip one), so
-            # only collect on ticks where they fire; the first fire's phase is unknown, so a miss retries next tick
-            saved, ticks, t0, nxt, town_ids, tags_seen = 0, 0, time.monotonic(), a.warmup, [], set()
-            while saved < a.frames_per_town and ticks < a.warmup + (a.frames_per_town + 1) * a.stride:
-                _, data = c.tick(collect=ticks >= nxt)
+            # cameras render only every stride ticks at an unknown phase: poll without blocking every tick and
+            # save when RGB and semantic of the same frame id are both there
+            saved, ticks, t0, last, town_ids, tags_seen = 0, 0, time.monotonic(), 0, [], set()
+            while saved < a.frames_per_town:
+                _, got = c.tick_matched()
                 ticks += 1
-                if data is None:
+                if ticks - last > 20 * a.stride + a.warmup:
+                    raise RuntimeError(
+                        f"{town}: no camera pair for {ticks - last} ticks (camera not firing?)"
+                    )
+                if got is None or ticks <= a.warmup:
                     continue
-                rgb_d, sem_d = data["camera_front"], data["camera_front_semantic"]
-                if rgb_d is None or sem_d is None:
-                    nxt = ticks
-                    continue
-                nxt = ticks - 1 + a.stride
+                last = ticks
+                rgb_d, sem_d = got[1]["camera_front"], got[1]["camera_front_semantic"]
                 if saved % 100 == 0:
                     c.set_weather(saved // 100)
                 bgra = np.frombuffer(rgb_d.raw_data, np.uint8).reshape(rgb_d.height, rgb_d.width, 4)

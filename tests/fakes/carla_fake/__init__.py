@@ -476,7 +476,7 @@ class FakeWorld:
         for sensor in self.actors.values():  # every listening sensor delivers one datum per tick
             if isinstance(sensor, Sensor) and sensor.id not in self._pending and sensor.callback:
                 datum = _default_datum(sensor.type_id)
-                if datum is not None:
+                if datum is not None and self._fires(sensor):
                     self._pending[sensor.id] = datum
         for sid, data in list(self._pending.items()):
             sensor = self.actors.get(sid)
@@ -485,6 +485,18 @@ class FakeWorld:
                 sensor.callback(data)
         self._pending.clear()
         return self.frame
+
+    sensor_tick_phase = (
+        None  # test hook: honour `sensor_tick`, firing on frames where (frame - phase) % every == 0
+    )
+
+    def _fires(self, sensor):
+        st = float(sensor.attributes.get("sensor_tick", 0))
+        if self.sensor_tick_phase is None or st <= 0:
+            return True
+        return (self.frame - self.sensor_tick_phase) % math.ceil(
+            st / self.settings.fixed_delta_seconds - 1e-9
+        ) == 0
 
     def get_snapshot(self):
         return WorldSnapshot(frame=self.frame, timestamp=_Attrs(elapsed_seconds=self.elapsed), world=self)
