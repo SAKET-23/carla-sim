@@ -1,0 +1,3 @@
+train: 6000 frames
+val: 800 frames
+test: 0 frames

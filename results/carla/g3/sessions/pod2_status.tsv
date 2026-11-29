@@ -1,0 +1,16 @@
+rec_wet_curve	134	168s	port 2000
+rec_merge_deadlock	0	429s	port 2000
+rec_town10hd_route0	0	408s	port 2000
+rec_nominal_route5	134	185s	port 2000
+seg_Town05_Opt	0	2176s	port 5000
+seg_Town02_Opt	0	1003s	port 2000
+seg_Town01_Opt	0	2288s	port 3000
+seg_Town03_Opt	0	2289s	port 4000
+seg_Town10HD_Opt	134	100s	port 4000
+rec2_wet_curve	0	123s	port 2000
+rec2_nominal_route5	134	180s	port 2000
+seg_Town04_Opt	0	895s	port 3000
+seg2_Town10HD_Opt	134	593s	port 4000
+seg_merge	0	27s	port -
+seg3_Town10HD_Opt	0	264s	port 4000
+rec3_nominal_route2	0	371s	port 4000

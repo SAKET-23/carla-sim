@@ -230,6 +230,42 @@ Video of all 500 test frames: [`town10hd_test_segmentation.mp4`](g3/segmentation
 |---|---|
 | ![pp](g3/training/pointpillars_loss.png) | ![pid](g3/training/pidnet_loss.png) |
 
+### G3 simulation runs
+
+**Showcase episodes**, recorded with cameras on: the expert sets intent and the MPC drives the calibrated Model 3. Videos are in [`g3/showcase/`](g3/showcase/). Per run, [`g3/showcase/runs/`](g3/showcase/runs/) holds `metrics.json`, `config.json`, `git.txt`, `episode.png` and the full `trace.npz`; the summary table is [`showcase_runs.csv`](g3/showcase/showcase_runs.csv).
+
+| Run | Map | Completion | Score | Cross-track (m) | Heading (°) | Infractions |
+|---|---|---|---|---|---|---|
+| Nominal route 0 | Town01 | 100 % | 100 | 0.002 | 0.08 | none |
+| Nominal route 2 | Town01 | 100 % | 100 | 0.022 | 0.20 | none |
+| Town10HD route 0 | Town10HD | 100 % | 100 | 0.021 | 1.05 | none |
+| Wet curve | Town03 | 100 % | 100 | 0.042 | 1.50 | none |
+| Merge deadlock | Town03 | 100 % | 100 | 0.009 | 1.47 | none |
+
+The MPC solve time was 26–33 ms at p50 in these runs, against 15 ms in G2 without cameras: camera rendering competes for the same CPU.
+
+**KISS-ICP localisation** (Task 6, nominal route 0, ground-truth control):
+
+| | ATE first 100 m, unaligned (P1, < 0.15 m) | ATE first 100 m, SE(2)-aligned | Full-route ATE | RPE |
+|---|---|---|---|---|
+| Before the anchoring fix | 0.620 m | 0.032 m | 0.667 m | 0.25 % |
+| After the anchoring fix | **0.340 m** | 0.033 m | 0.447 m | 0.21 % |
+
+Drift is small and the trajectory shape matches. The remaining error is a rigid offset at the anchor, still to fix. Files: [`g3/localization/`](g3/localization/).
+
+**Datasets:**
+- split and class counts: [`detection_split_stats.txt`](g3/datasets/detection_split_stats.txt) and [`segmentation_split_stats.txt`](g3/datasets/segmentation_split_stats.txt);
+- bird's-eye LiDAR samples with label boxes: [`detection_bev_samples/`](g3/datasets/detection_bev_samples/);
+- camera and label pairs: [`segmentation_samples/`](g3/datasets/segmentation_samples/).
+
+Detection class counts in train are Car 9,533, Cyclist 775 and Pedestrian 12; pedestrians are rare in CARLA's LiDAR range at ≥ 10 points.
+
+| LiDAR sample with labels (Town03) | Camera sample | Its semantic label |
+|---|---|---|
+| ![bev](g3/datasets/detection_bev_samples/town03_000008.png) | ![rgb](g3/datasets/segmentation_samples/rgb_000000.png) | ![lab](g3/datasets/segmentation_samples/label_000000_colour.png) |
+
+**Pod step logs:** every step's exit code and duration, in [`g3/sessions/`](g3/sessions/).
+
 ## 4. Appendix: how G2 was run
 
 G2 ran in 19 sessions on the pod. Up to five CARLA servers ran in parallel, one per port, using `CARLA_PORT` / `CARLA_TM_PORT`. Each session re-ran what the previous one failed, after a fix on the Mac.

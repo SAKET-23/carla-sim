@@ -1,0 +1,6 @@
+run,family,seed,route_completion,driving_score,cross_track_rmse_ss,heading_rmse_deg_ss,mpc_solve_ms_p50,duration_s,infractions
+merge_deadlock,merge_deadlock,0,1.0,100.0,0.0088,1.473,33.2,23.8,none
+nominal_route0,nominal,0,1.0,100.0,0.0017,0.084,32.3,85.3,none
+nominal_route2,nominal,2,1.0,100.0,0.0219,0.195,27.8,119.7,none
+town10hd_route0,nominal,0,1.0,100.0,0.0212,1.048,30.0,72.1,none
+wet_curve,wet_curve,0,1.0,100.0,0.042,1.504,25.9,15.4,none

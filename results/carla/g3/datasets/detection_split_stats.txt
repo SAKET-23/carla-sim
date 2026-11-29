@@ -1,0 +1,3 @@
+train: 6400 frames  classes {'Car': 9533, 'Cyclist': 775, 'Pedestrian': 12}
+val: 800 frames  classes {'Cyclist': 395, 'Car': 2759, 'Pedestrian': 62}
+test: 1000 frames  classes {'Car': 3854, 'Cyclist': 127, 'Pedestrian': 31}

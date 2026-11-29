@@ -133,6 +133,8 @@ These are rendered CARLA episodes with the calibrated Model 3, the expert settin
 | [![Nominal route](results/carla/g3/showcase/nominal_route0.gif)](results/carla/g3/showcase/nominal_route0.mp4) | [![Wet curve](results/carla/g3/showcase/wet_curve.gif)](results/carla/g3/showcase/wet_curve.mp4) |
 | **Merge deadlock** (Town03) | **Town10HD** (unseen town) |
 | [![Merge deadlock](results/carla/g3/showcase/merge_deadlock.gif)](results/carla/g3/showcase/merge_deadlock.mp4) | [![Town10HD](results/carla/g3/showcase/town10hd_route0.gif)](results/carla/g3/showcase/town10hd_route0.mp4) |
+| **Nominal route 2** (Town01) | **All runs and metrics** |
+| [![Nominal route 2](results/carla/g3/showcase/nominal_route2.gif)](results/carla/g3/showcase/nominal_route2.mp4) | Each run's metrics, config and full trace: [`results/carla/g3/showcase/runs/`](results/carla/g3/showcase/runs/). Summary: [`showcase_runs.csv`](results/carla/g3/showcase/showcase_runs.csv) |
 
 ### 5.3 Top-down replays
 
