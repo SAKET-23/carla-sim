@@ -30,9 +30,13 @@ class LocalizationNode(Node):
         self.tf = TransformBroadcaster(self)
         reliable = lambda depth: QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=depth)
         self.create_subscription(Odometry, "/carla/ego/ground_truth/odom", self._on_gt, reliable(10))
-        if self.mode == "perception":
+        kiss = self.declare_parameter(
+            "kiss_icp", self.mode == "perception"
+        ).value  # GT mode + KISS: evaluate it
+        if kiss:
             self.pub = self.create_publisher(Odometry, "/localization/ego_state", reliable(10))
             self.create_subscription(Odometry, "/kiss/odometry", self._on_kiss, 10)
+        if self.mode == "perception":
             self.create_subscription(
                 Odometry, "/carla/ego/wheel_odom", self._on_wheel, qos_profile_sensor_data
             )
@@ -63,7 +67,8 @@ class LocalizationNode(Node):
         out.header.stamp = m.header.stamp
         C.fill_odometry(out, ego, "map", "base_link")
         self.pub.publish(out)
-        self.tf.sendTransform(_tf(m.header.stamp, "map", "odom", *self.core.map_to_odom()))
+        if self.mode == "perception":  # in ground_truth mode this node already owns map -> odom -> base_link
+            self.tf.sendTransform(_tf(m.header.stamp, "map", "odom", *self.core.map_to_odom()))
         if self.core.localization_failed and not was_failed:
             self.get_logger().error(
                 "localization diverged from ground truth (reported only, not used for control)"

@@ -23,3 +23,40 @@ def test_simple_metrics():
     )
     p = solve_time_percentiles(np.arange(1.0, 101.0))
     assert set(p) == {"p50", "p99"} and abs(p["p50"] - 50.5) < 1e-9
+
+
+def _obj(i, x, y, vx, vy):
+    from hybrid_av.types import ObjectClass, ObjectState
+
+    return ObjectState(i, ObjectClass.CAR, x, y, 0.0, 0.0, 4.0, 2.0, 1.5, vx, vy)
+
+
+def test_track_velocity_rmse_hand_computed():
+    from hybrid_av.eval.metrics import track_velocity_rmse
+
+    gt = [[_obj(1, 0, 0, 3, 0), _obj(2, 20, 0, 0, 0)]]
+    # frame has: matched moving (error 1), matched static (error 2, excluded when moving_only),
+    # a track 5 m from any gt (gated out)
+    tr = [[_obj(9, 0.5, 0, 4, 0), _obj(8, 20, 0.5, 0, 2), _obj(7, 40, 40, 9, 9)]]
+    assert track_velocity_rmse(tr, gt) == 1.0
+    assert abs(track_velocity_rmse(tr, gt, moving_only=False) - np.sqrt((1 + 4) / 2)) < 1e-12
+
+
+def test_track_velocity_rmse_range_and_empty():
+    from hybrid_av.eval.metrics import track_velocity_rmse
+
+    gt = [[_obj(1, 60, 0, 3, 0)]]
+    tr = [[_obj(9, 60, 0, 4, 0)]]
+    assert np.isnan(track_velocity_rmse(tr, gt, ego_xy=[(0.0, 0.0)]))  # 60 m > 50 m: nothing matched
+    assert track_velocity_rmse(tr, gt, ego_xy=[(20.0, 0.0)]) == 1.0
+
+
+def test_perception_latency_joins_by_stamp():
+    from hybrid_av.eval.metrics import perception_latency
+
+    lidar = {1.0: 10.000, 2.0: 10.100, 3.0: 10.200}  # sim stamp -> wall s
+    out = {1.0: 10.010, 2.0: 10.130, 4.0: 11.0}  # stamp 4.0 has no lidar frame: ignored
+    r = perception_latency(lidar, out)
+    assert abs(r["p50"] - 20.0) < 1e-6 and r["n"] == 2
+    assert abs(r["p95"] - (10 + 0.95 * 20)) < 1e-6
+    assert abs(r["p99"] - (10 + 0.99 * 20)) < 1e-6

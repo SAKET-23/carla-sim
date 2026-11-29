@@ -71,3 +71,43 @@ def _segment_jerk_rms(delta: np.ndarray, keep: np.ndarray, dt: float) -> float:
     j = [np.diff(delta[a:b], n=3) / dt**3 for a, b in zip(edges[::2], edges[1::2]) if b - a >= 4]
     j = np.concatenate(j) if j else np.empty(0)
     return float(np.sqrt(np.mean(j**2))) if len(j) else float("nan")
+
+
+def track_velocity_rmse(
+    tracks, gt_objects, gate: float = 2.0, max_range: float = 50.0, moving_only: bool = True, ego_xy=None
+) -> float:
+    """RMSE of ||v_track - v_gt|| over matched track-steps (metrics.md P4); NaN if nothing matched.
+
+    tracks / gt_objects: one sequence of ObjectState per frame. Hungarian on BEV centre distance, matches beyond
+    `gate` dropped; with ego_xy (one (x, y) per frame) only GT within `max_range` of ego counts; moving_only keeps
+    ||v_gt|| > 1 m/s.
+    """
+    from scipy.optimize import linear_sum_assignment
+
+    sq = []
+    for k, (trs, gts) in enumerate(zip(tracks, gt_objects)):
+        if not trs or not gts:
+            continue
+        d = np.hypot(*(np.array([[t.x - g.x, t.y - g.y] for t in trs for g in gts]).T)).reshape(
+            len(trs), len(gts)
+        )
+        for i, j in zip(*linear_sum_assignment(d)):
+            t, g = trs[i], gts[j]
+            if d[i, j] > gate or (
+                ego_xy is not None and np.hypot(g.x - ego_xy[k][0], g.y - ego_xy[k][1]) > max_range
+            ):
+                continue
+            if moving_only and np.hypot(g.vx, g.vy) <= 1.0:
+                continue
+            sq.append((t.vx - g.vx) ** 2 + (t.vy - g.vy) ** 2)
+    return float(np.sqrt(np.mean(sq))) if sq else float("nan")
+
+
+def perception_latency(lidar_stamps_wall: dict, track_publish_wall: dict) -> dict[str, float]:
+    """p50/p95/p99 (ms) of track publish wall time minus lidar receive wall time, joined by sim stamp (metrics.md P3)."""
+    ms = np.array(
+        [(track_publish_wall[s] - w) * 1e3 for s, w in lidar_stamps_wall.items() if s in track_publish_wall]
+    )
+    if not len(ms):
+        return {"p50": float("nan"), "p95": float("nan"), "p99": float("nan"), "n": 0}
+    return {**{f"p{q}": float(np.percentile(ms, q)) for q in (50, 95, 99)}, "n": len(ms)}

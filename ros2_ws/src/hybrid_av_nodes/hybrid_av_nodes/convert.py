@@ -5,6 +5,7 @@ message; "fill" functions write into a message passed in. float32 message fields
 on write, which is what a real message stores, so the Mac tests (SimpleNamespace trees) see the same values.
 """
 
+import array
 import math
 from collections.abc import Callable, Sequence
 from types import SimpleNamespace as NS
@@ -260,7 +261,7 @@ def fill_pointcloud2(
     msg.height, msg.width, msg.is_bigendian, msg.is_dense = 1, len(arr), False, True
     msg.point_step = 4 * len(field_names)
     msg.row_step = msg.point_step * len(arr)
-    msg.data = arr.tobytes()
+    msg.data = array.array("B", arr.tobytes())  # rclpy uint8[] setter: fast only for array.array
 
 
 # --- 3D detections -----------------------------------------------------------------

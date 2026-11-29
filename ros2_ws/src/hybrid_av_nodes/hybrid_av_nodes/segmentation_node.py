@@ -1,5 +1,6 @@
 """segmentation_node: camera (or CARLA semantic camera for backend gt) -> train-id image and drivable ratio."""
 
+import array
 from pathlib import Path
 
 import numpy as np
@@ -37,7 +38,7 @@ class SegmentationNode(Node):
         out = Image()
         out.header = m.header
         out.height, out.width, out.encoding, out.step = ids.shape[0], ids.shape[1], "mono8", ids.shape[1]
-        out.data = ids.tobytes()
+        out.data = array.array("B", ids.tobytes())  # fast uint8[] setter path
         self.pub.publish(out)
         self.ratio_pub.publish(Float32(data=drivable_ratio(ids)))
 

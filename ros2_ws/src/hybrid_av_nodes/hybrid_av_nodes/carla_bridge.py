@@ -3,6 +3,7 @@
 Mirrors litesim_node: tick 0 publishes the reset observation without stepping, `strict_peers` waits for the
 whole stack before tick 0. `carla` is only imported inside CarlaSim."""
 
+import array
 import json
 import sys
 import threading
@@ -179,7 +180,7 @@ class CarlaBridge(Node):
         msg.is_bigendian, msg.step, msg.data = (
             0,
             arr.shape[1] * (arr.shape[2] if arr.ndim == 3 else 1),
-            arr.tobytes(),
+            array.array("B", arr.tobytes()),  # rclpy's uint8[] setter is fast only for array.array
         )
         return msg
 

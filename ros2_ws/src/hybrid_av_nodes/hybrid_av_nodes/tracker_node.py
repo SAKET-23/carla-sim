@@ -24,10 +24,13 @@ class TrackerNode(Node):
         mode, rig, config = p("mode", "ground_truth").value, p("rig", "").value, p("config", "").value
         if mode not in ("ground_truth", "perception"):
             raise ValueError(f"mode must be ground_truth or perception, got {mode!r}")
+        self.use_radar = p(
+            "use_radar", True
+        ).value  # False: skip the radar update (radar-contribution ablation)
         radars = load_rig(rig).radars if rig else []
         self.tracker = Tracker(load_dataclass(TrackerConfig, config) if config else TrackerConfig(), radars)
         self.unwrap = C.HeadingUnwrapper()
-        self.sync = StampSync(("det", "ego", *(f"radar_{s}" for s in _SIDES)))
+        self.sync = StampSync(("det", "ego", *(f"radar_{s}" for s in _SIDES if self.use_radar)))
         reliable = lambda depth: QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=depth)
         self.pub = self.create_publisher(TrackArray, "/perception/tracks3d", reliable(10))
         self.create_subscription(
@@ -35,7 +38,7 @@ class TrackerNode(Node):
         )
         ego_topic = "/localization/ego_state" if mode == "perception" else "/carla/ego/ground_truth/odom"
         self.create_subscription(Odometry, ego_topic, lambda m: self._add("ego", m), reliable(10))
-        for side in _SIDES:
+        for side in _SIDES if self.use_radar else ():
             self.create_subscription(
                 PointCloud2, f"/carla/ego/radar/{side}",
                 lambda m, k=f"radar_{side}": self._add(k, m), qos_profile_sensor_data,
@@ -50,12 +53,13 @@ class TrackerNode(Node):
         radar = [
             d
             for side in _SIDES
-            if s[f"radar_{side}"].width  # an empty cloud carries no fields to read
+            if self.use_radar and s[f"radar_{side}"].width  # an empty cloud carries no fields to read
             for d in C.radar_from_pointcloud2(s[f"radar_{side}"], side)
         ]
         self.tracker.predict(t)
         self.tracker.update_boxes(t, C.boxes_from_detection_array(s["det"]), ego)
-        self.tracker.update_radar(t, radar, ego)
+        if self.use_radar:
+            self.tracker.update_radar(t, radar, ego)
         out = TrackArray()
         out.header.stamp, out.header.frame_id = s["det"].header.stamp, "map"
         C.fill_track_array(out, self.tracker.tracks(), Track)

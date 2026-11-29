@@ -22,19 +22,23 @@ ARGS = {  # name -> default; empty string means "not set"
     "kiss_icp": "",  # empty: true iff mode == perception
     "max_ticks": "0",
     "result_path": "",
+    "seg_config": "",  # empty: configs/perception/segmentation.yaml of the repo
+    "det_config": "",  # empty: configs/perception/detection3d.yaml
+    "tracker_config": "",  # empty: configs/tracking/default.yaml
+    "use_radar": "true",
     "rig": "",  # empty: configs/sensors/carla_rig.yaml of the repo ($HYBRID_AV_ROOT, else found from the source tree)
 }
 
 
-def _repo_rig() -> str:
+def _repo_path(rel: str) -> str:
     root = os.environ.get("HYBRID_AV_ROOT")
     if root:
-        return str(Path(root) / "configs/sensors/carla_rig.yaml")
+        return str(Path(root) / rel)
     here = Path(__file__).resolve()  # symlink-install: this is the file in the source tree
     for parent in here.parents:
-        if (parent / "configs/sensors/carla_rig.yaml").exists():
-            return str(parent / "configs/sensors/carla_rig.yaml")
-    raise RuntimeError("configs/sensors/carla_rig.yaml not found: set HYBRID_AV_ROOT or pass rig:=<path>")
+        if (parent / rel).exists():
+            return str(parent / rel)
+    raise RuntimeError(f"{rel} not found: set HYBRID_AV_ROOT or pass the matching launch argument")
 
 
 def _truthy(v: str) -> bool:
@@ -50,7 +54,7 @@ def _nodes(context):
     perception = a["mode"] == "perception"
     if perception and a["sim"] == "litesim":
         raise RuntimeError("perception mode needs sim:=carla (LiteSim has no sensors)")
-    rig = a["rig"] or _repo_rig()
+    rig = a["rig"] or _repo_path("configs/sensors/carla_rig.yaml")
     kiss = _truthy(a["kiss_icp"]) if a["kiss_icp"] else perception
 
     sim_time = {"use_sim_time": True}
@@ -74,14 +78,18 @@ def _nodes(context):
         node("hybrid_av_bringup", "static_tf", rig=rig),
         node("hybrid_av_nodes", "policy_node", policy=a["policy"]),
         node("hybrid_av_nodes", "mpc_node", mode=a["mode"], peer_wait_s=30.0),
-        node("hybrid_av_nodes", "localization_node", mode=a["mode"]),
+        node("hybrid_av_nodes", "localization_node", mode=a["mode"], kiss_icp=kiss),
     ]
     if perception:
+        seg_cfg = a["seg_config"] or _repo_path("configs/perception/segmentation.yaml")
+        det_cfg = a["det_config"] or _repo_path("configs/perception/detection3d.yaml")
+        trk_cfg = a["tracker_config"] or _repo_path("configs/tracking/default.yaml")
         actions += [
-            node("hybrid_av_nodes", "segmentation_node", backend=a["seg_backend"]),
-            node("hybrid_av_nodes", "detection_node", backend=a["det_backend"], rig=rig),
-            node("hybrid_av_nodes", "tracker_node", mode=a["mode"], rig=rig),
-        ]
+            node("hybrid_av_nodes", "segmentation_node", backend=a["seg_backend"], config=seg_cfg),
+            node("hybrid_av_nodes", "detection_node", backend=a["det_backend"], rig=rig, config=det_cfg),
+            node("hybrid_av_nodes", "tracker_node", mode=a["mode"], rig=rig, config=trk_cfg,
+                 use_radar=_truthy(a["use_radar"])),
+        ]  # fmt: skip
     if kiss:
         actions.append(
             Node(
@@ -92,6 +100,9 @@ def _nodes(context):
                 parameters=[
                     os.path.join(get_package_share_directory("hybrid_av_bringup"), "config", "kiss_icp.yaml"),
                     sim_time,
+                    {
+                        "publish_odom_tf": perception
+                    },  # ground_truth mode: localization_node owns odom -> base_link
                 ],
                 remappings=[("pointcloud_topic", "/carla/ego/lidar/points")],
             )

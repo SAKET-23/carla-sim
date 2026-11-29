@@ -1,9 +1,14 @@
-# KISS-ICP ROS 2 wrapper parameters (ECC-24). Names follow the 1.3 wrapper source and may differ in the pinned tag:
-# check `ros2 param list /kiss_icp_node` on the pod.
+# KISS-ICP ROS 2 wrapper parameters, names verified against kiss-icp v1.3.0 ros/src/OdometryServer.cpp.
+# Published topic is "kiss/odometry" (-> /kiss/odometry, header.frame_id = lidar_odom_frame, child = base_frame).
 kiss_icp_node:
   ros__parameters:
-    deskew: false
     base_frame: base_link
-    odom_frame: odom
-    publish_odom_tf: true
-    visualize: false
+    lidar_odom_frame: odom
+    publish_odom_tf: true  # stack.launch.py overrides to false in ground_truth mode (localization_node owns odom -> base_link)
+    invert_odom_tf: false  # odom -> base_link, not the inverse (the node's default)
+    publish_debug_clouds: false
+    data:
+      max_range: 100.0
+      deskew: false
+    mapping:
+      voxel_size: 1.0
