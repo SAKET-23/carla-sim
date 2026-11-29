@@ -19,6 +19,7 @@ TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu129}"
 # ECC-28: spconv-cu126 wheels run on any CUDA 12.x runtime; override with SPCONV_PKG
 SPCONV_PKG="${SPCONV_PKG:-spconv-cu126}"
 
+export PATH="/usr/local/cuda/bin:$PATH" CUDA_HOME="${CUDA_HOME:-/usr/local/cuda}"  # login shells lack the CUDA bin dir
 command -v nvcc > /dev/null || die "nvcc not found (the image's CUDA devel base provides it)"
 mkdir -p "$SRC"
 
