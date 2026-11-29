@@ -3,23 +3,42 @@
 [![ci](https://github.com/SAKET-23/carla-sim/actions/workflows/ci.yml/badge.svg)](https://github.com/SAKET-23/carla-sim/actions/workflows/ci.yml)
 [![ros](https://github.com/SAKET-23/carla-sim/actions/workflows/ros.yml/badge.svg)](https://github.com/SAKET-23/carla-sim/actions/workflows/ros.yml)
 
-This project combines a hybrid driving stack with an experiment in editing a network's weights directly.
+A hybrid driving stack, in which a tiny neural policy decides intent and an MPC drives safely, together with an experiment: **can you fix a failing network by editing a handful of its weights by hand, with no retraining?**
 
-- **The stack.** A small neural policy (24 → 64 → 64 → 3) sets high-level intent: speed scale, lane offset and brake. A linear time-varying MPC tracks the reference and acts as a safety shield, enforcing friction and obstacle constraints.
-- **The experiment.** The policy fails on situations it never saw, such as a wet curve or a dense merge. Can a *zero-gradient* edit fix it? That means changing a handful of weights chosen by reading the network, with no retraining.
+The stack runs in two simulators:
+- **LiteSim**, a small 2-D simulator written for this project that runs on a laptop CPU;
+- **CARLA 0.9.16**, on a rented GPU, through ROS 2 Humble.
 
-Everything runs on a laptop CPU in **LiteSim**, a small 2-D simulator written for this project. The same library also drives CARLA 0.9.16 through ROS 2 Humble nodes.
+## Contents
 
-| Nominal driving (green: MPC predicted horizon) | Wet curve: before / after a 5-weight edit |
-|---|---|
-| ![nominal](media/mpc_nominal.gif) | ![wet curve](media/wet_curve_before_after.gif) |
-| Base policy + MPC, completes the route. | Before: enters the low-grip curve too fast and exceeds the grip limit (peak lateral-accel/grip ratio 1.50; the car turns red). After: brakes on the rough-road cue, ratio 0.70. |
+1. [Results at a glance](#1-results-at-a-glance)
+2. [The idea](#2-the-idea)
+3. [Architecture](#3-architecture)
+4. [Results in LiteSim](#4-results-in-litesim)
+5. [Results in CARLA](#5-results-in-carla)
+6. [Project status](#6-project-status)
+7. [Quick start](#7-quick-start)
+8. [Repository layout](#8-repository-layout)
 
-**Merge deadlock.** The base policy waits at the junction for a gap that never comes, and the run is flagged as blocked. Playback is time-lapsed after 25 s.
+## 1. Results at a glance
 
-![merge](media/merge_deadlock.gif)
+| Question | Simulator | Result |
+|---|---|---|
+| Does the base policy drive normal routes? | LiteSim, 50 seeds | **Yes.** Driving score 100, no collisions |
+| Does it fail on situations it never saw? | LiteSim, 50 seeds | **Yes.** It fails every wet-curve run (too fast for the grip) and 84 % of merge runs (waits forever) |
+| Can a hand-chosen weight edit fix the wet curve? | LiteSim | **Yes.** 5 weights set, OOD success 0.875, nominal behaviour fully retained (1.000). Random edits of the same size: 0 of 10 accepted |
+| Can an edit fix the merge deadlock? | LiteSim | **Not yet.** Best OOD success 0.55 against the 0.80 bar |
+| Can an LLM (Claude) find such edits on its own? | LiteSim | **Not yet.** No accepted edit in 3 wet-curve runs and 1 merge run |
+| Does the MPC drive real CARLA routes? | CARLA, 10 routes | **Yes.** 10/10 routes complete with a constant-action policy, and 9/10 with zero infractions under the rule-based expert |
+| How well does the MPC track the route in CARLA? | CARLA, 5 routes | Cross-track error **0.001–0.052 m**, no solver fallbacks |
+| Does the vehicle model match CARLA's physics? | CARLA | Steady-state yaw-rate gain within **3 %** from 8 to 16 m/s, after calibration |
 
-## How it fits together
+## 2. The idea
+
+- **The stack.** A small neural policy (24 → 64 → 64 → 3) reads a 24-number summary of the scene and sets high-level intent: a speed scale, a lane offset and a brake request. A linear time-varying MPC turns that intent into steering and acceleration. It also acts as a safety shield, enforcing friction and obstacle constraints, whatever the policy asks for.
+- **The experiment.** The policy fails in situations it never saw in training, such as a wet curve or a dense merge. Instead of retraining, we read the network and change a few weights directly (a *zero-gradient edit*). An edit is accepted only if it fixes the new situation (OOD success ≥ 0.80) without breaking normal driving (retention ≥ 0.95). The edits come from a scripted editor, a random control, or an LLM.
+
+## 3. Architecture
 
 ```mermaid
 flowchart LR
@@ -33,80 +52,169 @@ flowchart LR
   W[Weight-space editor<br/>scripted / LLM] -. edits .-> N
 ```
 
-| Package | What it does |
+| Package (`src/hybrid_av/`) | What it does |
 |---|---|
-| `vehicle/` | Dynamic and kinematic bicycle model, blended below 5 m/s; RK4 integration; analytic Jacobians |
+| `vehicle/` | Dynamic and kinematic bicycle model, blended below 5 m/s; RK4 integration; analytic Jacobians; CARLA steering curve and throttle/brake tables |
 | `mpc/` | LTV-MPC: exact ZOH discretisation, slack-softened friction and obstacle constraints, warm-started OSQP |
 | `planning/`, `features/` | Routes, reference speed and curvature, the 24-D normalised state, friction estimator |
 | `sim/litesim/` | CPU simulator with traffic, lights, friction zones and a rule checker |
-| `policy/`, `rl/` | `CompactPolicy`, PPO in a single file, behaviour cloning and DAgger from the MPC expert |
+| `sim/carla_backend/` | CARLA 0.9.16 backend: sensors, scenarios, routes, traffic lights |
+| `policy/`, `rl/` | `CompactPolicy`, single-file PPO, behaviour cloning and DAgger from the MPC expert |
 | `weightspace/` | Bundle export, analysis tools, edit-plan schema and validator, the edit loop with acceptance gates; scripted, random and Claude editors |
 | `tracking/`, `perception/` | Constant-velocity EKF with radar range-rate fusion; segmentation and 3-D detection backends |
-| `sim/carla_backend/` | CARLA 0.9.16 backend: sensors, scenarios, routes, traffic |
-| `ros2_ws/` | ROS 2 Humble messages, nodes and launch files; a custom CARLA bridge |
-| `infra/runpod/` | GPU pod image (CUDA, ROS 2, Vulkan, CARLA), start/stop scripts, smoke tests |
+| `eval/` | Metrics, driving score, episode runner and plots |
 
-All the math is in **[EQUATIONS.md](EQUATIONS.md)**.
+Outside `src/`: [`ros2_ws/`](ros2_ws/) holds the ROS 2 messages and nodes and a custom CARLA bridge; [`infra/runpod/`](infra/runpod/) holds the GPU pod image (CUDA, ROS 2, Vulkan, CARLA). All the math is in **[EQUATIONS.md](EQUATIONS.md)**.
 
-## Results (LiteSim, 50 development seeds per scenario)
+## 4. Results in LiteSim
 
-Base policy (behaviour cloning + DAgger):
+LiteSim runs on a laptop CPU. Each scenario is evaluated on 50 development seeds. Full numbers: [`results/litesim/phase3/report.md`](results/litesim/phase3/report.md) for the base policy, and [`results/litesim/phase4/README.md`](results/litesim/phase4/README.md) for the edits.
+
+| Nominal driving (green: MPC predicted horizon) | Wet curve: before / after a 5-weight edit |
+|---|---|
+| ![nominal](media/mpc_nominal.gif) | ![wet curve](media/wet_curve_before_after.gif) |
+| The base policy and the MPC complete the route. | **Before:** enters the low-grip curve too fast; peak lateral-acceleration/grip ratio 1.50 (the car turns red). **After:** brakes on the rough-road cue; ratio 0.70. |
+
+**Merge deadlock.** The base policy waits at the junction for a gap that never comes, and the run is flagged as blocked. Playback is time-lapsed after 25 s.
+
+![merge](media/merge_deadlock.gif)
+
+### 4.1 Base policy
+
+Trained by behaviour cloning plus DAgger from the MPC expert.
 
 | Scenario | Driving score | Failure rate | Collisions |
 |---|---|---|---|
-| nominal | 100.0 | 0.00 | 0 |
-| wet curve (μ ≈ 0.35) | 100.0 | 1.00 (lateral-acceleration limit exceeded) | 0 |
-| merge deadlock | 49.8 | 0.84 | 0 |
+| Nominal | 100.0 | 0.00 | 0 |
+| Wet curve (μ ≈ 0.35) | 100.0 | 1.00 (grip limit exceeded) | 0 |
+| Merge deadlock | 49.8 | 0.84 (blocked) | 0 |
 
-Weight-space edits:
+The wet curve keeps a driving score of 100 because the MPC shield prevents a crash. The run still counts as a failure, because the car exceeds the grip limit.
+
+### 4.2 Weight-space edits
 
 | Scenario | Editor | Result |
 |---|---|---|
-| wet curve | scripted | **Accepted.** 93 entries changed (5 non-zero), 1.6 % of weights. OOD success 0.875, retention 1.000, no new collisions. A random sparse edit of the same size: 0 of 10 accepted. |
-| wet curve | Claude (Sonnet) | Not accepted in 3 runs. It edited the speed output and never used the brake output. |
-| merge deadlock | scripted / Claude | Not accepted. Best OOD success 0.55, below the 0.80 bar. |
+| Wet curve | Scripted | **Accepted.** 5 weights set to non-zero values (93 entries changed in all, 1.6 % of the network). OOD success 0.875, retention 1.000, no new collisions |
+| Wet curve | Random sparse (control, 10 draws) | 0 of 10 accepted |
+| Wet curve | Claude (Sonnet) | Not accepted in 3 runs. It edited the speed output and never used the brake output |
+| Merge deadlock | Scripted and Claude | Not accepted. Best OOD success 0.55 |
 
-The accepted edit recruits one hidden unit that fires when road roughness is high and speed is above about 6.5 m/s, and routes it to the brake output. Raw numbers and edit plans are in `results/litesim/`.
+**What the accepted edit does.** It recruits one hidden unit that fires when road roughness is high and speed is above about 6.5 m/s, and wires that unit to the brake output.
 
-## Quick start
+## 5. Results in CARLA
+
+**Setup:**
+- CARLA 0.9.16 in synchronous mode (0.05 s steps) on a RunPod RTX 4000 Ada (20 GB);
+- the vehicle model calibrated to CARLA's Tesla Model 3;
+- up to five CARLA servers in parallel on one pod.
+
+> **Who is driving.** In these CARLA runs, the intent comes from a rule-based **expert** or a **constant** action, and the MPC drives. The trained neural policy has not been run in CARLA yet (planned for G4). That is why the CARLA wet curve scores 100 while the LiteSim policy fails it.
+
+Full report, including calibration, performance, the bugs found and the session history: **[`results/carla/README.md`](results/carla/README.md)**.
+
+### 5.1 Driving results
+
+| Test | Runs | Result | Pass bar |
+|---|---|---|---|
+| Constant action + MPC, nominal routes | 10 | **10/10** complete, no collisions | ≥ 9/10 |
+| Expert + MPC, nominal routes | 10 | **9/10** complete with zero infractions (route 8: timeout, see 5.3) | ≥ 9/10 |
+| MPC tracking (routes 0–4) | 5 | cross-track **0.001–0.052 m**, heading ≤ 1.42° on 4 of 5 (1.74° on route 3), 0 fallbacks | < 0.12 m, < 1.5° |
+| Wet curve, merge deadlock, Town10HD (expert) | 3 | all complete, driving score 100 | complete |
+
+![Driving score per route](results/carla/g2/final/task8_driving_score.png)
+
+### 5.2 Simulation replays
+
+These are top-down replays of the CARLA episodes, drawn from the recorded traces at 4× real time:
+- blue: the ego car;
+- orange: the nearest other vehicle;
+- grey: the driven path.
+
+All six replays are in [`results/carla/g2/final/replays/`](results/carla/g2/final/replays/).
+
+| Expert, route 0 (clean run) | Expert, route 8 (open issue: swerve, then timeout) |
+|---|---|
+| ![Expert route 0](results/carla/g2/final/replays/expert_route0.gif) | ![Expert route 8](results/carla/g2/final/replays/expert_route8.gif) |
+
+### 5.3 Open issues
+
+1. **The MPC can swerve instead of braking.** On expert route 8, a crossing car passed about 4 m ahead. The obstacle constraint went into slack, and the MPC steered out of the lane by 2.7 m instead of braking. This happened in 1 of 20 runs. It must be fixed before G4.
+2. **MPC solve time** is 15.1 ms at the median on the pod CPU, against a 10 ms target.
+3. **The ROS bridge is slow with the full sensor rig.** It runs at about 2 ticks/s through ROS, against 7.95 ticks/s for the same rig without ROS. The bridge's handling of camera messages is the bottleneck, not the GPU.
+
+## 6. Project status
+
+| Phase | What | Status |
+|---|---|---|
+| 0–7 | Scaffold, vehicle model and MPC, LiteSim, policy and PPO, weight-space pipeline, tracking and perception code, ROS 2 packages, CARLA backend and pod image | Done, tested on CPU |
+| G1 | GPU pod bring-up: headless CARLA with Vulkan, ROS 2, smoke tests | **Done** ([summary](results/carla/g1/g1_summary.md)) |
+| G2 | CARLA integration check and vehicle calibration | **Done**, open issues logged ([report](results/carla/README.md)) |
+| G3 | Perception: CARLA dataset, segmenter and 3-D detector training, TensorRT, LiDAR odometry accuracy | Next |
+| G4 | Policy training in CARLA, nominal benchmark | Planned |
+| G5 | Out-of-distribution scenarios, weight edits and ablations in CARLA | Planned |
+
+## 7. Quick start
 
 Requires Python 3.10 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync --extra dev
 CI=1 uv run pytest -q -m "not slow and not gpu"   # fast suite, CPU only
+```
 
-# drive a scenario with the MPC expert
+Drive a scenario and evaluate the trained policy in LiteSim:
+
+```bash
 uv run python scripts/run_scenario.py --help
-
-# evaluate the trained base policy
 uv run python scripts/eval_policy.py --bench configs/eval/phase3_litesim.yaml \
     --policy results/litesim/phase3/actor_final.pt
+```
 
-# weight-space edit loop: export a failure bundle, then edit
+Run the weight-space edit loop (export a failure bundle, then edit):
+
+```bash
 uv run python scripts/export_bundle.py --policy results/litesim/phase3/actor_final.pt \
     --scenario wet_curve --out runs/bundles
 uv run python scripts/run_edit_loop.py --bundle runs/bundles/bundle_wet_curve_9c138d3a \
     --editor scripted --out runs/edits/wet_curve_scripted
 ```
 
-The ROS 2 nodes are tested in a Humble container:
-
-```bash
-bash infra/dev/run_ros_tests.sh
-```
-
-Training from scratch (about an hour on a laptop):
+Train the base policy from scratch (about an hour on a laptop):
 
 ```bash
 uv run python scripts/train_ppo.py --config configs/ppo/litesim_dagger_base.yaml \
     --envs 8 --bc-steps 300000 --dagger-rounds 8 --dagger-steps 100000 --total-steps 0 --launch-weight 1
 ```
 
-## Status
+Test the ROS 2 nodes in a Humble container:
 
-- **Done and tested on CPU:** vehicle model and MPC, LiteSim and scenarios, policy training, the weight-space pipeline, tracking, ROS 2 packages (in-process vs ROS parity to 1e-6), the CARLA backend (against a mocked CARLA API) and the pod image build.
-- **Not yet run:** anything that needs a GPU, which means CARLA itself, perception training and TensorRT engines. The CARLA backend is written against the API docs and is unverified until then.
+```bash
+bash infra/dev/run_ros_tests.sh
+```
+
+Run a CARLA episode (on a machine with a CARLA 0.9.16 server, for example the pod image in `infra/runpod/`):
+
+```bash
+uv run python scripts/run_scenario.py --backend carla --mode A --family nominal --seed 0 --source expert \
+    --vehicle configs/vehicle/carla_model3.yaml \
+    --longitudinal-map configs/vehicle/carla_model3_longitudinal.yaml \
+    --reference-config configs/reference/carla_reference.yaml --out runs/carla
+```
+
+## 8. Repository layout
+
+| Path | Contents |
+|---|---|
+| [`src/hybrid_av/`](src/hybrid_av/) | The library (see [Architecture](#3-architecture)) |
+| [`scripts/`](scripts/) | Entry points: run a scenario, train, evaluate, edit, identify the vehicle, pick routes |
+| [`configs/`](configs/) | Scenarios, CARLA routes, vehicle calibration, MPC, PPO, weight-space and evaluation configs |
+| [`ros2_ws/`](ros2_ws/) | ROS 2 Humble messages, nodes, launch files and the CARLA bridge |
+| [`infra/`](infra/) | RunPod image, CARLA launcher, smoke tests, ROS dev container |
+| [`tests/`](tests/) | Unit, integration and CARLA tests |
+| [`results/`](results/) | [`litesim/`](results/litesim/) (phases 3–4) and [`carla/`](results/carla/) (G1–G2) |
+| [`media/`](media/) | The LiteSim GIFs above |
+| [`EQUATIONS.md`](EQUATIONS.md) | Vehicle model, MPC, EKF and PPO equations |
 
 ## License
 
