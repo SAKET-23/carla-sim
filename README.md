@@ -118,13 +118,23 @@ Full report, including calibration, performance, the bugs found and the session 
 | Test | Runs | Result | Pass bar |
 |---|---|---|---|
 | Constant action + MPC, nominal routes | 10 | **10/10** complete, no collisions | ≥ 9/10 |
-| Expert + MPC, nominal routes | 10 | **9/10** complete with zero infractions (route 8: timeout, see 5.3) | ≥ 9/10 |
+| Expert + MPC, nominal routes | 10 | **9/10** complete with zero infractions (route 8: timeout, see 5.4) | ≥ 9/10 |
 | MPC tracking (routes 0–4) | 5 | cross-track **0.001–0.052 m**, heading ≤ 1.42° on 4 of 5 (1.74° on route 3), 0 fallbacks | < 0.12 m, < 1.5° |
 | Wet curve, merge deadlock, Town10HD (expert) | 3 | all complete, driving score 100 | complete |
 
 ![Driving score per route](results/carla/g2/final/task8_driving_score.png)
 
-### 5.2 Simulation replays
+### 5.2 CARLA videos
+
+These are rendered CARLA episodes with the calibrated Model 3, the expert setting intent and the MPC driving. Each shows a chase camera with an inset bird's-eye view. The HUD shows speed, steering, throttle and brake, MPC solve time and route progress. CARLA renders at Low quality, which tints some building materials red. Click a preview for the MP4.
+
+| Nominal route (Town01) | Wet curve (friction drop, Town03) |
+|---|---|
+| [![Nominal route](results/carla/g3/showcase/nominal_route0.gif)](results/carla/g3/showcase/nominal_route0.mp4) | [![Wet curve](results/carla/g3/showcase/wet_curve.gif)](results/carla/g3/showcase/wet_curve.mp4) |
+| **Merge deadlock** (Town03) | **Town10HD** (unseen town) |
+| [![Merge deadlock](results/carla/g3/showcase/merge_deadlock.gif)](results/carla/g3/showcase/merge_deadlock.mp4) | [![Town10HD](results/carla/g3/showcase/town10hd_route0.gif)](results/carla/g3/showcase/town10hd_route0.mp4) |
+
+### 5.3 Top-down replays
 
 These are top-down replays of the CARLA episodes, drawn from the recorded traces at 4× real time:
 - blue: the ego car;
@@ -137,7 +147,7 @@ All six replays are in [`results/carla/g2/final/replays/`](results/carla/g2/fina
 |---|---|
 | ![Expert route 0](results/carla/g2/final/replays/expert_route0.gif) | ![Expert route 8](results/carla/g2/final/replays/expert_route8.gif) |
 
-### 5.3 Open issues
+### 5.4 Open issues
 
 1. **The MPC can swerve instead of braking.** On expert route 8, a crossing car passed about 4 m ahead. The obstacle constraint went into slack, and the MPC steered out of the lane by 2.7 m instead of braking. This happened in 1 of 20 runs. It must be fixed before G4.
 2. **MPC solve time** is 15.1 ms at the median on the pod CPU, against a 10 ms target.
