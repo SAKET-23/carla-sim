@@ -26,7 +26,7 @@ mkdir -p "$SRC"
 # 1-2. venv (idempotent), torch + torchvision from the cu129 index (matches nvcc 12.9), spconv
 [ -x "$VENV/bin/python" ] || uv venv "$VENV" --python /usr/bin/python3.10
 export VIRTUAL_ENV="$VENV" PATH="$VENV/bin:$PATH"
-unset UV_PROJECT_ENVIRONMENT
+unset UV_PROJECT_ENVIRONMENT PYTHONPATH  # carla-sim.env puts /opt/venv (cu130 torch) on PYTHONPATH; it would shadow this venv
 printf 'torch==%s+cu129\ntorchvision==%s+cu129\n' "$TORCH_VER" "$TORCHVISION_VER" > "$VENV/torch-constraints.txt"
 uv pip install --index-url "$TORCH_INDEX" "torch==$TORCH_VER" "torchvision==$TORCHVISION_VER"
 uv pip install "numpy<2" "$SPCONV_PKG"
