@@ -182,7 +182,7 @@ Video of 500 test frames: [`town10hd_test_segmentation.mp4`](results/carla/g3/se
 |---|---|
 | ![pointpillars](results/carla/g3/training/pointpillars_loss.png) | ![pidnet](results/carla/g3/training/pidnet_loss.png) |
 
-All G3 results, dataset samples and step logs: [`results/carla/README.md`](results/carla/README.md#g3-perception-in-progress).
+All G3 results, dataset samples and step logs: [`results/carla/README.md`](results/carla/README.md#g3-perception-paused-for-gpu-budget).
 
 ### 5.5 Open issues
 
@@ -200,7 +200,7 @@ All G3 results, dataset samples and step logs: [`results/carla/README.md`](resul
 | 0–7 | Scaffold, vehicle model and MPC, LiteSim, policy and PPO, weight-space pipeline, tracking and perception code, ROS 2 packages, CARLA backend and pod image | Done, tested on CPU |
 | G1 | GPU pod bring-up: headless CARLA with Vulkan, ROS 2, smoke tests | **Done** ([summary](results/carla/g1/g1_summary.md)) |
 | G2 | CARLA integration check and vehicle calibration | **Done**, open issues logged ([report](results/carla/README.md)) |
-| G3 | Perception: CARLA datasets, segmenter and 3-D detector training, TensorRT, LiDAR odometry accuracy | **Paused (GPU budget).** Datasets, segmenter and showcase videos done; detector at epoch 67 of 80 (checkpoint saved). Left: detector evaluation, TensorRT, tracking, latency, perception closed loop ([results](results/carla/README.md#g3-perception-in-progress)) |
+| G3 | Perception: CARLA datasets, segmenter and 3-D detector training, TensorRT, LiDAR odometry accuracy | **Paused (GPU budget).** Datasets, segmenter and showcase videos done; detector at epoch 67 of 80 (checkpoint saved). Left: detector evaluation, TensorRT, tracking, latency, perception closed loop ([results](results/carla/README.md#g3-perception-paused-for-gpu-budget)) |
 | G4 | Policy training in CARLA, nominal benchmark | Planned |
 | G5 | Out-of-distribution scenarios, weight edits and ablations in CARLA | Planned |
 
