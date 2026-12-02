@@ -18,10 +18,10 @@ def test_compute_percentiles_known():
 
 def test_stage_latency_joins_on_stamp():
     rows = [row("a", s, s * 50.0) for s in range(10)]
-    rows += [row("b", s, s * 50.0 + 7.0) for s in range(10) if s not in (3, 4)]
+    rows += [row("b", s, s * 50.0 + 7.0) for s in range(10) if s >= 6]
     st = latency_table(rows, ["a", "b"], {})["stages"]["a->b"]
     assert st["stage_p50_ms"] == pytest.approx(7.0)
-    assert st["unmatched"] == 2
+    assert st["unmatched"] == 6
 
 
 @pytest.mark.parametrize(("lat", "ok"), [(79.0, True), (81.0, False)])
@@ -29,3 +29,9 @@ def test_end_to_end_flag_80ms(lat, ok):
     rows = [row("a", s, s * 100.0) for s in range(20)] + [row("b", s, s * 100.0 + lat) for s in range(20)]
     e = latency_table(rows, ["a", "b"], {})["end_to_end"]
     assert e["within_80ms_p99"] is ok
+
+
+def test_first_receive_per_stamp_wins():
+    rows = [row("a", 0, 0.0), row("a", 0, 100.0), row("b", 0, 7.0)]
+    st = latency_table(rows, ["a", "b"], {})["stages"]["a->b"]
+    assert st["stage_p50_ms"] == pytest.approx(7.0)

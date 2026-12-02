@@ -51,7 +51,10 @@ def latency_table(rows: Sequence[HealthRow], chain: Sequence[str], budgets: Mapp
             "budget_ms": budget,
             "share_over_budget": float(np.mean([c > budget for c in comp])) if budget is not None else None,
         }
-    recv = {n: {r.stamp_ns: r.recv_ns for r in by_node.get(n, [])} for n in chain}
+    recv: dict[str, dict[int, int]] = {n: {} for n in chain}
+    for n in chain:
+        for r in by_node.get(n, []):
+            recv[n].setdefault(r.stamp_ns, r.recv_ns)  # first receive wins, as in eval_bag.py
     stages = {}
     for a, b in itertools.pairwise(chain):
         d, unmatched = _join(recv[a], recv[b])

@@ -8,13 +8,13 @@ import argparse
 import json
 from pathlib import Path
 
+import yaml
+
 from hybrid_av.eval.latency import HealthRow, latency_table
 
 TOPIC = "/safety/health"
 MSG = Path(__file__).resolve().parents[1] / "ros2_ws/src/hybrid_av_msgs/msg/NodeHealth.msg"
-# 02-architecture.md section 7, per node
-BUDGETS = {"carla_bridge": 5.0, "segmentation_node": 8.0, "detection_node": 15.0, "tracker_node": 3.0,
-           "mpc_node": 10.0}  # fmt: skip
+BUDGETS = yaml.safe_load((Path(__file__).resolve().parents[1] / "configs/health/deadlines.yaml").read_text())
 
 
 def read_rows(bag: Path) -> list[HealthRow]:
