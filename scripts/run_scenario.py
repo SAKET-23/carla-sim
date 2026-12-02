@@ -84,7 +84,9 @@ class Measured:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--family", default="nominal", choices=["nominal", "wet_curve", "merge_deadlock"])
+    ap.add_argument(
+        "--family", default="nominal", choices=["nominal", "wet_curve", "merge_deadlock", "cross_red"]
+    )
     ap.add_argument("--seed", type=int, default=100000)
     ap.add_argument("--source", default="constant", help="constant | expert | policy:<path>")
     ap.add_argument("--out", type=Path, default=Path("runs"))
@@ -94,6 +96,7 @@ def main() -> None:
     ap.add_argument(
         "--reference-config", type=Path, help="ReferenceConfig YAML (default: the built-in defaults)"
     )
+    ap.add_argument("--mpc-config", type=Path, help="MPCConfig YAML (default: the built-in defaults)")
     ap.add_argument("--town", help="CARLA town (overrides the scenario's)")
     ap.add_argument("--route-set", help="carla_routes.yaml set, e.g. town10hd (key <family>_<set>)")
     ap.add_argument("--route-index", type=int, help="route in the set (default: seed %% set size)")
@@ -132,7 +135,7 @@ def main() -> None:
         ap.error(f"unknown source {a.source!r}")
     params = VehicleParams.from_yaml(a.vehicle) if a.vehicle else VehicleParams()
     lm = LongitudinalMap.from_yaml(a.longitudinal_map) if a.longitudinal_map else LongitudinalMap()
-    mpc = MPCConfig()
+    mpc = load_dataclass(MPCConfig, a.mpc_config) if a.mpc_config else MPCConfig()
     ref = load_dataclass(ReferenceConfig, a.reference_config) if a.reference_config else ReferenceConfig()
     sc = make_scenario(a.family, a.seed)
     if a.backend == "carla":
