@@ -11,7 +11,7 @@ import launch_testing.markers
 import numpy as np
 import pytest
 import rclpy
-from hybrid_av_msgs.msg import Track, TrackArray
+from hybrid_av_msgs.msg import NodeHealth, Track, TrackArray
 from hybrid_av_nodes import convert as C
 from nav_msgs.msg import Odometry
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
@@ -68,7 +68,8 @@ class TestPerceptionNodes(unittest.TestCase):
 
     def test_gt_pipeline(self):
         n = rclpy.create_node("perception_tester")
-        seg, ratio, dets, tracks = [], [], [], []
+        seg, ratio, dets, tracks, health = [], [], [], [], []
+        n.create_subscription(NodeHealth, "/safety/health", health.append, RELIABLE)
         n.create_subscription(Image, "/perception/segmentation", seg.append, qos_profile_sensor_data)
         n.create_subscription(Float32, "/perception/drivable_ratio", ratio.append, RELIABLE)
         n.create_subscription(Detection3DArray, "/perception/detections3d", dets.append, RELIABLE)
@@ -116,6 +117,9 @@ class TestPerceptionNodes(unittest.TestCase):
                 pubs[s].publish(cloud(radar_names, np.zeros((0, 7)), ns))
             self.spin_until(n, lambda k=k: len(dets) > k and len(tracks) > k)
         self.spin_until(n, lambda: len(seg) >= 1 and len(ratio) >= 1)
+        self.spin_until(
+            n, lambda: {"segmentation_node", "detection_node", "tracker_node"} <= {h.node for h in health}
+        )
         n.destroy_node()
         assert stamp_of(seg[0]) == 1.0 and not np.frombuffer(seg[0].data, np.uint8).any()
         assert ratio[0].data == 1.0

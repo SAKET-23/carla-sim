@@ -9,6 +9,7 @@ from sensor_msgs.msg import Imu
 from tf2_ros import TransformBroadcaster
 
 from hybrid_av_nodes import convert as C
+from hybrid_av_nodes.health import attach_health
 from hybrid_av_nodes.localization_core import LocalizationCore
 
 
@@ -28,6 +29,7 @@ class LocalizationNode(Node):
             raise ValueError(f"mode must be ground_truth or perception, got {self.mode!r}")
         self.core = LocalizationCore(float(self.declare_parameter("divergence_m", 2.0).value))
         self.tf = TransformBroadcaster(self)
+        self.health = attach_health(self)
         reliable = lambda depth: QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=depth)
         self.create_subscription(Odometry, "/carla/ego/ground_truth/odom", self._on_gt, reliable(10))
         kiss = self.declare_parameter(
@@ -43,6 +45,10 @@ class LocalizationNode(Node):
             self.create_subscription(Imu, "/carla/ego/imu", self._on_imu, qos_profile_sensor_data)
 
     def _on_gt(self, m: Odometry) -> None:
+        with self.health.measure(m.header.stamp):
+            self._gt(m)
+
+    def _gt(self, m: Odometry) -> None:
         ego = C.ego_from_odometry(m, C.HeadingUnwrapper())
         self.core.on_ground_truth(ego.t, ego)
         if self.mode == "ground_truth":  # KISS-ICP is not launched: the GT pose is odom -> base_link (IC-31)

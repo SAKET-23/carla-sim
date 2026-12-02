@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import rclpy
+from builtin_interfaces.msg import Time
 from geometry_msgs.msg import TransformStamped
 from hybrid_av_msgs.msg import RouteInfo, Track, TrackArray, TrafficContext, VehicleCommand
 from nav_msgs.msg import Odometry
@@ -31,6 +32,7 @@ from hybrid_av.sim.carla_backend.sensors import load_rig as load_specs
 from hybrid_av.sim.carla_backend.sim import CarlaSim
 from hybrid_av_nodes import bridge_core as B
 from hybrid_av_nodes import convert as C
+from hybrid_av_nodes.health import attach_health
 from hybrid_av_nodes.rig import load_rig
 from hybrid_av_nodes.tick_loop import CommandMailbox, TickLoop
 
@@ -100,12 +102,19 @@ class CarlaBridge(Node):
         self.stats = None
         self.failed = False
         self.done = threading.Event()
+        self.health = attach_health(self)
 
     def _on_command(self, m: VehicleCommand) -> None:
         self.mailbox.put(C.stamp_to_sec(m.header.stamp), C.command_from_msg(m))
 
     # --- publishing -----------------------------------------------------------------
     def publish(self, t: float) -> None:
+        stamp = Time()
+        C.fill_stamp(stamp, t)
+        with self.health.measure(stamp):
+            self._publish(t)
+
+    def _publish(self, t: float) -> None:
         sim, obs = self.driver.sim, self.driver.obs
         ego, stamp = obs.ego, Clock()
         C.fill_stamp(stamp.clock, t)

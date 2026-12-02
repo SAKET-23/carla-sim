@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import rclpy
+from builtin_interfaces.msg import Time
 from geometry_msgs.msg import TransformStamped
 from hybrid_av_msgs.msg import RouteInfo, Track, TrackArray, TrafficContext, VehicleCommand
 from nav_msgs.msg import Odometry
@@ -23,6 +24,7 @@ from hybrid_av.sim.litesim.sim import LiteSim
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
 from hybrid_av_nodes import convert as C
+from hybrid_av_nodes.health import attach_health
 from hybrid_av_nodes.tick_loop import CommandMailbox, TickLoop
 
 PEER_SETTLE_S = 0.5
@@ -65,6 +67,7 @@ class LiteSimNode(Node):
         self._first = True
         self.stats = None
         self.done = threading.Event()
+        self.health = attach_health(self)
 
     def _on_command(self, m: VehicleCommand) -> None:
         self.mailbox.put(C.stamp_to_sec(m.header.stamp), C.command_from_msg(m))
@@ -87,6 +90,12 @@ class LiteSimNode(Node):
         return self.obs.ego.t, end or info.collision != "none"
 
     def publish(self, t: float) -> None:
+        stamp = Time()
+        C.fill_stamp(stamp, t)
+        with self.health.measure(stamp):
+            self._publish(t)
+
+    def _publish(self, t: float) -> None:
         ego, stamp = self.obs.ego, Clock()
         C.fill_stamp(stamp.clock, t)
         self.clock_pub.publish(stamp)  # first within the tick (ECC-20)

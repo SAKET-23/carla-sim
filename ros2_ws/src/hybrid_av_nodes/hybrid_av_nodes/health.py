@@ -1,12 +1,26 @@
 """Per-node timing reports (02-architecture.md section 5). HealthStats and HealthReporter are pure; rclpy only in attach_health."""
 
 import math
+import os
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
-DEADLINES = Path(__file__).resolve().parents[4] / "configs/health/deadlines.yaml"
+_REL = "configs/health/deadlines.yaml"
+
+
+def _repo_path(rel: str) -> Path:  # same lookup as stack.launch.py
+    root = os.environ.get("HYBRID_AV_ROOT")
+    if root:
+        return Path(root) / rel
+    for parent in Path(__file__).resolve().parents:  # symlink-install: the file in the source tree
+        if (parent / rel).exists():
+            return parent / rel
+    raise RuntimeError(f"{rel} not found: set HYBRID_AV_ROOT")
+
+
+DEADLINES = _repo_path(_REL)
 
 
 class HealthStats:
@@ -48,11 +62,14 @@ class HealthReporter:
 def attach_health(node, deadline_ms: float | None = None, topic: str = "/safety/health") -> HealthReporter:
     import yaml
     from hybrid_av_msgs.msg import NodeHealth
+    from rclpy.qos import QoSProfile, ReliabilityPolicy
 
     name = node.get_name()
     if deadline_ms is None:
         deadline_ms = float(yaml.safe_load(DEADLINES.read_text())[name])
-    pub = node.create_publisher(NodeHealth, topic, 10)
+    pub = node.create_publisher(
+        NodeHealth, topic, QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=50)
+    )
 
     def emit(stamp, node_name, period_ms, compute_ms, misses):
         m = NodeHealth()
