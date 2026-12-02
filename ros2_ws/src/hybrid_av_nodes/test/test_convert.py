@@ -114,3 +114,30 @@ def test_fill_pointcloud2_structured_fields():
     np.testing.assert_array_equal(
         C.xyzi_from_pointcloud2(m), np.column_stack([rec[k] for k in ("x", "y", "z", "intensity")])
     )
+
+
+def test_lidar_pointcloud2_layout_read_by_read_points():
+    pytest.importorskip("sensor_msgs_py")
+    from sensor_msgs.msg import PointCloud2, PointField
+    from sensor_msgs_py.point_cloud2 import read_points
+
+    from hybrid_av.sensors.lidar_fields import LIDAR_DTYPE
+
+    n = 6
+    rec = np.zeros(n, LIDAR_DTYPE)
+    rec["x"], rec["y"], rec["z"] = np.arange(n) + 1.5, -np.arange(n) - 2.25, np.arange(n) * 0.5 + 3.0
+    rec["intensity"] = np.arange(n) * 0.125 + 0.25
+    rec["ring"] = [1, 63, 256, 300, 1000, 65535]
+    rec["time"] = np.arange(n) * 0.015625 + 0.0078125
+    m = PointCloud2()
+    C.fill_pointcloud2_structured(m, rec, PointField)
+    names = ("x", "y", "z", "intensity", "ring", "time")
+    out = read_points(m, field_names=names)
+    for k in names:
+        np.testing.assert_array_equal(out[k], rec[k])
+    assert m.is_dense is True and m.is_bigendian is False
+    assert (m.height, m.width, m.point_step, m.row_step) == (1, 6, 24, 144)
+    assert [(f.name, f.offset, f.datatype, f.count) for f in m.fields] == [
+        ("x", 0, 7, 1), ("y", 4, 7, 1), ("z", 8, 7, 1),
+        ("intensity", 12, 7, 1), ("ring", 16, 4, 1), ("time", 20, 7, 1),
+    ]  # fmt: skip
