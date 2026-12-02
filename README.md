@@ -27,6 +27,7 @@ The stack runs in two simulators:
 | Does the base policy drive normal routes? | LiteSim, 50 seeds | **Yes.** Driving score 100, no collisions |
 | Does it fail on situations it never saw? | LiteSim, 50 seeds | **Yes.** It fails every wet-curve run (too fast for the grip) and 84 % of merge runs (waits forever) |
 | Can a hand-chosen weight edit fix the wet curve? | LiteSim | **Yes.** 5 weights set, OOD success 0.875, nominal behaviour fully retained (1.000). Random edits of the same size: 0 of 10 accepted |
+| Does the edit hold on held-out seeds? | LiteSim, 100 held-out seeds | **Yes.** Wet curve 90/100 passed (base policy, expert and MPC alone: 0/100); nominal 98/100, unchanged. [Details](results/litesim/heldout/README.md) |
 | Can an edit fix the merge deadlock? | LiteSim | **Not yet.** Best OOD success 0.55 against the 0.80 bar |
 | Can an LLM (Claude) find such edits on its own? | LiteSim | **Not yet.** No accepted edit in 3 wet-curve runs and 1 merge run |
 | Does the MPC drive real CARLA routes? | CARLA, 10 routes | **Yes.** 10/10 routes complete with a constant-action policy, and 9/10 with zero infractions under the rule-based expert |
@@ -102,6 +103,8 @@ The wet curve keeps a driving score of 100 because the MPC shield prevents a cra
 | Wet curve | Random sparse (control, 10 draws) | 0 of 10 accepted |
 | Wet curve | Claude (Sonnet) | Not accepted in 3 runs. It edited the speed output and never used the brake output |
 | Merge deadlock | Scripted and Claude | Not accepted. Best OOD success 0.55 |
+
+**Held-out check.** On 100 seeds never used for training or for tuning the edit, the edited policy passes 90 of 100 wet curves (base policy, scripted expert and MPC alone all 0 of 100) and 98 of 100 nominal routes, the same as the base policy (expert 99, constant reference 74 with 10 collisions). See [`results/litesim/heldout/`](results/litesim/heldout/README.md).
 
 **What the accepted edit does.** It recruits one hidden unit that fires when road roughness is high and speed is above about 6.5 m/s, and wires that unit to the brake output.
 

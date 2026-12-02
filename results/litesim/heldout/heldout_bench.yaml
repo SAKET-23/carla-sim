@@ -1,0 +1,9 @@
+# Held-out check (benchmark seeds 100000-100099, never used for training, tuning or gating)
+backend: litesim
+methods:
+  - {name: base_policy, source: policy, path: results/litesim/phase3/actor_final.pt}
+  - {name: edited_policy, source: policy, path: results/litesim/phase4/wet_curve_scripted/policy_edited.pt}
+  - {name: mpc_only, source: constant}
+scenarios:
+  - {family: nominal, seeds: [100000, 100]}
+  - {family: wet_curve, seeds: [100000, 100]}
