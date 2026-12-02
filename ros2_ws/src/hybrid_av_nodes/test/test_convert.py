@@ -97,3 +97,20 @@ def test_radar_and_detection_conversions():
     (back,) = C.boxes_from_detection_array(m)
     assert back == pytest.approx(box) or (back.cls, back.score, back.length) == (ObjectClass.CAR, 0.75, 4.5)
     assert back.yaw == pytest.approx(0.4, abs=1e-12)
+
+
+def test_fill_pointcloud2_structured_fields():
+    from hybrid_av.sensors.lidar_fields import LIDAR_DTYPE
+
+    rec = np.zeros(5, LIDAR_DTYPE)
+    rec["x"], rec["ring"], rec["time"] = np.arange(5), np.arange(5), 0.005
+    m = pointcloud2()
+    C.fill_pointcloud2_structured(m, rec, field)
+    assert [f.name for f in m.fields] == ["x", "y", "z", "intensity", "ring", "time"]
+    assert [f.datatype for f in m.fields] == [7, 7, 7, 7, 4, 7]
+    assert m.point_step == 24 and m.width == 5
+    out = C._cloud(m)
+    np.testing.assert_array_equal(out["ring"], rec["ring"])
+    np.testing.assert_array_equal(
+        C.xyzi_from_pointcloud2(m), np.column_stack([rec[k] for k in ("x", "y", "z", "intensity")])
+    )

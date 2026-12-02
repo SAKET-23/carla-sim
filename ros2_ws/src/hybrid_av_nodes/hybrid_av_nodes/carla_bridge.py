@@ -25,6 +25,7 @@ from sensor_msgs.msg import CameraInfo, Image, Imu, PointCloud2, PointField
 from tf2_ros import TransformBroadcaster
 
 from hybrid_av.scenarios import make_scenario
+from hybrid_av.sensors.lidar_fields import LIDAR_DTYPE, assemble_sweep
 from hybrid_av.sim.carla_backend import convert as CC
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig
 from hybrid_av.sim.carla_backend.routes import carla_scenario
@@ -157,9 +158,14 @@ class CarlaBridge(Node):
             self.sem_pub.publish(self._image(B.semantic_tags(d.raw_data, d.width, d.height), "mono8", stamp))
         if (d := data.get("lidar")) is not None:
             pts = CC.lidar_to_lib(np.frombuffer(d.raw_data, np.float32))
+            counts = [d.get_point_count(c) for c in range(d.channels)]
+            _, pts, ring, tm = assemble_sweep([(t, pts, counts)])  # driving mode: one wedge, time = 0
+            rec = np.empty(len(pts), LIDAR_DTYPE)
+            rec["x"], rec["y"], rec["z"], rec["intensity"] = pts.T
+            rec["ring"], rec["time"] = ring, tm
             msg = PointCloud2()
             msg.header.stamp, msg.header.frame_id = stamp, "lidar_top"
-            C.fill_pointcloud2(msg, pts, ("x", "y", "z", "intensity"), PointField)
+            C.fill_pointcloud2_structured(msg, rec, PointField)
             self.lidar_pub.publish(msg)
         for side, pub in self.radar_pubs.items():
             if (d := data.get(f"radar_{side}")) is not None and side in self.radars:
