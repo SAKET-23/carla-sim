@@ -2,7 +2,9 @@
 
 import csv
 import json
+import math
 import os
+import subprocess
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,8 +12,10 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from hybrid_av.eval.metrics import ood_failed
+from hybrid_av.config import load_dataclass
+from hybrid_av.eval.metrics import ood_failed, saturation_fraction
 from hybrid_av.eval.runner import run_episode
+from hybrid_av.features.spec import FEATURE_NAMES
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.policy.io import load_policy
@@ -48,17 +52,73 @@ def _make_source(method: dict):
     raise ValueError(f"unknown source {kind!r}")
 
 
-def _run_one(task: tuple) -> dict:
-    method, family, seed, overrides = task
-    params, lm = VehicleParams(), LongitudinalMap()
-    stack = AutonomyStack(params, lm, MPCConfig(), ReferenceConfig())
-    res = run_episode(
-        LiteSim(params, lm), make_scenario(family, seed, overrides), stack, _make_source(method)
+_ROOT = Path(__file__).resolve().parents[3]
+_SAT_IDX = FEATURE_NAMES.index("target_curvature")
+_NAN_ROW = dict.fromkeys(
+    ("driving_score", "route_completion", "complete", "failed", "collisions", "max_lat_accel_ratio",
+     "slack_friction_steps", "deadlock", "duration", "sat_target_curvature", "cross_track_rmse", "km"),
+    math.nan,
+)  # fmt: skip
+
+
+def _carla_setup():
+    """Vehicle, longitudinal map, reference and tyre scale of the G2 final run (results/carla/README.md section 3.4)."""
+    c = _ROOT / "configs"
+    scale = yaml.safe_load((c / "scenarios/wet_curve.yaml").read_text())["carla_tire_friction_scale"]
+    return (
+        VehicleParams.from_yaml(c / "vehicle/carla_model3.yaml"),
+        LongitudinalMap.from_yaml(c / "vehicle/carla_model3_longitudinal.yaml"),
+        load_dataclass(ReferenceConfig, c / "reference/carla_reference.yaml"),
+        scale,
     )
+
+
+def _episode(method, family, seed, overrides, port):
+    ref = ReferenceConfig()
+    if port is None:
+        params, lm = VehicleParams(), LongitudinalMap()
+        sim, sc = LiteSim(params, lm), make_scenario(family, seed, overrides)
+    else:
+        from hybrid_av.sim.carla_backend.client import CarlaSimConfig
+        from hybrid_av.sim.carla_backend.routes import carla_scenario
+        from hybrid_av.sim.carla_backend.sim import CarlaSim
+
+        params, lm, ref, scale = _carla_setup()
+        ov = dict(overrides or {})
+        route_set, route_index = ov.pop("route_set", None), ov.pop("route_index", None)
+        sc = carla_scenario(
+            make_scenario(family, seed, ov or None), family, seed, None,
+            _ROOT / "configs/scenarios/carla_routes.yaml", True, route_set, route_index,
+        )  # fmt: skip
+        sim = CarlaSim(
+            CarlaSimConfig(
+                port=port, tm_port=port + 6000, town=sc.carla_route["town"], sensors=None,
+                no_rendering=True, tire_friction_scale=scale,
+            )
+        )  # fmt: skip
+    try:
+        res = run_episode(sim, sc, AutonomyStack(params, lm, MPCConfig(), ref), _make_source(method))
+        return res, sim.route().length
+    finally:
+        sim.close()
+
+
+def _run_one(task: tuple) -> dict:
+    method, family, seed, overrides, port = task
+    base = {"method": method["name"], "family": family, "seed": seed}
+    for attempt in range(
+        2 if port is not None else 1
+    ):  # a CARLA server can fail an episode: one retry, fresh sim
+        try:
+            res, length = _episode(method, family, seed, overrides, port)
+            break
+        except Exception:
+            if port is None:
+                raise
+    else:
+        return {**base, **_NAN_ROW, "crashed": 1}
     return {
-        "method": method["name"],
-        "family": family,
-        "seed": seed,
+        **base,
         "driving_score": res.driving_score,
         "route_completion": res.route_completion,
         "complete": float(res.route_completion >= 1.0),
@@ -68,7 +128,17 @@ def _run_one(task: tuple) -> dict:
         "slack_friction_steps": res.slack_friction_steps,
         "deadlock": int(res.deadlock),
         "duration": res.duration,
+        "crashed": 0,
+        "sat_target_curvature": saturation_fraction(res.trace["z"], _SAT_IDX)
+        if "z" in res.trace
+        else math.nan,
+        "cross_track_rmse": res.cross_track_rmse,
+        "km": length / 1000.0,
     }
+
+
+def _run_chunk(tasks: list[tuple]) -> list[dict]:
+    return [_run_one(t) for t in tasks]
 
 
 def _bootstrap_ci(x: np.ndarray, n_boot: int = 10_000, seed: int = 0) -> tuple[float, float]:
@@ -80,8 +150,16 @@ def _bootstrap_ci(x: np.ndarray, n_boot: int = 10_000, seed: int = 0) -> tuple[f
 def _summarise(rows: list[dict]) -> dict:
     out: dict = {}
     for method, family in dict.fromkeys((r["method"], r["family"]) for r in rows):
-        sel = [r for r in rows if r["method"] == method and r["family"] == family]
-        cell = {"n": len(sel), "collisions_total": int(sum(r["collisions"] for r in sel))}
+        cell_rows = [r for r in rows if r["method"] == method and r["family"] == family]
+        sel = [r for r in cell_rows if not r["crashed"]]
+        cell = {
+            "n": len(sel),
+            "crashed": len(cell_rows) - len(sel),
+            "collisions_total": int(sum(r["collisions"] for r in sel)),
+        }
+        if not sel:  # every episode crashed: no statistics
+            out.setdefault(method, {})[family] = cell
+            continue
         for key, col in _METRICS.items():
             x = np.array([r[col] for r in sel], float)
             cell[key] = {"mean": float(x.mean()), "std": float(x.std()), "ci95": list(_bootstrap_ci(x))}
@@ -108,34 +186,56 @@ def _report_md(summary: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _tasks(methods: list[dict], scenarios: list[dict], servers: list[int]) -> list[tuple]:
+    pairs = [
+        (m, s, seed)
+        for m in methods
+        for s in scenarios
+        if m["name"] in s.get("methods", [m["name"]])  # optional per-scenario method filter
+        for seed in range(s["seeds"][0], s["seeds"][0] + s["seeds"][1])
+    ]
+    return [
+        (m, s["family"], seed, s.get("overrides"), servers[i % len(servers)] if servers else None)
+        for i, (m, s, seed) in enumerate(pairs)
+    ]
+
+
 def run_benchmark(
     cfg_path: str | Path,
     out_dir: str | Path,
     workers: int | None = None,
     policy_path: str | Path | None = None,
+    servers: list[int] | None = None,
 ) -> BenchmarkReport:
     """Run every method on every scenario seed. Rows are sorted, so results do not depend on `workers`."""
     cfg = yaml.safe_load(Path(cfg_path).read_text())
-    if cfg["backend"] != "litesim":
-        raise NotImplementedError(
-            f"backend {cfg['backend']!r}: only litesim is implemented (CARLA arrives in G5)"
-        )
+    if cfg["backend"] not in ("litesim", "carla"):
+        raise ValueError(f"unknown backend {cfg['backend']!r}")
+    carla = cfg["backend"] == "carla"
+    servers = servers or cfg.get("servers") or []
+    if carla and not servers:
+        raise ValueError("backend carla needs `servers: [ports]` (set it in the YAML or pass --servers)")
     methods = [
         {**m, "path": str(policy_path)} if policy_path and m["source"] == "policy" else m
         for m in cfg["methods"]
     ]
-    tasks = [
-        (m, s["family"], seed, s.get("overrides"))
-        for m in methods
-        for s in cfg["scenarios"]
-        for seed in range(s["seeds"][0], s["seeds"][0] + s["seeds"][1])
-    ]
+    tasks = _tasks(methods, cfg["scenarios"], servers if carla else [])
     workers = workers or os.cpu_count() or 1
-    if workers == 1:
-        rows = [_run_one(t) for t in tasks]
-    else:
-        with ProcessPoolExecutor(workers) as ex:
-            rows = list(ex.map(_run_one, tasks))
+    rows: list[dict] = []
+    for mi, m in enumerate(methods):
+        if mi and carla and cfg.get("restart_cmd"):  # benchmark-matrix.md section 4 step 3
+            for port in servers:
+                subprocess.run(cfg["restart_cmd"].format(port=port), shell=True, check=True)
+        mt = [t for t in tasks if t[0] is m]
+        if workers == 1:
+            rows += _run_chunk(mt)
+        elif carla:  # one process per server: two episodes never share a port at once
+            chunks = [[t for t in mt if t[4] == p] for p in servers]
+            with ProcessPoolExecutor(len(servers)) as ex:
+                rows += [r for part in ex.map(_run_chunk, chunks) for r in part]
+        else:
+            with ProcessPoolExecutor(workers) as ex:
+                rows += list(ex.map(_run_one, mt))
     order = {m["name"]: i for i, m in enumerate(methods)}
     rows.sort(key=lambda r: (order[r["method"]], r["family"], r["seed"]))
     summary = _summarise(rows)

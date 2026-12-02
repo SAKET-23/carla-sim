@@ -1,0 +1,18 @@
+# X1 B1: zero-shot base policy on CARLA, 10 routes x seeds 9,900-9,902 (training seeds, kept for evaluation)
+backend: carla
+servers: []  # CARLA RPC ports; pass --servers 2000,3000 to eval_policy.py
+methods:
+  - {name: base_policy, source: policy, path: results/litesim/phase3/actor_final.pt}
+  - {name: expert, source: expert}
+  - {name: mpc_only, source: constant}
+scenarios:
+  - {family: nominal, seeds: [9900, 3], overrides: {route_index: 0}}
+  - {family: nominal, seeds: [9900, 3], overrides: {route_index: 1}}
+  - {family: nominal, seeds: [9900, 3], overrides: {route_index: 2}}
+  - {family: nominal, seeds: [9900, 3], overrides: {route_index: 3}}
+  - {family: nominal, seeds: [9900, 3], overrides: {route_index: 4}}
+  - {family: nominal, seeds: [9900, 3], overrides: {route_index: 5}}
+  - {family: nominal, seeds: [9900, 3], overrides: {route_index: 6}}
+  - {family: nominal, seeds: [9900, 3], overrides: {route_index: 7}}
+  - {family: nominal, seeds: [9900, 3], overrides: {route_index: 8}}
+  - {family: nominal, seeds: [9900, 3], overrides: {route_index: 9}}

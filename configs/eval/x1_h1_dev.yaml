@@ -1,0 +1,9 @@
+# X1 B4: H1 on development seeds 50,010-50,029
+backend: carla
+servers: []  # CARLA RPC ports; pass --servers 2000,3000 to eval_policy.py
+methods:
+  - {name: M0, source: policy, path: /workspace/models/policy/m0_carla.pt}
+  - {name: M1, source: constant}
+scenarios:
+  - {family: wet_curve, seeds: [50010, 20]}
+  - {family: merge_deadlock, seeds: [50010, 20]}

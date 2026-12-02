@@ -1,0 +1,16 @@
+# X1 B1/B2 bar (G4 A1b): nominal reliability, 10 routes x seeds 9,900-9,909
+backend: carla
+servers: []  # CARLA RPC ports; pass --servers 2000,3000 to eval_policy.py
+methods:
+  - {name: base_policy, source: policy, path: results/litesim/phase3/actor_final.pt}
+scenarios:
+  - {family: nominal, seeds: [9900, 10], overrides: {route_index: 0}}
+  - {family: nominal, seeds: [9900, 10], overrides: {route_index: 1}}
+  - {family: nominal, seeds: [9900, 10], overrides: {route_index: 2}}
+  - {family: nominal, seeds: [9900, 10], overrides: {route_index: 3}}
+  - {family: nominal, seeds: [9900, 10], overrides: {route_index: 4}}
+  - {family: nominal, seeds: [9900, 10], overrides: {route_index: 5}}
+  - {family: nominal, seeds: [9900, 10], overrides: {route_index: 6}}
+  - {family: nominal, seeds: [9900, 10], overrides: {route_index: 7}}
+  - {family: nominal, seeds: [9900, 10], overrides: {route_index: 8}}
+  - {family: nominal, seeds: [9900, 10], overrides: {route_index: 9}}
