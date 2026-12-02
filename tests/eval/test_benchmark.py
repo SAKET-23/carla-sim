@@ -186,7 +186,7 @@ def test_restart_cmd_runs_between_methods(fake_carla_bench, tmp_path, monkeypatc
 def test_x1_configs_expand(fake_carla_bench, tmp_path):
     import hybrid_av.eval.benchmark as bm
 
-    want = {"x1_nominal_zeroshot": 90, "x1_a1b": 100, "x1_h1_dev": 80, "x1_validation": 1330}
+    want = {"x1_nominal_zeroshot": 90, "x1_a1b": 100, "x1_h1_dev": 80, "x1_validation": 1380}
     for name, n in want.items():
         cfg = yaml.safe_load((bm._ROOT / f"configs/eval/{name}.yaml").read_text())
         assert cfg["backend"] == "carla" and len(bm._tasks(cfg["methods"], cfg["scenarios"], [2000])) == n, (
@@ -201,3 +201,25 @@ def test_missing_policy_raises_before_any_sim(fake_carla_bench, tmp_path):
     with pytest.raises(FileNotFoundError, match="missing.pt"):
         run_benchmark(p, tmp_path / "o", workers=1)
     assert fake_carla_bench.ports_used == []
+
+
+def test_route_set_column_from_overrides(fake_carla_bench, tmp_path):
+    rep = run_benchmark(_cfg(tmp_path, seeds=(9900, 1), overrides="{route_index: 0, route_set: town10hd}"),
+                        tmp_path / "o", workers=1)  # fmt: skip
+    assert rep.rows[0]["route_set"] == "town10hd"
+    rep = run_benchmark(_cfg(tmp_path, seeds=(9900, 1)), tmp_path / "o2", workers=1)
+    assert rep.rows[0]["route_set"] == ""
+
+
+def test_traces_first_five_seeds_and_policies_saved(fake_carla_bench, tmp_path):
+    from hybrid_av.policy.io import save_policy
+    from hybrid_av.policy.network import CompactPolicy
+
+    save_policy(CompactPolicy(), tmp_path / "pol.pt", {})
+    p = tmp_path / "b.yaml"
+    p.write_text(f"backend: carla\nservers: [2000]\nmethods:\n  - {{name: pol, source: policy, path: {tmp_path / 'pol.pt'}}}\n"
+                 "  - {name: c, source: constant}\nscenarios:\n  - {family: nominal, seeds: [9900, 7]}\n")  # fmt: skip
+    run_benchmark(p, tmp_path / "o", workers=1)
+    got = sorted(f.name for f in (tmp_path / "o/traces").iterdir())
+    assert got == sorted(f"{m}__nominal__{s}.npz" for m in ("pol", "c") for s in range(9900, 9905))
+    assert (tmp_path / "o/policies/pol.pt").is_file() and not (tmp_path / "o/policies/c.pt").exists()

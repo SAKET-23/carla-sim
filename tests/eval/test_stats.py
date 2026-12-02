@@ -25,9 +25,10 @@ def test_wilcoxon_matches_scipy():
 
 
 def test_paired_bootstrap_contains_true_shift():
-    x = np.arange(30.0)
-    m, lo, hi = paired_bootstrap_ci(x + 5, x, seed=0)
-    assert lo <= m <= hi and abs(m - 5) < 1e-9
+    rng = np.random.default_rng(1)
+    x = rng.normal(70, 10, 40)
+    m, lo, hi = paired_bootstrap_ci(x + 5 + rng.normal(0, 2, 40), x, seed=0)
+    assert lo < 5 < hi and lo < m < hi and 0.1 < hi - lo < 3
 
 
 def test_mcnemar_all_concordant_is_one():

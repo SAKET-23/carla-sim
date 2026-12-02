@@ -52,7 +52,7 @@ WET_METHODS = ("M0", "M1", "M3", "M6a")
 def load_rows(bench: Path) -> list[dict]:
     with open(Path(bench) / "rows.csv", newline="") as f:
         return [
-            {k: (v if k in ("method", "family") else float(v)) for k, v in r.items()}
+            {k: (v if k in ("method", "family", "route_set") else float(v)) for k, v in r.items()}
             for r in csv.DictReader(f)
         ]
 
@@ -140,8 +140,12 @@ def plot_merge_survival(rows, out, methods=None):
 
 
 def _commit_gap(t):
-    """Intersection gap [m] at the commit: the first step above 1 m/s after the speed minimum (the yield)."""
-    i = int(np.argmin(t["vx"]))
+    """Intersection gap [s] at the commit: the first step above 1 m/s after the speed minimum (the yield).
+
+    The minimum is taken only after the car first exceeds 1 m/s, so a standstill start is not the yield."""
+    moving = np.nonzero(t["vx"] > 1.0)[0]
+    s0 = int(moving[0]) if len(moving) else 0
+    i = s0 + int(np.argmin(t["vx"][s0:]))
     go = np.nonzero(t["vx"][i:] >= 1.0)[0]
     return float(denormalize(t["z"])[i + (go[0] if len(go) else 0), _I_GAP])
 
@@ -151,7 +155,7 @@ def plot_merge_gap_hist(traces, out, methods=WET_METHODS):
     for m, trs in _group(traces, "merge_deadlock", methods).items():
         if trs:
             ax.hist([_commit_gap(t) for t in trs], bins=10, alpha=0.5, label=m)
-    ax.set(xlabel="intersection gap at commit [m]", ylabel="episodes", title="merge: accepted gap")
+    ax.set(xlabel="intersection gap at commit [s]", ylabel="episodes", title="merge: accepted gap")
     ax.legend()
     return _save(fig, out)
 

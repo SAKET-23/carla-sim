@@ -4,6 +4,7 @@ import csv
 import json
 import math
 import os
+import shutil
 import subprocess
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -106,8 +107,13 @@ def _episode(source, family, seed, overrides, port):
 
 
 def _run_one(task: tuple) -> dict:
-    method, family, seed, overrides, port = task
-    base = {"method": method["name"], "family": family, "seed": seed}
+    method, family, seed, overrides, port, trace_path = task
+    base = {
+        "method": method["name"],
+        "family": family,
+        "seed": seed,
+        "route_set": (overrides or {}).get("route_set", ""),
+    }
     source = _make_source(method)  # outside the retry: a bad source is a config error, not a CARLA crash
     for attempt in range(
         2 if port is not None else 1
@@ -120,6 +126,8 @@ def _run_one(task: tuple) -> dict:
                 raise
     else:
         return {**base, **_NAN_ROW, "crashed": 1}
+    if trace_path:
+        np.savez(trace_path, **res.trace)
     return {
         **base,
         "driving_score": res.driving_score,
@@ -189,7 +197,17 @@ def _report_md(summary: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _tasks(methods: list[dict], scenarios: list[dict], servers: list[int]) -> list[tuple]:
+def _tasks(
+    methods: list[dict], scenarios: list[dict], servers: list[int], trace_dir: Path | None = None
+) -> list[tuple]:
+    """(method, family, seed, overrides, port, trace path); traces for the first 5 seeds of a cell (matrix section 4 step 2).
+
+    Route-set cells (held-out town) write none: their file names would collide with the default route set's."""
+
+    def trace_path(m, s, seed):
+        keep = trace_dir and seed < s["seeds"][0] + 5 and not (s.get("overrides") or {}).get("route_set")
+        return trace_dir / f"{m['name']}__{s['family']}__{seed}.npz" if keep else None
+
     pairs = [
         (m, s, seed)
         for m in methods
@@ -198,7 +216,14 @@ def _tasks(methods: list[dict], scenarios: list[dict], servers: list[int]) -> li
         for seed in range(s["seeds"][0], s["seeds"][0] + s["seeds"][1])
     ]
     return [
-        (m, s["family"], seed, s.get("overrides"), servers[i % len(servers)] if servers else None)
+        (
+            m,
+            s["family"],
+            seed,
+            s.get("overrides"),
+            servers[i % len(servers)] if servers else None,
+            trace_path(m, s, seed),
+        )
         for i, (m, s, seed) in enumerate(pairs)
     ]
 
@@ -224,7 +249,13 @@ def run_benchmark(
     ]
     for m in methods:  # fail fast on a missing checkpoint or unknown source, before any sim exists
         _make_source(m)
-    tasks = _tasks(methods, cfg["scenarios"], servers if carla else [])
+    out = Path(out_dir)
+    (out / "traces").mkdir(parents=True, exist_ok=True)
+    (out / "policies").mkdir(exist_ok=True)
+    for m in methods:
+        if m["source"] == "policy":
+            shutil.copyfile(m["path"], out / "policies" / f"{m['name']}.pt")
+    tasks = _tasks(methods, cfg["scenarios"], servers if carla else [], out / "traces")
     workers = workers or os.cpu_count() or 1
     rows: list[dict] = []
     for mi, m in enumerate(methods):
@@ -244,8 +275,6 @@ def run_benchmark(
     order = {m["name"]: i for i, m in enumerate(methods)}
     rows.sort(key=lambda r: (order[r["method"]], r["family"], r["seed"]))
     summary = _summarise(rows)
-    out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
     with open(out / "rows.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else [])
         w.writeheader()

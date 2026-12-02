@@ -11,6 +11,7 @@ import numpy as np
 
 from hybrid_av.eval.benchmark import _bootstrap_ci
 from hybrid_av.eval.plots import load_rows, load_traces, render_all
+from hybrid_av.eval.runner import POLICY_PERIOD
 from hybrid_av.eval.stats import holm, mcnemar_exact, paired_bootstrap_ci, wilson_ci
 
 OOD = ("wet_curve", "merge_deadlock")
@@ -26,8 +27,12 @@ def _md(head: list[str], body: list[list]) -> str:
     )
 
 
-def _cell(rows, m, fam):
-    return [r for r in rows if r["method"] == m and r["family"] == fam and not r["crashed"]]
+def _cell(rows, m, fam, route_set=""):
+    """Rows of one cell; the default route set (empty route_set) unless a route set is asked for."""
+    return [
+        r for r in rows
+        if r["method"] == m and r["family"] == fam and not r["crashed"] and r.get("route_set", "") == route_set
+    ]  # fmt: skip
 
 
 def _mean(sel, col, nd=2):
@@ -46,9 +51,9 @@ def _rate(sel):
     return f"{k / len(sel):.2f} [{lo:.2f}, {hi:.2f}]"
 
 
-def _pair(rows, a, b, fam):
+def _pair(rows, a, b, fam, route_set=""):
     """Seed-aligned (DS, success) arrays; a seed crashed for either method is dropped (protocol step 3)."""
-    ra, rb = ({r["seed"]: r for r in _cell(rows, m, fam)} for m in (a, b))
+    ra, rb = ({r["seed"]: r for r in _cell(rows, m, fam, route_set)} for m in (a, b))
     s = sorted(ra.keys() & rb.keys())
     if not s:
         return None
@@ -88,12 +93,15 @@ def table4(bench: Path):
         d, e = s.get("diff") or {}, s.get("env_steps", {})
         body.append([p.parent.name, s["accepted"], d.get("n_changed", "-"), f"{100 * d['fraction_changed']:.2f} %" if d else "-",
                      f"{d['l2_delta']:.3f}" if d else "-", d.get("per_tensor", "-"), s["iterations"], s.get("usage", {}),
-                     sum(e.values())])  # fmt: skip
-    return _md(["edit", "accepted", "n_changed", "A2", "l2_delta", "per-tensor", "iterations", "LLM usage", "env_steps (gates + rollouts)"], body)  # fmt: skip
+                     (e.get("gates", 0) + e.get("rollouts", 0)) // POLICY_PERIOD])  # fmt: skip
+    return _md(["edit", "accepted", "n_changed", "A2", "l2_delta", "per-tensor", "iterations", "LLM usage", "B_edit [policy steps]"], body)  # fmt: skip
 
 
 def table5(rows, bench: Path):
-    """H1-H8; Holm over the six confirmatory p-values (H3, H6, H8 superiority; wet and merge)."""
+    """H1-H8; Holm over the six confirmatory p-values (H3, H6, H8; wet and merge), a missing test entering with p = 1.
+
+    Summary statistic (benchmark-matrix section 5): binary outcomes (H3, H6, H8) use the paired mean difference,
+    continuous driving scores (H5, H8 retention) the paired median difference."""
     r5: list[dict] = []
 
     def add(h, fam, stat, p=None, eff="-", verdict="not run", conf=False):
@@ -133,7 +141,7 @@ def table5(rows, bench: Path):
     pr = _pair(rows, "M3", "M0", "nominal")  # H5
     if pr:
         a, b = pr[0], pr[1]
-        ratio, (m, lo, hi) = a.mean() / b.mean(), paired_bootstrap_ci(a, b, stat=np.mean)
+        ratio, (m, lo, hi) = a.mean() / b.mean(), paired_bootstrap_ci(a, b)
         add("H5", "nominal", f"A3 {100 * ratio:.1f} %, DS diff lower bound {lo:+.1f}", eff=f"{m:+.1f} [{lo:+.1f}, {hi:+.1f}]",
             verdict="supported" if ratio >= 0.95 and lo >= -5 else "refuted")  # fmt: skip
     else:
@@ -151,11 +159,16 @@ def table5(rows, bench: Path):
         m, lo, hi = paired_bootstrap_ci(a, b, stat=np.mean)
         add("H8", fam, f"M3 - M6a success lower bound {lo:+.2f} (> -0.10)", mcnemar_exact(b, a), f"{m:+.2f} [{lo:+.2f}, {hi:+.2f}]",
             "pending", True)  # fmt: skip
-        r5[-1]["ni"] = lo > -0.10
+        nom = _pair(
+            rows, "M3", "M6a", "nominal"
+        )  # second condition of H8: retention lower bound > -5 DS points
+        r5[-1]["ni"] = lo > -0.10 and nom is not None and paired_bootstrap_ci(nom[0], nom[1])[1] > -5
         r5[-1]["m6a_better"] = b.mean() > a.mean()
-    conf = [r for r in r5 if r["conf"] and r["p"] is not None]
-    for r, hp in zip(conf, holm([r["p"] for r in conf])):
+    conf = [r for r in r5 if r["conf"]]
+    for r, hp in zip(conf, holm([1.0 if r["p"] is None else r["p"] for r in conf])):
         r["holm"] = hp
+        if r["p"] is None:
+            continue
         sig = hp < 0.05
         if r["h"] == "H8":
             r["verdict"] = (

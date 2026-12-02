@@ -1,22 +1,25 @@
-# X1 B7: validation seeds 60,000-60,049, used once after every method is frozen; M3-M6b paths are filled in B6
+# X1 B7: validation seeds 60,000-60,049, used once after every method is frozen; edited_wet/edited_merge/M4-M6b paths are filled in B6
 backend: carla
 servers: []  # CARLA RPC ports; pass --servers 2000,3000 to eval_policy.py
 methods:
   - {name: M0, source: policy, path: /workspace/models/policy/m0_carla.pt}
   - {name: M1, source: constant}
   - {name: M2, source: expert}
-  - {name: M3, source: policy, path: /workspace/models/policy/m3_claude.pt}
+  - {name: edited_wet, source: policy, path: /workspace/models/policy/edited_wet.pt}
+  - {name: edited_merge, source: policy, path: /workspace/models/policy/edited_merge.pt}
   - {name: M4, source: policy, path: /workspace/models/policy/m4_scripted.pt}
   - {name: M5, source: policy, path: /workspace/models/policy/m5_random_best.pt}
   - {name: M6a, source: policy, path: /workspace/models/policy/m6a.pt}
   - {name: M6b, source: policy, path: /workspace/models/policy/m6b.pt}
   - {name: edited_wet_litesim, source: policy, path: results/litesim/phase4/wet_curve_scripted/policy_edited.pt}
 scenarios:
-  - {family: nominal, seeds: [60000, 50], methods: [M0, M1, M2, M3, M4, M5, M6a, M6b]}
-  - {family: wet_curve, seeds: [60000, 50], methods: [M0, M1, M2, M3, M4, M5, M6a, M6b]}
-  - {family: merge_deadlock, seeds: [60000, 50], methods: [M0, M1, M2, M3, M4, M5, M6a, M6b]}
-  - {family: nominal, seeds: [60000, 50], methods: [edited_wet_litesim]}
-  - {family: wet_curve, seeds: [60000, 50], methods: [edited_wet_litesim]}
+  - {family: nominal, seeds: [60000, 50], methods: [M0, M1, M2, M4, M5, M6a, M6b]}
+  - {family: wet_curve, seeds: [60000, 50], methods: [M0, M1, M2, M4, M5, M6a, M6b]}
+  - {family: merge_deadlock, seeds: [60000, 50], methods: [M0, M1, M2, M4, M5, M6a, M6b]}
+  - {family: nominal, seeds: [60000, 50], methods: [edited_wet, edited_wet_litesim]}
+  - {family: nominal, seeds: [60000, 50], methods: [edited_merge]}
+  - {family: wet_curve, seeds: [60000, 50], methods: [edited_wet, edited_wet_litesim]}
+  - {family: merge_deadlock, seeds: [60000, 50], methods: [edited_merge]}
   - {family: nominal, seeds: [60000, 3], overrides: {route_index: 0, route_set: town10hd}, methods: [M0]}
   - {family: nominal, seeds: [60000, 3], overrides: {route_index: 1, route_set: town10hd}, methods: [M0]}
   - {family: nominal, seeds: [60000, 3], overrides: {route_index: 2, route_set: town10hd}, methods: [M0]}
