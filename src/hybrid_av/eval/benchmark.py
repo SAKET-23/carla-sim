@@ -48,6 +48,8 @@ def _make_source(method: dict):
     if kind == "expert":
         return ExpertPolicy()
     if kind == "policy":
+        if not Path(method["path"]).is_file():
+            raise FileNotFoundError(f"policy checkpoint not found: {method['path']}")
         return TorchPolicySource(load_policy(Path(method["path"]))[0])
     raise ValueError(f"unknown source {kind!r}")
 
@@ -73,7 +75,7 @@ def _carla_setup():
     )
 
 
-def _episode(method, family, seed, overrides, port):
+def _episode(source, family, seed, overrides, port):
     ref = ReferenceConfig()
     if port is None:
         params, lm = VehicleParams(), LongitudinalMap()
@@ -93,11 +95,11 @@ def _episode(method, family, seed, overrides, port):
         sim = CarlaSim(
             CarlaSimConfig(
                 port=port, tm_port=port + 6000, town=sc.carla_route["town"], sensors=None,
-                no_rendering=True, tire_friction_scale=scale,
+                no_rendering=True, tire_friction_scale=scale, seed=seed,
             )
         )  # fmt: skip
     try:
-        res = run_episode(sim, sc, AutonomyStack(params, lm, MPCConfig(), ref), _make_source(method))
+        res = run_episode(sim, sc, AutonomyStack(params, lm, MPCConfig(), ref), source)
         return res, sim.route().length
     finally:
         sim.close()
@@ -106,11 +108,12 @@ def _episode(method, family, seed, overrides, port):
 def _run_one(task: tuple) -> dict:
     method, family, seed, overrides, port = task
     base = {"method": method["name"], "family": family, "seed": seed}
+    source = _make_source(method)  # outside the retry: a bad source is a config error, not a CARLA crash
     for attempt in range(
         2 if port is not None else 1
     ):  # a CARLA server can fail an episode: one retry, fresh sim
         try:
-            res, length = _episode(method, family, seed, overrides, port)
+            res, length = _episode(source, family, seed, overrides, port)
             break
         except Exception:
             if port is None:
@@ -219,6 +222,8 @@ def run_benchmark(
         {**m, "path": str(policy_path)} if policy_path and m["source"] == "policy" else m
         for m in cfg["methods"]
     ]
+    for m in methods:  # fail fast on a missing checkpoint or unknown source, before any sim exists
+        _make_source(m)
     tasks = _tasks(methods, cfg["scenarios"], servers if carla else [])
     workers = workers or os.cpu_count() or 1
     rows: list[dict] = []

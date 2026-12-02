@@ -73,7 +73,7 @@ class _FakeCarla:
     """Stands in for CarlaSim and run_episode: records ports and routes, fails the seeds in `fail`."""
 
     def __init__(self):
-        self.ports_used, self.attempts, self.routes, self.fail = [], {}, {}, {}
+        self.ports_used, self.seeds_used, self.attempts, self.routes, self.fail = [], [], {}, {}, {}
 
     def install(self, monkeypatch):
         import hybrid_av.eval.benchmark as bm
@@ -84,6 +84,7 @@ class _FakeCarla:
         class Sim:
             def __init__(self, cfg):
                 self.port = cfg.port
+                fake.seeds_used.append(cfg.seed)
                 fake.ports_used.append(cfg.port)
 
             def route(self):
@@ -104,7 +105,7 @@ class _FakeCarla:
 
 
 @pytest.fixture
-def fake_carla(monkeypatch):
+def fake_carla_bench(monkeypatch):
     f = _FakeCarla()
     f.install(monkeypatch)
     return f
@@ -119,26 +120,27 @@ def _cfg(tmp_path, servers=(2000,), seeds=(9900, 4), overrides="{}", extra=""):
     return p
 
 
-def test_carla_bench_round_robins_servers(fake_carla, tmp_path):
+def test_carla_bench_round_robins_servers(fake_carla_bench, tmp_path):
     run_benchmark(_cfg(tmp_path, servers=(2000, 3000)), tmp_path / "o", workers=1)
-    assert fake_carla.ports_used == [2000, 3000, 2000, 3000]
+    assert fake_carla_bench.ports_used == [2000, 3000, 2000, 3000]
+    assert fake_carla_bench.seeds_used == [9900, 9901, 9902, 9903]
 
 
-def test_crashed_episode_retried_once_then_excluded(fake_carla, tmp_path):
-    fake_carla.fail = {9901: 2}
+def test_crashed_episode_retried_once_then_excluded(fake_carla_bench, tmp_path):
+    fake_carla_bench.fail = {9901: 2}
     rep = run_benchmark(_cfg(tmp_path, seeds=(9900, 3)), tmp_path / "o", workers=1)
     cell = rep.summary["base_policy"]["nominal"]
     assert sum(r["crashed"] for r in rep.rows) == 1 and cell["n"] == 2 and cell["crashed"] == 1
-    assert fake_carla.attempts[9901] == 2
+    assert fake_carla_bench.attempts[9901] == 2
 
 
-def test_crash_that_succeeds_on_retry_is_not_crashed(fake_carla, tmp_path):
-    fake_carla.fail = {9901: 1}
+def test_crash_that_succeeds_on_retry_is_not_crashed(fake_carla_bench, tmp_path):
+    fake_carla_bench.fail = {9901: 1}
     rep = run_benchmark(_cfg(tmp_path, seeds=(9900, 3)), tmp_path / "o", workers=1)
-    assert sum(r["crashed"] for r in rep.rows) == 0 and fake_carla.attempts[9901] == 2
+    assert sum(r["crashed"] for r in rep.rows) == 0 and fake_carla_bench.attempts[9901] == 2
 
 
-def test_new_columns_present_and_saturation_counted(fake_carla, tmp_path):
+def test_new_columns_present_and_saturation_counted(fake_carla_bench, tmp_path):
     rep = run_benchmark(_cfg(tmp_path, seeds=(9900, 1)), tmp_path / "o", workers=1)
     r = rep.rows[0]
     assert r["km"] == 2.5 and r["sat_target_curvature"] == 0.0 and r["cross_track_rmse"] == 0.0
@@ -153,14 +155,14 @@ def test_litesim_rows_unchanged_by_new_columns(tmp_path):
     assert all(r["driving_score"] > 0 for r in rows)
 
 
-def test_overrides_route_index_reaches_the_scenario(fake_carla, tmp_path):
+def test_overrides_route_index_reaches_the_scenario(fake_carla_bench, tmp_path):
     run_benchmark(_cfg(tmp_path, seeds=(9900, 1), overrides="{route_index: 7}"), tmp_path / "o", workers=1)
     import hybrid_av.eval.benchmark as bm
     from hybrid_av.sim.carla_backend.routes import carla_scenario
 
     want = carla_scenario(make_scenario("nominal", 9900), "nominal", 9900, None,
                           bm._ROOT / "configs/scenarios/carla_routes.yaml", True, None, 7).carla_route  # fmt: skip
-    assert fake_carla.routes[9900] == want
+    assert fake_carla_bench.routes[9900] == want
 
 
 def test_carla_without_servers_raises(tmp_path):
@@ -170,7 +172,7 @@ def test_carla_without_servers_raises(tmp_path):
         run_benchmark(cfg, tmp_path / "out")
 
 
-def test_restart_cmd_runs_between_methods(fake_carla, tmp_path, monkeypatch):
+def test_restart_cmd_runs_between_methods(fake_carla_bench, tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr("subprocess.run", lambda cmd, **kw: calls.append(cmd))
     p = tmp_path / "b.yaml"
@@ -181,7 +183,7 @@ def test_restart_cmd_runs_between_methods(fake_carla, tmp_path, monkeypatch):
     assert calls == ["r 2000", "r 3000"]
 
 
-def test_x1_configs_expand(fake_carla, tmp_path):
+def test_x1_configs_expand(fake_carla_bench, tmp_path):
     import hybrid_av.eval.benchmark as bm
 
     want = {"x1_nominal_zeroshot": 90, "x1_a1b": 100, "x1_h1_dev": 80, "x1_validation": 1330}
@@ -190,3 +192,12 @@ def test_x1_configs_expand(fake_carla, tmp_path):
         assert cfg["backend"] == "carla" and len(bm._tasks(cfg["methods"], cfg["scenarios"], [2000])) == n, (
             name
         )
+
+
+def test_missing_policy_raises_before_any_sim(fake_carla_bench, tmp_path):
+    p = tmp_path / "b.yaml"
+    p.write_text("backend: carla\nservers: [2000]\nmethods:\n  - {name: p, source: policy, path: nope/missing.pt}\n"
+                 "scenarios:\n  - {family: nominal, seeds: [9900, 1]}\n")  # fmt: skip
+    with pytest.raises(FileNotFoundError, match="missing.pt"):
+        run_benchmark(p, tmp_path / "o", workers=1)
+    assert fake_carla_bench.ports_used == []

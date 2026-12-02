@@ -10,8 +10,9 @@ def write_run(d, seeds):
         w = csv.writer(f)
         w.writerow(["method", "seed"])
         w.writerows([["m", s] for s in seeds])
-    (d / "attempts/iter_1/gates.json").write_text(json.dumps({"seeds": seeds}))
-    (d / "config.json").write_text(json.dumps({"ppo": {"seed_range": [0, 9900]}}))
+    (d / "attempts/iter_1/result.json").write_text(json.dumps({"seed": seeds[-1]}))  # ROS bridge result
+    (d / "config.json").write_text(json.dumps({"args": {"seed": 5}, "gate_ood_seeds": [50000, seeds[-1]]}))
+    (d / "summary.json").write_text(json.dumps({"episodes": [{"seed": s} for s in seeds]}))
 
 
 def test_check_seed_isolation_flags_100000(tmp_path):
@@ -30,10 +31,16 @@ def test_check_seed_isolation_allow_by_dir_name(tmp_path):
     assert check_seed_isolation([tmp_path / "heldout_a"], allow=("heldout_a",)) == []
 
 
-def test_check_seed_isolation_flags_ppo_seed_range(tmp_path):
-    write_run(tmp_path / "t", seeds=[1])
-    (tmp_path / "t/config.json").write_text(json.dumps({"ppo": {"seed_range": [0, 100001]}}))
-    assert "100000" in check_seed_isolation([tmp_path / "t"])[0]
+def test_check_seed_isolation_real_formats_each_flagged(tmp_path):
+    d = tmp_path / "r"
+    d.mkdir()
+    (d / "a.json").write_text(json.dumps({"seed": 100000}))
+    (d / "b.json").write_text(json.dumps({"bundle_seeds": [50000, 100009]}))
+    (d / "c.json").write_text(json.dumps({"args": {"seed": 100001}}))
+    (d / "e.json").write_text(json.dumps({"episodes": [{"seed": 100002}]}))
+    (d / "f.json").write_text(json.dumps({"x_seeds": [0, 99999], "seed": 7}))
+    bad = check_seed_isolation([d])
+    assert sorted(b.split("/")[-1].split(":")[0] for b in bad) == ["a.json", "b.json", "c.json", "e.json"]
 
 
 def test_eval_policy_check_seeds_exit_code(tmp_path):

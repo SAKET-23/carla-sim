@@ -6,14 +6,17 @@ from pathlib import Path
 
 
 def _json_seeds(obj) -> list[int]:
-    """Every seed under a `seeds` list or a `seed_range` [lo, hi) anywhere in a JSON document."""
+    """Seeds in any JSON run file: `seed` ints, `seeds` lists, and inclusive `*_seeds: [lo, hi]` ranges."""
     out: list[int] = []
     if isinstance(obj, dict):
         for k, v in obj.items():
-            if k == "seeds" and isinstance(v, list):
-                out += [int(s) for s in v if isinstance(s, (int, float))]
-            elif k == "seed_range" and isinstance(v, list) and len(v) == 2:
-                out.append(int(v[1]) - 1)
+            ints = isinstance(v, list) and all(isinstance(s, int) for s in v)
+            if k == "seed" and isinstance(v, int):
+                out.append(v)
+            elif k == "seeds" and ints:
+                out += v
+            elif k.endswith("_seeds") and ints and len(v) == 2:
+                out.append(max(v))
             else:
                 out += _json_seeds(v)
     elif isinstance(obj, list):
