@@ -1,3 +1,4 @@
+import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -7,13 +8,15 @@ import numpy as np
 import osqp
 
 from hybrid_av.geometry import unwrap_near
-from hybrid_av.mpc.constraints import friction_rows, obstacle_halfplanes
+from hybrid_av.mpc.constraints import friction_rows, obstacle_halfplanes, spec_rows, specs_from_reference
 from hybrid_av.mpc.linearize import linearize_horizon
-from hybrid_av.mpc.qp import QPBuilder
+from hybrid_av.mpc.qp import NX, QPBuilder
 from hybrid_av.types import Control, EgoState, ObjectState
 from hybrid_av.vehicle.dynamics import rk4_step
 from hybrid_av.vehicle.params import VehicleParams
 
+_log = logging.getLogger(__name__)
+_LOCK_DELTA = 0.01  # rad, steering bound while a yield row is in slack (spec mode)
 _NO_LIMIT = 1e10  # OSQP rejects time_limit <= 0; this is its own default, i.e. disabled
 
 
@@ -45,6 +48,16 @@ class MPCConfig:
     cold_start_time_factor: float = (
         4.0  # first solve after reset() gets this x time_limit (only if time_limit > 0)
     )
+    obstacle_rows: Literal["legacy", "spec"] = (
+        "legacy"  # spec: rows from the reference, not from the previous plan
+    )
+    w_slack_corridor: float = 1e4
+    use_corridor: bool = False
+    cbf_gamma: float = 0.0
+    terminal_stop: bool = False
+    a_comfort: float = 3.0
+    spec_prob_min: float = 0.15
+    yield_slack_brake: float = 0.3  # m of yield-row slack that requests a planned stop on the next tick
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +101,7 @@ class BicycleMPC:
         self._fails = 0
         self._cost = 0.0
         self._status = "solved"
+        self._brake_next = False  # spec mode: yield-row backstop for the next tick
 
     def _nominal(self, x0: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Previous plan shifted one step (last input repeated), or a zero-input rollout on the first call."""
@@ -149,8 +163,25 @@ class BicycleMPC:
         x_bar, u_bar = self._nominal(x0)
         A, B, cc = linearize_horizon(x_bar, u_bar, p, c.dt)
         fric = friction_rows(x_bar, mu, c)
-        H = obstacle_halfplanes(x_bar, obstacles, p.length, p.width, c, c.dt)
+        yield_slots: list[int] = []
+        lock_steer = False
+        if c.obstacle_rows == "spec":
+            t_nodes = ego.t + (np.arange(N) + 1) * c.dt
+            specs = specs_from_reference(ref, obstacles, t_nodes, c, p.length, p.width)
+            H = spec_rows(specs, ref, obstacles, t_nodes[0], t_nodes, p.length, p.width, c)
+            yield_slots = [j for j, sp in enumerate(specs[: c.max_obstacles]) if sp.kind == "yield"]
+            lock_steer = self._brake_next
+            brake_request = brake_request or lock_steer
+        else:
+            H = obstacle_halfplanes(x_bar, obstacles, p.length, p.width, c, c.dt)
         Pm, q, Acon, l, u = qp.build(A, B, cc, x0, ref, self._u_applied, fric, H, brake_request)
+        if lock_steer:
+            # A violated yield row can only be eased by braking. Steering would still shave progress at second order
+            # and, re-linearised each tick, grows from rounding noise to the stop; so hold delta near zero, unwinding
+            # at the slew limit from where it is.
+            r_u = NX + NX * N
+            cap = np.maximum(_LOCK_DELTA, abs(self._u_applied[0]) - c.ddelta_max * (np.arange(N) + 1))
+            l[r_u : r_u + 2 * N : 2], u[r_u : r_u + 2 * N : 2] = -cap, cap
         z0 = np.zeros(qp.n_var)
         z0[: qp.iu0] = x_bar.ravel()
         z0[qp.iu0 : qp.sf0] = u_bar.ravel()
@@ -163,11 +194,17 @@ class BicycleMPC:
             self._plan_u = z[qp.iu0 : qp.sf0].reshape(N, 2)
             sf, so = z[qp.sf0 : qp.so0], z[qp.so0 :]
             sf_max, so_max, cost = float(sf.max()), float(so.max()), self._cost
+            if yield_slots:
+                y_slack = float(so.reshape(N, -1)[:, yield_slots].max())
+                self._brake_next = y_slack > c.yield_slack_brake
+                if self._brake_next:
+                    _log.info("yield row slack %.2f m: planned stop on the next tick", y_slack)
         else:
             self._fails += (
                 1  # a failure before any plan exists goes straight to fallback_brake (nothing to shift)
             )
             sf_max = so_max = cost = 0.0
+            self._brake_next = False
             if self._fails <= 2 and self._plan_x is not None:
                 status = "fallback_shift"
                 self._plan_x, self._plan_u = x_bar, u_bar

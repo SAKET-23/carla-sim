@@ -5,8 +5,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from hybrid_av.types import ConstraintSpec
+
 if TYPE_CHECKING:
-    from hybrid_av.mpc.controller import MPCConfig
+    from hybrid_av.mpc.controller import MPCConfig, Reference
     from hybrid_av.types import ObjectState
 
 G = 9.81
@@ -49,4 +51,141 @@ def obstacle_halfplanes(
                 + cfg.obstacle_margin
             )
             H[k - 1, j] = [-n[0], -n[1], -n @ p - clearance]
+    return H
+
+
+_EXTEND = 100.0  # m, straight extension of the reference (overlap test only); an object past it gets no spec
+_GRID = 0.25  # m, spacing of the overlap search along the reference; s_a is conservative by less than this
+_KEEP_RANGE = 4.0  # m, lateral distance of the object box from the reference that still earns a keep spec
+
+
+def _overlap(c, psi, length, width, obj_xy, obj_yaw, obj_len, obj_width) -> np.ndarray:
+    """Separating-axis overlap of ego boxes (centres c (M, 2), heading psi (M,)) with one box."""
+    d = c - obj_xy
+    tx, ty = np.cos(psi), np.sin(psi)
+    ox, oy = np.cos(obj_yaw), np.sin(obj_yaw)
+    hit = np.ones(len(c), bool)
+    for ax, ay in (
+        (tx, ty),
+        (-ty, tx),
+        (np.full_like(tx, ox), np.full_like(tx, oy)),
+        (np.full_like(tx, -oy), np.full_like(tx, ox)),
+    ):
+        r_ego = 0.5 * length * np.abs(ax * tx + ay * ty) + 0.5 * width * np.abs(-ax * ty + ay * tx)
+        r_obj = 0.5 * obj_len * np.abs(ax * ox + ay * oy) + 0.5 * obj_width * np.abs(-ax * oy + ay * ox)
+        hit &= np.abs(d[:, 0] * ax + d[:, 1] * ay) <= r_ego + r_obj
+    return hit
+
+
+def _grid(ref: Reference) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """s, xy (M, 2), heading psi (M,) on a fine grid along the reference extended straight past its end."""
+    s_end = ref.s[-1]
+    g = np.arange(ref.s[0], s_end + _EXTEND, _GRID)
+    within = g <= s_end
+    xy = np.empty((len(g), 2))
+    psi = np.full(len(g), ref.psi[-1])
+    if within.any() and s_end > ref.s[0]:
+        xy[within, 0] = np.interp(g[within], ref.s, ref.x)
+        xy[within, 1] = np.interp(g[within], ref.s, ref.y)
+        psi[within] = np.interp(g[within], ref.s, ref.psi)
+    else:  # standstill reference: every point is the start
+        xy[within] = (ref.x[0], ref.y[0])
+        psi[within] = ref.psi[0]
+    out = ~within
+    t = np.column_stack([np.cos(ref.psi[-1]), np.sin(ref.psi[-1])])
+    xy[out] = np.array([ref.x[-1], ref.y[-1]]) + (g[out] - s_end)[:, None] * t
+    return g, xy, psi, np.column_stack([-np.sin(psi), np.cos(psi)])
+
+
+def specs_from_reference(
+    ref: Reference,
+    objects: Sequence[ObjectState],
+    t_nodes: np.ndarray,
+    cfg: MPCConfig,
+    ego_length: float,
+    ego_width: float,
+) -> list[ConstraintSpec]:
+    """Route-mode decisions from the reference alone: yield if the constant-velocity object meets the ego path,
+    keep_left / keep_right if it passes within _KEEP_RANGE of it, nothing otherwise. Object positions are those
+    of the observation (t_nodes[0] - dt) moved at constant velocity, as in obstacle_halfplanes."""
+    g, xy, psi, nrm = _grid(ref)
+    N = len(t_nodes)
+    tau = (t_nodes - t_nodes[0]) + cfg.dt
+    t_rel = t_nodes - t_nodes[0]
+    specs: list[ConstraintSpec] = []
+    near = sorted(objects, key=lambda o: np.hypot(o.x - ref.x[0], o.y - ref.y[0]))
+    for o in near[: cfg.max_obstacles]:
+        i0 = int(np.argmin(np.hypot(xy[:, 0] - o.x, xy[:, 1] - o.y)))
+        v_along = o.vx * np.cos(psi[i0]) + o.vy * np.sin(psi[i0])
+        if g[i0] < ref.s[0] and v_along <= 0.0:
+            continue  # behind the ego and not catching up
+        hits, s_star, lat, near_rows = [], [], [], []
+        for i in range(N):
+            p = np.array([o.x + o.vx * tau[i], o.y + o.vy * tau[i]])
+            hit = _overlap(
+                xy,
+                psi,
+                ego_length,
+                ego_width,
+                p,
+                o.yaw,
+                o.length + 2 * cfg.obstacle_margin,
+                o.width + 2 * cfg.obstacle_margin,
+            )
+            if hit.any():
+                j = int(np.argmax(hit))
+                hits.append(i)
+                s_star.append(g[max(j - 1, 0)])
+            j = int(np.argmin(np.hypot(xy[:, 0] - p[0], xy[:, 1] - p[1])))
+            d = float((p - xy[j]) @ nrm[j])
+            edge = abs(d) - _support(nrm[j], o.yaw, o.length, o.width)
+            # a keep row must be satisfied by the reference itself (edge >= ego half-width + margin), else it would push
+            # the ego sideways off its own path; an object past the grid end is out of reach and gets nothing
+            if 0.5 * ego_width + cfg.obstacle_margin - 1e-9 <= edge < _KEEP_RANGE and j < len(g) - 1:
+                near_rows.append(i)
+                lat.append(d)
+        if hits:
+            specs.append(ConstraintSpec(o.id, 0, "yield", float(min(s_star)), 0.0, float(t_rel[max(hits)])))
+        elif near_rows:
+            kind = "keep_right" if np.mean(lat) > 0 else "keep_left"
+            specs.append(
+                ConstraintSpec(o.id, 0, kind, 0.0, float(t_rel[min(near_rows)]), float(t_rel[max(near_rows)]))
+            )
+    return specs
+
+
+def spec_rows(
+    specs: Sequence[ConstraintSpec],
+    ref: Reference,
+    objects: Sequence[ObjectState],
+    t0: float,
+    t_nodes: np.ndarray,
+    ego_length: float,
+    ego_width: float,
+    cfg: MPCConfig,
+) -> np.ndarray:
+    """(N, J, 3) rows [a, b, c], a*X + b*Y <= c + slack, unused [0, 0, 1]. Slot j holds specs[j]. Reads the
+    reference and the objects only, never the previous plan; row i belongs to reference node i + 1."""
+    N, J = len(t_nodes), cfg.max_obstacles
+    H = np.tile([0.0, 0.0, 1.0], (N, J, 1))
+    by_id = {o.id: o for o in objects}
+    t_rel = t_nodes - t0
+    for j, sp in enumerate(specs[:J]):
+        o = by_id.get(sp.track_id)
+        for i in range(N):
+            if not (sp.t_from - 1e-9 <= t_rel[i] <= sp.t_to + 1e-9):
+                continue
+            k = i + 1
+            t = np.array([np.cos(ref.psi[k]), np.sin(ref.psi[k])])
+            if sp.kind == "yield":
+                H[i, j] = [t[0], t[1], t @ np.array([ref.x[k], ref.y[k]]) + sp.s_a - ref.s[k]]
+            elif o is not None:
+                n = np.array([-t[1], t[0]])
+                tau = t_rel[i] + cfg.dt
+                p = np.array([o.x + o.vx * tau, o.y + o.vy * tau])
+                D = _support(n, o.yaw, o.length, o.width) + 0.5 * ego_width + cfg.obstacle_margin
+                if sp.kind == "keep_right":
+                    H[i, j] = [n[0], n[1], n @ p - D]
+                else:
+                    H[i, j] = [-n[0], -n[1], -(n @ p + D)]
     return H
