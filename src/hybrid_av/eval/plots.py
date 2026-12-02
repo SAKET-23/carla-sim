@@ -47,6 +47,12 @@ from hybrid_av.policy.io import load_policy
 G = 9.81
 _I_GAP = FEATURE_NAMES.index("intersection_gap")
 WET_METHODS = ("M0", "M1", "M3", "M6a")
+SHORT = {"wet_curve": "wet", "merge_deadlock": "merge"}
+
+
+def _m(m, fam):
+    """Method name as run on an OOD family: M0-M2 are shared, M3-M6b are per family (M3_wet, M6a_merge)."""
+    return m if m in ("M0", "M1", "M2") else f"{m}_{SHORT[fam]}"
 
 
 def load_rows(bench: Path) -> list[dict]:
@@ -67,7 +73,9 @@ def load_traces(bench: Path) -> dict[tuple[str, str, int], dict[str, np.ndarray]
 
 
 def _group(traces, family, methods):
-    return {m: [t for (mm, f, _), t in traces.items() if mm == m and f == family] for m in methods}
+    return {
+        m: [t for (mm, f, _), t in traces.items() if mm == _m(m, family) and f == family] for m in methods
+    }
 
 
 def _band(ax, group, key_fn, label_fn=None, grid_n=200):
@@ -160,7 +168,10 @@ def plot_merge_gap_hist(traces, out, methods=WET_METHODS):
     return _save(fig, out)
 
 
-def plot_retention_strip(rows, out, base="M0", methods=("M3", "M4", "M5", "M6a")):
+RETENTION_METHODS = tuple(_m(m, f) for m in ("M3", "M4", "M5", "M6a") for f in SHORT)
+
+
+def plot_retention_strip(rows, out, base="M0", methods=RETENTION_METHODS):
     from hybrid_av.eval.benchmark import _bootstrap_ci
 
     nom = {
@@ -234,7 +245,7 @@ def plot_attribution_shift(base, edited, traces, out):
 def plot_solve_time_hist(traces, out, methods=WET_METHODS):
     fig, ax = plt.subplots(figsize=(6, 4))
     for m in methods:
-        s = [t["solve_ms"] for (mm, _, _), t in traces.items() if mm == m]
+        s = [t["solve_ms"] for (mm, _, _), t in traces.items() if mm in {_m(m, f) for f in SHORT}]
         if s:
             ax.hist(np.concatenate(s), bins=40, alpha=0.5, label=m)
     ax.axvline(20, color="r", ls="--")
@@ -250,21 +261,24 @@ def plot_trajectory_overlays(traces, out, methods=WET_METHODS, n_seeds=3):
         seeds = sorted({s for (_, f, s) in traces if f == fam})[:n_seeds]
         for j, s in enumerate(seeds):
             for m in methods:
-                if (m, fam, s) in traces:
-                    axs[i, j].plot(traces[(m, fam, s)]["x"], traces[(m, fam, s)]["y"], label=m)
+                if (_m(m, fam), fam, s) in traces:
+                    axs[i, j].plot(
+                        traces[(_m(m, fam), fam, s)]["x"], traces[(_m(m, fam), fam, s)]["y"], label=_m(m, fam)
+                    )
             axs[i, j].set(title=f"{fam} seed {s}", aspect="equal")
         axs[i, 0].legend()
     return _save(fig, out)
 
 
 def render_all(bench: Path, out_dir: Path) -> list[Path]:
-    """Plots 1-10 into `out_dir` (plot 9's perception latency CDF comes from B8); 6-8 need policies/M0.pt and M3.pt."""
+    """Plots 1-10 into `out_dir` (plot 9's perception latency CDF comes from B8); 6-8 need policies/M0.pt and M3_wet.pt (or M3_merge.pt)."""
     bench, out = Path(bench), Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     rows, traces = load_rows(bench), load_traces(bench)
-    pol = {
-        m: load_policy(p)[0] for m in ("M0", "M3", "M5") if (p := bench / "policies" / f"{m}.pt").is_file()
-    }
+    pol = {}
+    for k, names in (("M0", ("M0",)), ("M3", ("M3_wet", "M3_merge")), ("M5", ("M5_wet", "M5_merge"))):
+        if p := next((p for n in names if (p := bench / "policies" / f"{n}.pt").is_file()), None):
+            pol[k] = load_policy(p)[0]
     made = [
         plot_wet_speed(traces, out / "p01_wet_speed.png"),
         plot_wet_lat_ratio(traces, out / "p02_wet_lat_ratio.png"),

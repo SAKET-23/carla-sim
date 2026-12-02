@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from hybrid_av.eval.benchmark import _bootstrap_ci
-from hybrid_av.eval.plots import load_rows, load_traces, render_all
+from hybrid_av.eval.plots import _m, load_rows, load_traces, render_all
 from hybrid_av.eval.runner import POLICY_PERIOD
 from hybrid_av.eval.stats import holm, mcnemar_exact, paired_bootstrap_ci, wilson_ci
 
@@ -127,7 +127,7 @@ def table5(rows, bench: Path):
         add("H2", "wet_curve", "-")
     for fam in OOD:  # H3, H6: M3 vs M0, M5
         for h, ref in (("H3", "M0"), ("H6", "M5")):
-            pr = _pair(rows, "M3", ref, fam)
+            pr = _pair(rows, _m("M3", fam), _m(ref, fam), fam)
             if pr is None:
                 add(h, fam, f"M3 vs {ref}", conf=True)
                 continue
@@ -138,20 +138,21 @@ def table5(rows, bench: Path):
     ed = [json.loads(p.read_text()) for p in sorted((bench / "edits").glob("M3_*/summary.json"))]  # H4
     fr = [e["diff"]["fraction_changed"] for e in ed if e.get("diff")]
     add("H4", "-", f"A2 max {100 * max(fr):.2f} %" if fr else "-", verdict="not run" if not fr else "supported" if max(fr) < 0.035 else "refuted")  # fmt: skip
-    pr = _pair(rows, "M3", "M0", "nominal")  # H5
-    if pr:
-        a, b = pr[0], pr[1]
-        ratio, (m, lo, hi) = a.mean() / b.mean(), paired_bootstrap_ci(a, b)
-        add("H5", "nominal", f"A3 {100 * ratio:.1f} %, DS diff lower bound {lo:+.1f}", eff=f"{m:+.1f} [{lo:+.1f}, {hi:+.1f}]",
-            verdict="supported" if ratio >= 0.95 and lo >= -5 else "refuted")  # fmt: skip
-    else:
-        add("H5", "nominal", "-")
+    for fam in OOD:  # H5, one row per edit (non-inferiority claim, not in the Holm family)
+        pr = _pair(rows, _m("M3", fam), "M0", "nominal")
+        if pr:
+            a, b = pr[0], pr[1]
+            ratio, (m, lo, hi) = a.mean() / b.mean(), paired_bootstrap_ci(a, b)
+            add("H5", f"nominal ({fam})", f"A3 {100 * ratio:.1f} %, DS diff lower bound {lo:+.1f}", eff=f"{m:+.1f} [{lo:+.1f}, {hi:+.1f}]",
+                verdict="supported" if ratio >= 0.95 and lo >= -5 else "refuted")  # fmt: skip
+        else:
+            add("H5", f"nominal ({fam})", "-")
     for fam in OOD:  # H7 (exploratory)
-        pr = _pair(rows, "M3", "M4", fam)
+        pr = _pair(rows, _m("M3", fam), _m("M4", fam), fam)
         add("H7", fam, "M3 vs M4 success" + (f" {pr[2].mean():.2f} vs {pr[3].mean():.2f}" if pr else ""),
             verdict="not run" if not pr else "supported (exploratory)" if pr[2].mean() >= pr[3].mean() else "not supported (exploratory)")  # fmt: skip
     for fam in OOD:  # H8: non-inferiority of M3 vs M6a, superiority of M6a as the refutation
-        pr = _pair(rows, "M3", "M6a", fam)
+        pr = _pair(rows, _m("M3", fam), _m("M6a", fam), fam)
         if pr is None:
             add("H8", fam, "M3 vs M6a", conf=True)
             continue
@@ -160,7 +161,7 @@ def table5(rows, bench: Path):
         add("H8", fam, f"M3 - M6a success lower bound {lo:+.2f} (> -0.10)", mcnemar_exact(b, a), f"{m:+.2f} [{lo:+.2f}, {hi:+.2f}]",
             "pending", True)  # fmt: skip
         nom = _pair(
-            rows, "M3", "M6a", "nominal"
+            rows, _m("M3", fam), _m("M6a", fam), "nominal"
         )  # second condition of H8: retention lower bound > -5 DS points
         r5[-1]["ni"] = lo > -0.10 and nom is not None and paired_bootstrap_ci(nom[0], nom[1])[1] > -5
         r5[-1]["m6a_better"] = b.mean() > a.mean()

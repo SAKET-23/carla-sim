@@ -9,7 +9,7 @@ from hybrid_av.eval.runner import POLICY_PERIOD  # noqa: F401  (layout reference
 from hybrid_av.policy.io import save_policy
 from hybrid_av.policy.network import CompactPolicy
 
-METHODS = ["M0", "M1", "M3", "M4", "M5", "M6a"]
+METHODS = ["M0", "M1"] + [f"{m}_{f}" for m in ("M3", "M4", "M5", "M6a") for f in ("wet", "merge")]
 FAMILIES = ["nominal", "wet_curve", "merge_deadlock"]
 
 
@@ -42,9 +42,9 @@ def make_bench(d, n_seeds=12):
                 z[:, 20] = np.linspace(-1, 1, T)
                 np.savez(d / "traces" / f"{m}__{fam}__{s}.npz", t=np.arange(T) * 0.05, x=np.linspace(0, 100, T), y=rng.normal(0, 1, T).cumsum() * 0.1, vx=v, r=rng.normal(0, 0.05, T), mu_true=np.where(np.arange(T) > 60, 0.3, 1.0), route_s=np.linspace(0, 100, T), solve_ms=rng.uniform(2, 10, T), z=z)  # fmt: skip
     (d / "policies").mkdir(exist_ok=True)
-    for name in ("M0", "M3"):
+    for name in ("M0", "M3_wet"):
         p = CompactPolicy()
-        if name == "M3":
+        if name == "M3_wet":
             p.fc2.weight.data[3, :5] += 0.1
         save_policy(p, d / "policies" / f"{name}.pt", {})
     (d / "edits" / "M3_edited_wet").mkdir(parents=True, exist_ok=True)

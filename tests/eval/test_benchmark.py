@@ -186,7 +186,7 @@ def test_restart_cmd_runs_between_methods(fake_carla_bench, tmp_path, monkeypatc
 def test_x1_configs_expand(fake_carla_bench, tmp_path):
     import hybrid_av.eval.benchmark as bm
 
-    want = {"x1_nominal_zeroshot": 90, "x1_a1b": 100, "x1_h1_dev": 80, "x1_validation": 1380}
+    want = {"x1_nominal_zeroshot": 90, "x1_a1b": 100, "x1_h1_dev": 80, "x1_validation": 1580}
     for name, n in want.items():
         cfg = yaml.safe_load((bm._ROOT / f"configs/eval/{name}.yaml").read_text())
         assert cfg["backend"] == "carla" and len(bm._tasks(cfg["methods"], cfg["scenarios"], [2000])) == n, (
