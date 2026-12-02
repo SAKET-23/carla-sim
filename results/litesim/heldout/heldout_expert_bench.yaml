@@ -1,0 +1,6 @@
+backend: litesim
+methods:
+  - {name: expert, source: expert}
+scenarios:
+  - {family: nominal, seeds: [100000, 100]}
+  - {family: wet_curve, seeds: [100000, 100]}
