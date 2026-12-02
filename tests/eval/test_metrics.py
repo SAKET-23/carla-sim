@@ -4,6 +4,7 @@ from hybrid_av.eval.metrics import (
     cross_track_rmse,
     heading_rmse_deg,
     max_lat_accel_ratio,
+    saturation_fraction,
     solve_time_percentiles,
     steering_jerk_rms,
 )
@@ -60,3 +61,10 @@ def test_perception_latency_joins_by_stamp():
     assert abs(r["p50"] - 20.0) < 1e-6 and r["n"] == 2
     assert abs(r["p95"] - (10 + 0.95 * 20)) < 1e-6
     assert abs(r["p99"] - (10 + 0.99 * 20)) < 1e-6
+
+
+def test_saturation_fraction_counts_clipped_steps():
+    z = np.zeros((10, 24), np.float32)
+    z[:3, 5] = -1.0
+    z[3, 5] = 1.0
+    assert saturation_fraction(z, 5) == 0.4 and saturation_fraction(z[:0], 5) == 0.0

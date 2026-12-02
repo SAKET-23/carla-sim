@@ -107,3 +107,10 @@ def test_standstill_hold_zeroes_throttle(monkeypatch):
     assert moving.throttle > 0.0  # above the hold speed the MPC output is untouched
     no_req = st.act(_obs_on(r, s=10.0, vx=0.2), PolicyAction(1.0, 0.0, 0.0)).command
     assert no_req.throttle > 0.0  # no stop request, no hold
+
+
+def test_standstill_hold_brake_clears_carla_dead_zone():  # CARLA brake table dead zone ends at 0.1
+    lm = LongitudinalMap.from_yaml("configs/vehicle/carla_model3_longitudinal.yaml")
+    cmd = control_to_actuator(Control(0.0, 0.0), 0.0, VehicleParams(), lm)
+    decel = np.interp(cmd.brake, lm.brake_levels, lm.brake_decels)  # beyond coasting, m/s^2
+    assert cmd.throttle == 0.0 and cmd.brake >= 0.3 and decel > 1.0

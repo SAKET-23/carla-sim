@@ -18,6 +18,8 @@ from hybrid_av.eval.recorder import Recorder, write_rig
 from hybrid_av.eval.runner import run_episode
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
+from hybrid_av.policy.io import load_policy, policy_hash
+from hybrid_av.policy.network import TorchPolicySource
 from hybrid_av.rl.expert import ConstantAction, ExpertPolicy
 from hybrid_av.scenarios import make_scenario
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig
@@ -122,12 +124,17 @@ def main() -> None:
         ap.error("--record needs --backend carla")
     if a.record and not set(views) <= {"chase", "bev"}:
         ap.error("--record-views: chase and/or bev")
+    phash = None
     if a.source == "constant":
         source = ConstantAction()
     elif a.source == "expert":
         source = ExpertPolicy()
     elif a.source.startswith("policy:"):
-        raise SystemExit("policy sources arrive in Phase 3")
+        path = Path(a.source[7:])
+        if not path.is_file():
+            raise SystemExit(f"policy checkpoint not found: {path}")
+        policy = load_policy(path)[0]
+        source, phash = TorchPolicySource(policy), policy_hash(policy)
     else:
         ap.error(f"unknown source {a.source!r}")
     params = VehicleParams.from_yaml(a.vehicle) if a.vehicle else VehicleParams()
@@ -171,7 +178,7 @@ def main() -> None:
             "params": params,
             "mpc": mpc,
             "ref": ref,
-            "args": {"family": a.family, "seed": a.seed, "source": a.source, "backend": a.backend},
+            "args": {"family": a.family, "seed": a.seed, "source": a.source, "backend": a.backend, "policy_hash": phash},
         },
         root=a.out,
     )
@@ -180,6 +187,8 @@ def main() -> None:
     if a.backend == "carla":  # sc.junction_s describes the LiteSim route, not the CARLA one driven
         sc = dataclasses.replace(sc, junction_s=tuple(sim.junction_intervals()))
     meta.update(steady_state_metrics(res.trace, sc, sim.dt))
+    if phash:
+        meta["policy_hash"] = phash
     (d / "metrics.json").write_text(json.dumps(meta, indent=2))
     plot_episode(res, route, d / "episode.png")
     if a.record:  # make the record dir self-contained for make_video.py
