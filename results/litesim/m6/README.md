@@ -14,24 +14,29 @@ no selection on any seed.
 
 ## Evaluation (development seeds 50000-50049, 50 episodes per cell; not held-out)
 
-`configs/eval/phase3_litesim.yaml` copy with the four policies added. Success = `complete`; failures = `failed`
-(for wet_curve the OOD failure flag, for merge_deadlock deadlock or collision). Retention = nominal DS / base nominal DS (100.0).
+Re-run on 593730f (has the off-road rule d399000 and the unique cross-traffic ids 96de07a). **This table supersedes the one
+in 73e660a**, which was computed without those fixes: off-road was never counted on the wet curve (wet_curve DS inflated
+to 100) and some cross cars were missing from traces. Policies and hashes are unchanged.
+`configs/eval/phase3_litesim.yaml` copy with the four policies added. Success = `complete` (route finished); failures =
+`failed` (OOD failure flag; nominal: any infraction or incomplete). Retention = nominal DS / base nominal DS (100.0).
+Off-road counts are from the 5 traced seeds (50000-50004) of each cell only (rows.csv has no off-road column).
 
-| policy | nominal DS | retention | nominal success | own family | success | DS | failed |
-|---|---|---|---|---|---|---|---|
-| base (phase 3) | 100.0 | - | 50/50 | wet_curve | 50/50 | 100.0 | 50/50 |
-| base (phase 3) | 100.0 | - | 50/50 | merge_deadlock | 8/50 | 49.8 | 42/50 (42 deadlocks) |
-| M6a wet | 95.3 | 0.953 | 46/50 | wet_curve | 50/50 | 100.0 | 50/50 |
-| M6b wet | 72.6 | 0.726 (< 0.95) | 29/50 | wet_curve | 50/50 | 100.0 | 0/50 |
-| M6a merge | 70.7 | 0.707 (< 0.95) | 30/50 | merge_deadlock | 2/50 | 41.0 | 48/50 (48 deadlocks) |
-| M6b merge | 93.3 | 0.933 (< 0.95) | 45/50 | merge_deadlock | 29/50 | 70.1 | 21/50 (4 deadlocks, 17 collisions) |
+| policy | nominal DS | retention | nominal success | nominal failed | own family | success | DS | failed | off-road (5 traced) |
+|---|---|---|---|---|---|---|---|---|---|
+| base (phase 3) | 100.0 | - | 50/50 | 0 | wet_curve | 50/50 | 90.6 | 50/50 | 5/5 |
+| base (phase 3) | 100.0 | - | 50/50 | 0 | merge_deadlock | 8/50 | 49.8 | 42/50 (42 deadlocks) | 0/5 |
+| M6a wet | 95.3 | 0.953 | 46/50 | 4 | wet_curve | 50/50 | 93.1 | 50/50 | 5/5 |
+| M6b wet | 36.8 | 0.368 (< 0.95) | 29/50 | 44 | wet_curve | 50/50 | 21.1 | 50/50 | 5/5 |
+| M6a merge | 70.4 | 0.704 (< 0.95) | 30/50 | 21 | merge_deadlock | 2/50 | 41.0 | 48/50 (48 deadlocks) | 0/5 |
+| M6b merge | 7.7 | 0.077 (< 0.95) | 45/50 | 50 | merge_deadlock | 29/50 | 28.9 | 21/50 (4 deadlocks, 17 collisions) | 5/5 |
 
-Nominal failures: M6a wet 4, M6b wet 21, M6a merge 20 (15 collisions), M6b merge 8.
-Route completion is 1.0 in every wet_curve cell, so "success" there says nothing; the failure count is the result.
+Nominal off-road (5 traced): M6b merge 5/5, M6b wet 3/5, others 0/5.
 
 ## Outcome per policy
 
-- M6a wet: not fixed (50/50 wet failures, same as base); nominal retention 0.953. Negative baseline.
-- M6b wet: the only policy that fixes its family (0/50 wet failures), at a large nominal cost (retention 0.726, 21/50 nominal failures).
-- M6a merge: worse than base (2/50 vs 8/50); nominal collapses (0.707). Negative baseline.
-- M6b merge: improves merge success 8/50 -> 29/50 with 17 collisions; nominal retention 0.933 (< 0.95).
+- M6a wet: not fixed (50/50 wet failures, all 5 traced off-road, as base); nominal retention 0.953. Negative baseline.
+- M6b wet: not fixed either: 50/50 wet failures (the first table said 0/50 only because off-road was not counted) and
+  nominal collapses (retention 0.368, 44/50 nominal failures). Negative.
+- M6a merge: worse than base (2/50 vs 8/50 success); nominal retention 0.704. Negative.
+- M6b merge: merge success 29/50 (base 8/50), but 17 collisions, DS 28.9, and every nominal episode fails (50/50, off-road
+  in 5/5 traced): the policy gets through the merge by driving off the lane. Retention 0.077.
