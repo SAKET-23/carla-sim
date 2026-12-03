@@ -70,3 +70,14 @@ def test_noise_block_has_source_url():
     n = yaml.safe_load(V2.read_text())["noise"]
     assert n["source"].startswith("https://")
     assert {"imu", "gnss"} <= n.keys()
+
+
+def test_noise_numbers_have_provenance_comment():
+    import re
+
+    lines = V2.read_text().split("noise:\n", 1)[1].split("\nsensors:", 1)[0].splitlines()
+    nums = [ln for ln in lines if re.match(r"\s+\w+:\s+-?[\d.]+(e-?\d+)?\s*(#|$)", ln)]
+    assert len(nums) == 10
+    for ln in nums:
+        comment = ln.partition("#")[2]
+        assert any(k in comment for k in ("http", "unverified", "chosen here")), ln
