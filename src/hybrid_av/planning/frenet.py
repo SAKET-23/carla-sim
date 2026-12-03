@@ -112,3 +112,40 @@ def quartic(x0, v0, a0, v1, a1, T) -> np.ndarray:
     """Coefficients c0..c4 of the quartic with x, v, a at t=0 and v, a (free end position) at t=T."""
     M = np.array([[3 * T**2, 4 * T**3], [6 * T, 12 * T**2]])
     return np.array([x0, v0, a0 / 2, *np.linalg.solve(M, [v1 - (v0 + a0 * T), a1 - a0])])
+
+
+def frenet_to_cartesian_arrays(route: Route, s, s_dot, s_ddot, d, d_dot, d_ddot) -> dict[str, np.ndarray]:
+    """`frenet_to_cartesian` on arrays of one shape (the lattice hot path).
+
+    Returns x, y, psi, v, kappa, a, lat_acc; every entry is NaN where ``1 - kr d <= 0`` (the scalar version raises).
+    """
+    s, s_dot, s_ddot, d, d_dot, d_ddot = np.broadcast_arrays(
+        *(np.asarray(v, np.float64) for v in (s, s_dot, s_ddot, d, d_dot, d_ddot))
+    )
+    lo, hi = np.maximum(s - _H, 0.0), np.minimum(s + _H, route.length)
+    r = route.sample(np.concatenate([lo.ravel(), s.ravel(), hi.ravel()]))
+    n = s.size
+    rx, ry, th, kr = (r[k][n : 2 * n].reshape(s.shape) for k in ("x", "y", "psi", "kappa"))
+    dkr = ((r["kappa"][2 * n :] - r["kappa"][:n]) / (hi.ravel() - lo.ravel())).reshape(s.shape)
+    q = 1.0 - kr * d
+    bad = q <= 1e-6
+    q = np.where(bad, 1.0, q)
+    vt, vn = s_dot * q, d_dot
+    at = s_ddot * q - s_dot * (dkr * s_dot * d + 2 * kr * d_dot)
+    an = d_ddot + kr * s_dot * vt
+    v = np.hypot(vt, vn)
+    moving = v > 1e-6
+    vs = np.where(moving, v, 1.0)
+    a = np.where(moving, (vt * at + vn * an) / vs, at)
+    lat = np.where(moving, (vt * an - vn * at) / vs, 0.0)
+    kappa = np.where(moving, lat / vs**2, kr)
+    out = {
+        "x": rx - d * np.sin(th),
+        "y": ry + d * np.cos(th),
+        "psi": th + np.arctan2(vn, vt),
+        "v": v,
+        "kappa": kappa,
+        "a": a,
+        "lat_acc": lat,
+    }
+    return {k: np.where(bad, np.nan, val) for k, val in out.items()}
