@@ -68,3 +68,10 @@ def test_episode_driver_summary_fields():
     s = d.summary("nominal", 0)
     assert {"scenario", "seed", "route_completion", "infractions", "driving_score", "duration"} <= set(s)
     assert 0.0 <= s["route_completion"] <= 1.0
+
+
+def test_camera_info_right_tx():
+    ci = B.camera_info(1280, 720, 90.0, tx=-0.54 * 640)
+    assert ci["p"][3] == pytest.approx(-345.6)
+    assert B.camera_info(1280, 720, 90.0)["p"][3] == 0.0
+    assert {**ci, "p": None} == {**B.camera_info(1280, 720, 90.0), "p": None}
