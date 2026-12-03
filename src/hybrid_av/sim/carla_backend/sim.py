@@ -172,6 +172,7 @@ class CarlaSim:
         self.ego = ego
         box = ego.bounding_box
         self._front = box.extent.x + box.location.x  # front bumper ahead of the actor origin
+        self._half_width = box.extent.y
         # ECC-05: steer in [-1, 1] maps to the front wheels' max_steer_angle (degrees)
         phys = ego.get_physics_control()
         self.max_steer = math.radians(phys.wheels[0].max_steer_angle)
@@ -345,7 +346,7 @@ class CarlaSim:
             collision=self._collisions(t),
             red_light_violation=red_violation,
             stop_sign_violation=stop_violation,
-            off_road=not drivable and off_road_lateral(proj.lateral, lw),
+            off_road=not drivable and off_road_lateral(proj.lateral, lw, 2 * self._half_width),
             route_s=progress,
             route_completed=route_completed(progress, route.length),
             route_deviation=deviation(proj.lateral),

@@ -214,6 +214,28 @@ def test_outcome_label(tmp_path):
     assert mv.outcome_label(tmp_path / "nope" / "trace.npz") is None
 
 
+def test_outcome_label_ood_failure(tmp_path):
+    m = {"infractions": {"off_road_m": 3, "collision_vehicle": 0}, "deadlock": False, "route_completion": 1.0,
+         "max_lat_accel_ratio": 0.5, "slack_friction_steps": 0}  # fmt: skip
+    (tmp_path / "metrics.json").write_text(json.dumps(m))
+    (tmp_path / "config.json").write_text(json.dumps({"args": {"family": "wet_curve"}}))
+    assert mv.outcome_label(tmp_path / "trace.npz") == "OOD FAILED (off-road)"
+    (tmp_path / "config.json").write_text(json.dumps({"args": {"family": "wet_curve"}}))
+    m["infractions"]["off_road_m"] = 0
+    (tmp_path / "metrics.json").write_text(json.dumps(m))
+    assert mv.outcome_label(tmp_path / "trace.npz") == "ROUTE DONE"
+    (tmp_path / "metrics.json").write_text(json.dumps({**m, "max_lat_accel_ratio": 1.2}))
+    assert mv.outcome_label(tmp_path / "trace.npz") == "OOD FAILED (lateral accel > mu g)"
+    (tmp_path / "config.json").unlink()  # no family recorded: keep ROUTE DONE
+    assert mv.outcome_label(tmp_path / "trace.npz") == "ROUTE DONE"
+
+
+def test_outcome_banner_ood_failed_is_red():
+    tr = _lite_trace(10)
+    img = np.asarray(mv.render_litesim_frame(tr, 9, outcome="OOD FAILED (off-road)"))
+    assert (img == (255, 80, 80)).all(axis=2).sum() > 0
+
+
 def test_outcome_banner_on_last_frame():
     tr = _lite_trace(10)
     img = np.asarray(mv.render_litesim_frame(tr, 9, outcome="COLLISION"))
