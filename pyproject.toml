@@ -18,6 +18,7 @@ dependencies = [
     "pydantic>=2",
     "matplotlib",
     "pillow",
+    "networkx",
 ]
 
 [project.optional-dependencies]

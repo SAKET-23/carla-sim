@@ -339,6 +339,7 @@ source = { editable = "." }
 dependencies = [
     { name = "gymnasium" },
     { name = "matplotlib" },
+    { name = "networkx" },
     { name = "numpy" },
     { name = "osqp" },
     { name = "pillow" },
@@ -373,6 +374,7 @@ requires-dist = [
     { name = "gymnasium" },
     { name = "kiss-icp", marker = "extra == 'gpu'" },
     { name = "matplotlib" },
+    { name = "networkx" },
     { name = "numpy", specifier = ">=1.26,<2" },
     { name = "onnx", marker = "extra == 'dev'" },
     { name = "onnx", marker = "extra == 'gpu'" },
