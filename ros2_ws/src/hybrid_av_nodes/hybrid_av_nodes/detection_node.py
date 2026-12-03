@@ -13,6 +13,7 @@ from vision_msgs.msg import Detection3D, Detection3DArray, ObjectHypothesisWithP
 
 from hybrid_av.perception.base import make_detector
 from hybrid_av_nodes import convert as C
+from hybrid_av_nodes.health import attach_health
 from hybrid_av_nodes.rig import lidar_to_base, load_rig
 from hybrid_av_nodes.stamp_sync import StampSync
 
@@ -36,6 +37,7 @@ class DetectionNode(Node):
             next(t for _, c, t in load_rig(rig).static_transforms if c == "lidar_top") if rig else None
         )
         self.unwrap = C.HeadingUnwrapper()
+        self.health = attach_health(self)
         self.sync = StampSync(("cloud", "objects", "odom") if self.backend == "gt" else ("cloud",))
         reliable = lambda depth: QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=depth)
         self.pub = self.create_publisher(Detection3DArray, "/perception/detections3d", reliable(5))
@@ -54,6 +56,10 @@ class DetectionNode(Node):
         s = self.sync.add(key, C.stamp_to_sec(m.header.stamp), m)
         if s is None:
             return
+        with self.health.measure(s["cloud"].header.stamp):
+            self._detect(s)
+
+    def _detect(self, s: dict) -> None:
         cloud = s["cloud"]
         points = C.xyzi_from_pointcloud2(cloud)
         if self.mount is not None:

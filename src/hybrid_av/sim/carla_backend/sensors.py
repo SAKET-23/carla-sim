@@ -3,7 +3,7 @@
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,7 +25,8 @@ class SensorSpec:
     pitch: float = 0.0
 
 
-def load_rig(path) -> list[SensorSpec]:
+def load_rig(path, groups: Collection[str] | None = None) -> list[SensorSpec]:
+    """groups None: the sensors with `enabled` true (default true); groups given: those in the groups, `enabled` ignored."""
     return [
         SensorSpec(
             s["id"],
@@ -38,6 +39,7 @@ def load_rig(path) -> list[SensorSpec]:
             s["mount"].get("pitch", 0.0),
         )
         for s in yaml.safe_load(Path(path).read_text())["sensors"]
+        if (s.get("enabled", True) if groups is None else s.get("group", "base") in groups)
     ]
 
 

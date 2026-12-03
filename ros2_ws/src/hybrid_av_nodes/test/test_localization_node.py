@@ -25,11 +25,11 @@ RELIABLE = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=10)
 @launch_testing.markers.keep_alive
 def generate_test_description():
     gt = launch_ros.actions.Node(
-        package="hybrid_av_nodes", executable="localization_node", name="loc_gt",
+        package="hybrid_av_nodes", executable="localization_node", name="localization_node", namespace="gt",
         parameters=[{"mode": "ground_truth"}], output="screen",
     )  # fmt: skip
     perc = launch_ros.actions.Node(
-        package="hybrid_av_nodes", executable="localization_node", name="loc_perc",
+        package="hybrid_av_nodes", executable="localization_node", name="localization_node", namespace="perc",
         parameters=[{"mode": "perception"}], remappings=[("/tf", "/tf_perception")], output="screen",
     )  # fmt: skip
     return launch.LaunchDescription([gt, perc, launch_testing.actions.ReadyToTest()])

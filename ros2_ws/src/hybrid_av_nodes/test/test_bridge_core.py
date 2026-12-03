@@ -4,6 +4,7 @@ from hybrid_av_nodes import bridge_core as B
 
 from hybrid_av.perception.base import RadarDetection
 from hybrid_av.scenarios import make_scenario
+from hybrid_av.sensors.calibration import Pinhole
 from hybrid_av.sim.litesim.sim import LiteSim
 from hybrid_av.tracking.radar import RadarExtrinsic
 from hybrid_av.types import ActuatorCommand
@@ -68,3 +69,16 @@ def test_episode_driver_summary_fields():
     s = d.summary("nominal", 0)
     assert {"scenario", "seed", "route_completion", "infractions", "driving_score", "duration"} <= set(s)
     assert 0.0 <= s["route_completion"] <= 1.0
+
+
+def test_camera_info_right_tx():
+    ci = B.camera_info(1280, 720, 90.0, tx=-0.54 * 640)
+    assert ci["p"][3] == pytest.approx(-345.6)
+    assert B.camera_info(1280, 720, 90.0)["p"][3] == 0.0
+    assert {**ci, "p": None} == {**B.camera_info(1280, 720, 90.0), "p": None}
+
+
+def test_fov90_focal_length():
+    cam = Pinhole.from_fov(1280, 720, 90.0)
+    assert cam.fx == pytest.approx(640.0) and cam.fy == cam.fx
+    assert cam.fx == pytest.approx(B.camera_info(1280, 720, 90)["k"][0])

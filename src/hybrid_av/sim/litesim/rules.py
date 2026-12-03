@@ -98,6 +98,11 @@ def near_red_light(gap: float) -> bool:
     return 0.0 <= gap <= _RED_NEAR
 
 
+def ego_box_offset(p: VehicleParams) -> float:
+    """Collision-box centre relative to the CG along the heading (negative: behind it)."""
+    return p.a + _BUMPER_MARGIN - p.length / 2
+
+
 def surface_roughness(sc: Scenario, route_s: float) -> float:
     """Surface-condition index: wet within 30 m before a low-mu zone and inside it."""
     wet = any(z.mu < 0.6 and z.s_start - 30.0 <= route_s <= z.s_end for z in sc.friction_zones)
@@ -121,7 +126,7 @@ class RuleChecker:
 
     def _collision(self, ego: EgoState, objects: Sequence[ObjectState]) -> str:
         p = self.p
-        off = p.a + _BUMPER_MARGIN - p.length / 2  # box centre relative to the CG
+        off = ego_box_offset(p)
         box = (ego.x + off * math.cos(ego.psi), ego.y + off * math.sin(ego.psi), ego.psi, p.length, p.width)
         found = set()
         for o in objects:

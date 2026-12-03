@@ -11,6 +11,7 @@ from vision_msgs.msg import Detection3DArray
 from hybrid_av.config import load_dataclass
 from hybrid_av.tracking.tracker import Tracker, TrackerConfig
 from hybrid_av_nodes import convert as C
+from hybrid_av_nodes.health import attach_health
 from hybrid_av_nodes.rig import load_rig
 from hybrid_av_nodes.stamp_sync import StampSync
 
@@ -30,6 +31,7 @@ class TrackerNode(Node):
         radars = load_rig(rig).radars if rig else []
         self.tracker = Tracker(load_dataclass(TrackerConfig, config) if config else TrackerConfig(), radars)
         self.unwrap = C.HeadingUnwrapper()
+        self.health = attach_health(self)
         self.sync = StampSync(("det", "ego", *(f"radar_{s}" for s in _SIDES if self.use_radar)))
         reliable = lambda depth: QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=depth)
         self.pub = self.create_publisher(TrackArray, "/perception/tracks3d", reliable(10))
@@ -49,6 +51,10 @@ class TrackerNode(Node):
         s = self.sync.add(key, t, m)
         if s is None:
             return
+        with self.health.measure(s["det"].header.stamp):
+            self._track(t, s)
+
+    def _track(self, t: float, s: dict) -> None:
         ego = C.ego_from_odometry(s["ego"], self.unwrap)
         radar = [
             d

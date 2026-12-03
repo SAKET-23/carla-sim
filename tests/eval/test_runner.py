@@ -3,6 +3,7 @@ import dataclasses
 import numpy as np
 
 from hybrid_av.eval.runner import run_episode
+from hybrid_av.geometry import obb_overlap
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.rl.expert import ConstantAction
@@ -28,6 +29,9 @@ def test_run_episode_straight():
     assert ps[0] and not ps[1] and ps[2]
     assert np.isnan(res.trace["delta_meas"]).all() and "h1" not in res.trace
     assert np.isnan(res.trace["obj_dx"]).all()  # no traffic: no nearest object
+    assert (
+        res.trace["actors_xy"].shape[:2] == (len(res.trace["t"]), 0) and res.trace["route_xy"].shape[1] == 2
+    )
 
 
 def test_trace_logs_nearest_object_in_ego_frame():
@@ -61,6 +65,14 @@ def test_episode_ends_on_collision(monkeypatch):
     res = run_episode(LiteSim(VehicleParams(), LongitudinalMap()), sc, st, ConstantAction())
     assert res.infractions["collision_static"] == 1
     assert res.duration < sc.time_limit and res.route_completion < 1.0
+    tr, p = res.trace, VehicleParams()
+    assert tuple(tr["ego_box"]) == (p.length, p.width, p.a + 0.5 - p.length / 2)  # the sim's collision box
+    _, x, y, psi = tr["final_pose"]  # post-step contact pose: the box touches the parked car
+    off = tr["ego_box"][2]
+    box = (x + off * np.cos(psi), y + off * np.sin(psi), psi, p.length, p.width)
+    (ax, ay), yaw, (ln, wd) = tr["final_actors_xy"][0], tr["final_actors_yaw"][0], tr["final_actors_lw"][0]
+    assert obb_overlap(box, (ax, ay, yaw, ln, wd))
+    assert len(tr["t"]) == len(tr["delta"]) == len(tr["actors_xy"])
 
 
 class _ForcedInfo:

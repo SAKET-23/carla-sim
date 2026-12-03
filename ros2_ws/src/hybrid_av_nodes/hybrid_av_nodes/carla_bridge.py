@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import rclpy
+from builtin_interfaces.msg import Time
 from geometry_msgs.msg import TransformStamped
 from hybrid_av_msgs.msg import RouteInfo, Track, TrackArray, TrafficContext, VehicleCommand
 from nav_msgs.msg import Odometry
@@ -24,6 +25,7 @@ from sensor_msgs.msg import CameraInfo, Image, Imu, PointCloud2, PointField
 from tf2_ros import TransformBroadcaster
 
 from hybrid_av.scenarios import make_scenario
+from hybrid_av.sensors.lidar_fields import LIDAR_DTYPE, assemble_sweep
 from hybrid_av.sim.carla_backend import convert as CC
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig
 from hybrid_av.sim.carla_backend.routes import carla_scenario
@@ -31,6 +33,7 @@ from hybrid_av.sim.carla_backend.sensors import load_rig as load_specs
 from hybrid_av.sim.carla_backend.sim import CarlaSim
 from hybrid_av_nodes import bridge_core as B
 from hybrid_av_nodes import convert as C
+from hybrid_av_nodes.health import attach_health
 from hybrid_av_nodes.rig import load_rig
 from hybrid_av_nodes.tick_loop import CommandMailbox, TickLoop
 
@@ -49,6 +52,10 @@ class CarlaBridge(Node):
         self.seed = int(p("seed", 0).value)
         self.quality = p("quality", "Low").value
         self.sensors = p("sensors", "").value  # rig yaml; empty = no sensors
+        groups = [
+            g for g in p("groups", "").value.split(",") if g
+        ]  # rig groups, comma-separated; empty = enabled sensors
+        self.groups = frozenset(groups) if groups else None
         self.routes = p("routes", "").value  # carla_routes.yaml; empty = next to the rig's configs/
         self.command_timeout = float(p("command_timeout", 1.0).value)
         self.warmup_ticks = int(p("warmup_ticks", 20).value)
@@ -82,7 +89,7 @@ class CarlaBridge(Node):
 
         self.radars = {r.sensor_id: r for r in load_rig(self.sensors).radars} if self.sensors else {}
         cam = (
-            next((s for s in load_specs(self.sensors) if s.id == "camera_front"), None)
+            next((s for s in load_specs(self.sensors, self.groups) if s.id == "camera_front"), None)
             if self.sensors
             else None
         )
@@ -100,12 +107,19 @@ class CarlaBridge(Node):
         self.stats = None
         self.failed = False
         self.done = threading.Event()
+        self.health = attach_health(self)
 
     def _on_command(self, m: VehicleCommand) -> None:
         self.mailbox.put(C.stamp_to_sec(m.header.stamp), C.command_from_msg(m))
 
     # --- publishing -----------------------------------------------------------------
     def publish(self, t: float) -> None:
+        stamp = Time()
+        C.fill_stamp(stamp, t)
+        with self.health.measure(stamp):
+            self._publish(t)
+
+    def _publish(self, t: float) -> None:
         sim, obs = self.driver.sim, self.driver.obs
         ego, stamp = obs.ego, Clock()
         C.fill_stamp(stamp.clock, t)
@@ -148,9 +162,14 @@ class CarlaBridge(Node):
             self.sem_pub.publish(self._image(B.semantic_tags(d.raw_data, d.width, d.height), "mono8", stamp))
         if (d := data.get("lidar")) is not None:
             pts = CC.lidar_to_lib(np.frombuffer(d.raw_data, np.float32))
+            counts = [d.get_point_count(c) for c in range(d.channels)]
+            _, pts, ring, tm = assemble_sweep([(t, pts, counts)])  # driving mode: one wedge, time = 0
+            rec = np.empty(len(pts), LIDAR_DTYPE)
+            rec["x"], rec["y"], rec["z"], rec["intensity"] = pts.T
+            rec["ring"], rec["time"] = ring, tm
             msg = PointCloud2()
             msg.header.stamp, msg.header.frame_id = stamp, "lidar_top"
-            C.fill_pointcloud2(msg, pts, ("x", "y", "z", "intensity"), PointField)
+            C.fill_pointcloud2_structured(msg, rec, PointField)
             self.lidar_pub.publish(msg)
         for side, pub in self.radar_pubs.items():
             if (d := data.get(f"radar_{side}")) is not None and side in self.radars:
@@ -231,6 +250,7 @@ class CarlaBridge(Node):
                     town=sc.carla_route["town"],
                     quality=self.quality,
                     sensors=Path(self.sensors) if self.sensors else None,
+                    sensor_groups=self.groups,
                     seed=self.seed,
                     no_rendering=self.no_rendering,
                 )

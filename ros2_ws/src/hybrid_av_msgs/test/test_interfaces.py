@@ -33,3 +33,15 @@ def test_all_messages_import():
     for n in ["FeatureVector", "PolicyAction", "ReferenceTrajectory", "MpcDiagnostics", "VehicleCommand",
               "TrafficContext", "Track", "TrackArray", "RouteInfo"]:  # fmt: skip
         getattr(M, n)()
+
+
+def test_node_health_fields():
+    from hybrid_av_msgs.msg import NodeHealth
+
+    assert set(message_to_ordereddict(NodeHealth())) == {
+        "header",
+        "node",
+        "period_ms",
+        "compute_ms",
+        "deadline_misses",
+    }
