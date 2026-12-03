@@ -316,7 +316,8 @@ class FrenetPlanner:
             if cost[c] * (1 - cfg.hysteresis) >= best:
                 break
             dm = self._decide(world, t, cart, d, s[c, -1], c, lw)
-            same = bool(self._prev_dec) and {k: v[0] for k, v in dm[1].items()} == self._prev_dec
+            shared = self._prev_dec.keys() & dm[1].keys()  # new objects neither grant nor block the bonus
+            same = bool(shared) and all(dm[1][k][0] == self._prev_dec[k] for k in shared)
             eff = cost[c] * ((1 - cfg.hysteresis) if same and keys[c] != self._prev_key else 1.0)
             if eff < best and self._allowed(dm, v0, world.mu_est):
                 chosen, best, dec = int(c), eff, dm

@@ -3,6 +3,7 @@ import importlib.util
 import os
 import pathlib
 import statistics
+import sys
 import time
 
 import numpy as np
@@ -179,6 +180,23 @@ def test_hysteresis_bonus_goes_to_previous_decision_not_only_previous_key():
         assert (c[0] > 0.9 * c[1]) == (expect == 0.5)
 
 
+def test_hysteresis_is_per_object_a_new_object_does_not_remove_it():
+    cfg = {"d_offsets": (0.5, -0.5), "v_fracs": (1.0,), "T_set": (3.0,)}
+    p = planner(**cfg)
+    info = {"t_a": 9.0, "t_exit": 0.0, "s_a": 1e9}
+    one = lambda w, t, cart, d, s_end, c, lw: ([], {(1, 0): ("go" if d[c, -1] > 0 else "yield", info)})
+    p._decide = one
+    p.plan(world(y=0.0), man(), 0.0)
+    assert p._prev_dec == {(1, 0): "go"}
+    p._decide = lambda w, t, cart, d, s_end, c, lw: (  # tick 2: a new object (2, 0) appears
+        [],
+        {**one(w, t, cart, d, s_end, c, lw)[1], (2, 0): ("go", info)},
+    )
+    p._prev_key = None  # decision memory only
+    p.plan(world(y=-0.02), man(), 0.1)
+    assert p.last.keys[p.last.chosen][0] == 0.5  # first object's decision still held within the 10 % band
+
+
 def test_stop_at_s_stop_ends_within_0p2m_of_point():
     p = planner()
     traj = p.plan(world(x=20.0, v=6.0), man(10.0, s_stop=32.0), 0.0)
@@ -302,6 +320,7 @@ def test_matches_pythonrobotics_on_shared_scenario(monkeypatch):
     path = pathlib.Path(root) / _PR_FILE
     if not root or not path.is_file():
         pytest.skip(f"set env var PYTHONROBOTICS to a PythonRobotics checkout containing {_PR_FILE}")
+    monkeypatch.setattr(sys, "path", list(sys.path))  # the PR file prepends to sys.path; restored at teardown
     spec = importlib.util.spec_from_file_location("pr_frenet_optimal_trajectory", path)
     pr = importlib.util.module_from_spec(spec)
     try:
@@ -330,7 +349,7 @@ def test_matches_pythonrobotics_on_shared_scenario(monkeypatch):
     traj = p.plan(world(x=20.0, y=d0, v=v0, preds=preds), man(vt), 0.0)
     assert traj.status == "ok"
     n = min(len(fp.y), len(traj.y))  # PR's time grid is 0..T-dt, ours 0..horizon
-    assert np.abs(np.asarray(fp.y[:n]) - traj.y[:n]).max() < 0.05
+    assert np.hypot(np.asarray(fp.x[:n]) - traj.x[:n], np.asarray(fp.y[:n]) - traj.y[:n]).max() < 0.05
 
 
 def test_config_is_frozen():
