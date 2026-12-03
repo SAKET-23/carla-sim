@@ -29,7 +29,11 @@ def _litesim() -> LiteSim:
 
 
 def make_env(
-    reward: RewardConfig, backend: str = "litesim", port: int | None = None, mix: str = "nominal"
+    reward: RewardConfig,
+    backend: str = "litesim",
+    port: int | None = None,
+    mix: str = "nominal",
+    worker: int = 0,
 ) -> DrivingEnv:
     """Training env (training seeds only); picklable via functools.partial for AsyncVectorEnv."""
     if backend == "litesim":
@@ -44,17 +48,22 @@ def make_env(
         port=port, tm_port=port + 6000, sensors=None, no_rendering=True, tire_friction_scale=scale
     )
     stack = AutonomyStack(params, lm, MPCConfig(), ref)
-    return DrivingEnv(lambda: CarlaSim(cfg), scenario_sampler(mix, backend), stack, reward)
+    return DrivingEnv(lambda: CarlaSim(cfg), scenario_sampler(mix, backend, worker), stack, reward)
 
 
 def _save_round(d: Path, i: int, z, y, pol) -> None:
-    (d / "rounds").mkdir(exist_ok=True)
-    np.savez(d / "rounds" / f"round_{i:02d}.npz", z=z, y=y, val_loss=pol.val_loss)
-    save_policy(pol, d / "rounds" / f"round_{i:02d}.pt", {"round": i})
+    """Temp files then rename, .pt last: the .pt is the commit marker `_last_round` keys on."""
+    r = d / "rounds"
+    r.mkdir(exist_ok=True)
+    with open(r / f"tmp_{i:02d}.npz", "wb") as f:
+        np.savez(f, z=z, y=y, val_loss=pol.val_loss)
+    save_policy(pol, r / f"tmp_{i:02d}.pt", {"round": i})
+    (r / f"tmp_{i:02d}.npz").replace(r / f"round_{i:02d}.npz")
+    (r / f"tmp_{i:02d}.pt").replace(r / f"round_{i:02d}.pt")
 
 
 def _last_round(d: Path) -> int:
-    return max((int(p.stem[-2:]) for p in (d / "rounds").glob("round_*.npz")), default=0)
+    return max((int(p.stem[-2:]) for p in (d / "rounds").glob("round_*.pt")), default=-1)
 
 
 def main() -> None:
@@ -94,12 +103,12 @@ def main() -> None:
     d = a.resume or make_run_dir(
         "train_ppo", {"ppo": cfg, "reward": reward, "args": vars(a) | {"envs": n_envs}}, root=a.out
     )
-    env_fns = [partial(make_env, reward, a.backend, p, a.scenario_mix) for p in ports]
+    env_fns = [partial(make_env, reward, a.backend, p, a.scenario_mix, k) for k, p in enumerate(ports)]
 
     init, bc_wall, dagger_wall, dagger_stats = None, 0.0, 0.0, []
     if a.resume is not None:
         i = _last_round(d)
-        if i == 0:
+        if i < 0:
             raise SystemExit(f"--resume: no rounds in {d}/rounds")
         t0 = time.time()
         pol0 = load_policy(d / "rounds" / f"round_{i:02d}.pt")[0]
@@ -124,6 +133,7 @@ def main() -> None:
         bc_wall = time.time() - t0
         print(f"BC: {len(z)} samples in {bc_wall:.1f}s")
         if a.dagger_rounds > 0:
+            _save_round(d, 0, z, y, init)  # a crash in round 1 must not lose the BC collection
             t0 = time.time()
             init, dagger_stats = dagger(
                 env_fns,

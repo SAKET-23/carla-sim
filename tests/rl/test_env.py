@@ -95,3 +95,79 @@ def test_litesim_default_sampler_stream_unchanged():
     assert [nominal_sampler(a).seed for _ in range(20)] == [
         scenario_sampler("nominal", "litesim")(b).seed for _ in range(20)
     ]
+
+
+def test_env_close_closes_sim():
+    env = _env()
+    closed = []
+    env.sim.close = lambda: closed.append(1)
+    env.close()
+    assert closed == [1]
+
+
+def _script():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("train_ppo", "scripts/train_ppo.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_collect_closes_carla_session(fake_carla):
+    from functools import partial
+
+    from hybrid_av.rl.bc import collect_expert_dataset
+    from hybrid_av.rl.expert import ExpertPolicy
+    from hybrid_av.rl.reward import RewardConfig
+
+    fn = partial(_script().make_env, RewardConfig(), "carla", 2000, "nominal")
+    collect_expert_dataset([fn], ExpertPolicy(), 3, seed=0)
+    w = fake_carla.last_world
+    assert not w.settings.synchronous_mode and not [a for a in w.actors if not a.destroyed]
+
+
+def test_carla_sampler_one_town_per_block_and_same_coverage():
+    from hybrid_av.rl.env import scenario_sampler
+
+    block = 25
+
+    def run(worker, n):
+        s = scenario_sampler("nominal", "carla", worker, block)
+        rng = np.random.default_rng(worker)
+        return [s(rng) for _ in range(n)]
+
+    first = run(0, block)
+    assert len({sc.carla_route["town"] for sc in first}) == 1
+    towns = [run(w, block)[0].carla_route["town"] for w in range(4)]
+    assert len(set(towns)) == 4  # envs start in different towns
+    seen = {(sc.carla_route["town"], sc.seed % 10) for sc in run(0, 4 * block * 20)}
+    assert {t for t, _ in seen} == {"Town01", "Town02", "Town03_Opt", "Town05"}
+    assert {j for _, j in seen} == set(range(10))  # every route of the old seed % 10 scheme is still drawn
+    assert max(sc.seed for sc in run(0, 4 * block * 20)) < 9900
+    assert [sc.seed for sc in run(1, 60)] == [sc.seed for sc in run(1, 60)]
+
+
+def test_carla_env_loads_each_map_once_per_block(fake_carla, monkeypatch):
+    from functools import partial
+
+    import hybrid_av.sim.carla_backend.sim as sim_mod
+    from hybrid_av.rl.reward import RewardConfig
+    from tests.fakes.carla_fake.agents.navigation.local_planner import RoadOption
+
+    real = sim_mod.trace_waypoints
+
+    def trace(wmap, start, goal, *a, **k):  # the fake planner knows no roads: a straight route from the start
+        fake_carla.planner_trace = [
+            (fake_carla.Waypoint(fake_carla.Transform(fake_carla.Location(start[0] + i, start[1], 0)), 3.5),
+             RoadOption.LANEFOLLOW)
+            for i in range(300)
+        ]  # fmt: skip
+        return real(wmap, start, goal, *a, **k)
+
+    monkeypatch.setattr(sim_mod, "trace_waypoints", trace)
+    env = partial(_script().make_env, RewardConfig(), "carla", 2000, "nominal")()
+    for _ in range(6):
+        env.reset()
+    env.close()
+    assert fake_carla.load_world_calls <= 1

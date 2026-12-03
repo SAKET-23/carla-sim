@@ -55,24 +55,27 @@ def _worker(blob: bytes) -> tuple[np.ndarray, np.ndarray]:
 def _collect_one(env_fn, expert, n, seed, noise_std, policy_state, beta):
     rng = np.random.default_rng(seed)
     env = env_fn()
-    policy = None
-    if policy_state is not None:
-        policy = CompactPolicy()
-        policy.load_state_dict(policy_state)
-    zs, ys = [], []
-    obs = env.reset(seed=seed)[0]
-    for _ in range(n):
-        label = unscale_action(expert(obs, env._frame))
-        zs.append(obs), ys.append(label)
-        if policy is not None and beta < 1.0 and rng.random() >= beta:
-            with torch.no_grad():
-                act = policy(torch.from_numpy(obs)[None])[0].numpy()
-        else:
-            act = np.clip(label + rng.normal(0.0, noise_std, 3), -1.0, 1.0)
-        obs, _, term, trunc, _ = env.step(act.astype(np.float32))
-        if term or trunc:
-            obs = env.reset()[0]
-    return np.asarray(zs, np.float32).reshape(-1, len(obs)), np.asarray(ys, np.float32).reshape(-1, 3)
+    try:
+        policy = None
+        if policy_state is not None:
+            policy = CompactPolicy()
+            policy.load_state_dict(policy_state)
+        zs, ys = [], []
+        obs = env.reset(seed=seed)[0]
+        for _ in range(n):
+            label = unscale_action(expert(obs, env._frame))
+            zs.append(obs), ys.append(label)
+            if policy is not None and beta < 1.0 and rng.random() >= beta:
+                with torch.no_grad():
+                    act = policy(torch.from_numpy(obs)[None])[0].numpy()
+            else:
+                act = np.clip(label + rng.normal(0.0, noise_std, 3), -1.0, 1.0)
+            obs, _, term, trunc, _ = env.step(act.astype(np.float32))
+            if term or trunc:
+                obs = env.reset()[0]
+        return np.asarray(zs, np.float32).reshape(-1, len(obs)), np.asarray(ys, np.float32).reshape(-1, 3)
+    finally:
+        env.close()  # CarlaSim sessions must not outlive the round
 
 
 def launch_mask(z: np.ndarray, y: np.ndarray) -> np.ndarray:

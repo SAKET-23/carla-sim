@@ -2,6 +2,8 @@ import json
 import subprocess
 import sys
 
+import pytest
+
 
 def test_train_cli_tiny(tmp_path):
     subprocess.run([sys.executable, "scripts/train_ppo.py", "--config", "configs/ppo/litesim_nominal.yaml",
@@ -31,7 +33,7 @@ def test_resume_does_not_duplicate_round_checkpoints(tmp_path):
     run = next(tmp_path.iterdir())
     _train(tmp_path, "--dagger-rounds", "4", "--resume", str(run))
     assert sorted(p.name for p in (run / "rounds").iterdir()) == [
-        f"round_0{i}.{e}" for i in (1, 2, 3, 4) for e in ("npz", "pt")
+        f"round_0{i}.{e}" for i in (0, 1, 2, 3, 4) for e in ("npz", "pt")
     ]
     assert len(list(tmp_path.iterdir())) == 1
     m = json.loads((run / "metrics.json").read_text())
@@ -54,15 +56,47 @@ def _script():
     return mod
 
 
-def test_carla_backend_builds_one_env_per_port(fake_carla):
-    from functools import partial
+def test_carla_backend_builds_one_env_per_port(fake_carla, monkeypatch, tmp_path):
+    class Stop(Exception):
+        pass
 
-    from hybrid_av.rl.reward import RewardConfig
+    envs = []
+
+    def spy(env_fns, *a, **k):
+        envs.extend(fn() for fn in env_fns)
+        raise Stop
 
     mod = _script()
-    envs = [partial(mod.make_env, RewardConfig(), "carla", p, "nominal")() for p in (2000, 3000)]
+    monkeypatch.setattr(mod, "collect_expert_dataset", spy)
+    monkeypatch.setattr(sys, "argv", ["train_ppo", "--config", "configs/ppo/carla_dagger.yaml", "--backend",
+                                      "carla", "--carla-ports", "2000,3000", "--out", str(tmp_path)])  # fmt: skip
+    with pytest.raises(Stop):
+        mod.main()
     assert [(e.sim.cfg.port, e.sim.cfg.tm_port) for e in envs] == [(2000, 8000), (3000, 9000)]
     assert all(e.sim.cfg.no_rendering for e in envs)
+
+
+def test_round_zero_saved_and_resume_keys_on_pt(tmp_path):
+    _train(tmp_path, "--dagger-rounds", "1")
+    run = next(tmp_path.iterdir())
+    assert (run / "rounds" / "round_00.pt").exists() and (run / "rounds" / "round_00.npz").exists()
+
+
+def test_crash_between_round_writes_leaves_round_invisible(tmp_path, monkeypatch):
+    import numpy as np
+
+    from hybrid_av.policy.network import CompactPolicy
+
+    mod = _script()
+    pol = CompactPolicy()
+    pol.val_loss = 0.1
+    z, y = np.zeros((2, 24), np.float32), np.zeros((2, 3), np.float32)
+    mod._save_round(tmp_path, 1, z, y, pol)
+    assert mod._last_round(tmp_path) == 1
+    monkeypatch.setattr(mod, "save_policy", lambda *a: (_ for _ in ()).throw(RuntimeError("crash")))
+    with pytest.raises(RuntimeError):
+        mod._save_round(tmp_path, 2, z, y, pol)
+    assert mod._last_round(tmp_path) == 1  # round 2 is not committed, so resume restarts from round 1
 
 
 def test_finetune_ood_yaml_loads_into_ppoconfig():
