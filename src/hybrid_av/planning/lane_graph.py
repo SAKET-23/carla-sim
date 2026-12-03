@@ -33,6 +33,9 @@ class LaneGraph:
 
         Road segments end `h` short of each intersection; one connector segment per (in-lane, out-road)
         crosses it. road->connector edges are `junction`, connector->road edges are `successor`.
+        Lane-change edges cost 0 (as CARLA's planner); the lane-change penalty belongs to the router.
+        Unlike CARLA/OpenDRIVE (positive lane ids for the opposite direction of one road), each direction
+        here has its own road_id with negative lane ids, so do not expect the same numbering.
         """
         rng = np.random.default_rng(seed)
         h = lanes * _LANE_W + 4.0
@@ -95,7 +98,7 @@ class LaneGraph:
         g = nx.DiGraph()
         g.add_nodes_from(segs)
         for u, v, kind in edges:
-            ln = _length(segs[u].center)
+            ln = 0.0 if kind.startswith("lane_change") else _length(segs[u].center)  # penalty is A4's
             g.add_edge(u, v, kind=kind, length=ln, cost=ln / segs[u].speed_limit)
         return LaneGraph(segs, g)
 

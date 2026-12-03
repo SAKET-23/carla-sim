@@ -42,9 +42,13 @@ def test_synthetic_grid_edge_kinds():
     assert (left.id, "lane_change_left") not in _kinds(g, left.id)
     assert not any(k == "lane_change_left" for _, k in _kinds(g, left.id))
     assert not any(k == "lane_change_right" for _, k in _kinds(g, right.id))
-    # a lane is a chain of successors only when blocks follow: 3x1 grid gives successor edges along a lane
+    # 3x1 grid: the middle intersection continues every lane through a connector (junction then successor edge)
     g3 = LaneGraph.synthetic(3, 1, 3)
-    assert any(d["kind"] == "successor" for _, _, d in g3.graph.edges(data=True))
+    for lane_id in (-1, -2, -3):
+        assert any(
+            d["kind"] == "successor" and g3.segments[u].lane_id == g3.segments[v].lane_id == lane_id
+            for u, v, d in g3.graph.edges(data=True)
+        )
 
 
 def test_nearest_segment_uses_heading():
@@ -92,10 +96,12 @@ def test_in_junction_true_only_on_junction_edges():
 
 
 def test_edge_cost_is_length_over_speed():
-    g = LaneGraph.synthetic(2, 1, 2)
-    u, v, d = next(iter(g.graph.edges(data=True)))
+    g = LaneGraph.synthetic(3, 1, 2)
+    u, v, d = next(e for e in g.graph.edges(data=True) if e[2]["kind"] in ("successor", "junction"))
     seg = g.segments[u]
-    assert g.edge_cost(u, v) == d["cost"] == d["length"] / seg.speed_limit
+    assert g.edge_cost(u, v) == d["cost"] == d["length"] / seg.speed_limit > 0
+    lc = [d for _, _, d in g.graph.edges(data=True) if d["kind"].startswith("lane_change")]
+    assert lc and all(d["cost"] == 0.0 and d["length"] == 0.0 for d in lc)  # the penalty belongs to A4
 
 
 def test_synthetic_is_deterministic_per_seed():

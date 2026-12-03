@@ -59,7 +59,7 @@ def run(sizes=(1000, 5000, 20000), pairs: int = 200, out: str = "results/litesim
     rng = np.random.default_rng(0)
     res = {str(size): _bench_one(size, pairs, rng) for size in sizes}
     Path(out).parent.mkdir(parents=True, exist_ok=True)
-    Path(out).write_text(json.dumps(res, indent=2))
+    Path(out).write_text(json.dumps(res, indent=2) + "\n")
     return res
 
 
