@@ -11,7 +11,7 @@ from hybrid_av.scenarios import make_scenario
 from hybrid_av.sim.base import ScriptedActor
 from hybrid_av.sim.litesim.sim import LiteSim
 from hybrid_av.stack import AutonomyStack
-from hybrid_av.types import ObjectClass, ObjectState
+from hybrid_av.types import EgoState, ObjectClass, ObjectState
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
 
@@ -137,3 +137,19 @@ def test_ttc_min_ignores_passing_cross_vehicle():
     st.features = features
     res = run_episode(LiteSim(VehicleParams(), LongitudinalMap()), sc, st, ConstantAction())
     assert res.min_ttc == 10.0  # lead_ttc, absent
+
+
+def test_actor_columns_one_per_distinct_car():
+    from hybrid_av.eval.runner import _actor_columns
+    from hybrid_av.sim.litesim.actors import ActorManager
+
+    sc = make_scenario("merge_deadlock", 0)
+    m = ActorManager(sc, sc.route, np.random.default_rng(0))
+    ego = EgoState(0, 0, 0, 0, 0, 0, 0)
+    frames, cars = [], set()
+    for k in range(1200):
+        frames.append(list(m.step(k * 0.05, 0.05, ego, 0.0)))
+        cars |= {
+            (i, n) for i, lane in enumerate(m._cross) for _, n in lane["spawns"]
+        }  # (lane, spawn #) = one car
+    assert _actor_columns(frames)["actors_xy"].shape[1] == len({o.id for f in frames for o in f}) == len(cars)

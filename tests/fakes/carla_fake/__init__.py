@@ -445,6 +445,7 @@ def _default_datum(type_id):
         "sensor.camera": lambda: Image(raw_data=bytes(4 * 2 * 4), width=4, height=2),
         "sensor.lidar": LidarMeasurement,
         "sensor.other.radar": RadarMeasurement,
+        "sensor.other.gnss": lambda: _Attrs(latitude=0.0, longitude=0.0, altitude=0.0),
         "sensor.other.imu": lambda: IMUMeasurement(accelerometer=Vector3D(), gyroscope=Vector3D()),
     }  # the collision sensor only fires through collide()
     make = next((m for k, m in kinds.items() if type_id.startswith(k)), None)

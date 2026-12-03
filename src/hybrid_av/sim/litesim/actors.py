@@ -118,7 +118,16 @@ class ActorManager:
             u = v * (te - ts) - _SPAWN_DIST  # distance past the conflict point along the travel direction
             x, y, psi, nx, ny = self._pose(lane["s"], d * u)
             res.append(
-                self._obj(1000 * a.id + n, a.cls, x, y, psi + d * math.pi / 2, _CAR, d * v * nx, d * v * ny)
+                self._obj(
+                    1000 * a.id + 2 * n + (d < 0),
+                    a.cls,
+                    x,
+                    y,
+                    psi + d * math.pi / 2,
+                    _CAR,
+                    d * v * nx,
+                    d * v * ny,
+                )
             )
         return res
 

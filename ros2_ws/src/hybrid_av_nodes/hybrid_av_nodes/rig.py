@@ -1,12 +1,13 @@
 """Sensor rig from configs/sensors/carla_rig.yaml: radar extrinsics and static transforms. Pure: no rclpy."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 import yaml
 
+from hybrid_av.sim.carla_backend.sensors import load_rig as load_specs
 from hybrid_av.tracking.radar import RadarExtrinsic
 
 _OPTICAL = (
@@ -20,23 +21,58 @@ _OPTICAL = (
 
 
 @dataclass(frozen=True)
+class CameraSpec:
+    id: str
+    frame: str
+    width: int
+    height: int
+    fov_deg: float
+    tx: float  # P[0,3] = -fx * baseline for the right camera, else 0
+
+
+@dataclass(frozen=True)
 class Rig:
     radars: list[RadarExtrinsic]
     static_transforms: list[tuple[str, str, tuple[float, ...]]]  # (parent, child, x y z roll pitch yaw)
+    cameras: list[CameraSpec] = field(default_factory=list)
 
 
 def load_rig(path: str | Path) -> Rig:
-    radars, transforms, seen = [], [("base_link", "sensor_kit_link", (0.0,) * 6)], set()
-    for s in yaml.safe_load(Path(path).read_text())["sensors"]:
+    """Every sensor frame, enabled or not; each camera_* frame gets an _optical child."""
+    radars, transforms, cameras, seen = [], [("base_link", "sensor_kit_link", (0.0,) * 6)], [], set()
+    sensors = yaml.safe_load(Path(path).read_text())["sensors"]
+    left_y = next((s["mount"]["y"] for s in sensors if s["id"] == "camera_front"), 0.0)
+    for s in sensors:
         m = s["mount"]
         pose = (m["x"], m["y"], m["z"], m.get("roll", 0.0), m.get("pitch", 0.0), m["yaw"])
-        if s["frame"] not in seen:  # the RGB and semantic cameras share one frame
+        if s["frame"] not in seen:  # the RGB, depth and semantic cameras share one frame
             seen.add(s["frame"])
             transforms.append(("sensor_kit_link", s["frame"], tuple(float(v) for v in pose)))
+            if s["frame"].startswith("camera_"):
+                transforms.append((s["frame"], s["frame"] + "_optical", _OPTICAL))
         if s["id"].startswith("radar_"):
             radars.append(RadarExtrinsic(s["id"].removeprefix("radar_"), m["x"], m["y"], m["z"], m["yaw"]))
-    transforms.append(("camera_front", "camera_front_optical", _OPTICAL))
-    return Rig(radars, transforms)
+        if s["blueprint"] == "sensor.camera.rgb":
+            a = s["attributes"]
+            fx = float(a["image_size_x"]) / (2.0 * math.tan(math.radians(float(a["fov"])) / 2.0))
+            baseline = left_y - m["y"] if s["id"] == "camera_front_right" else 0.0
+            tx = -fx * baseline
+            cameras.append(
+                CameraSpec(
+                    s["id"], s["frame"], int(a["image_size_x"]), int(a["image_size_y"]), float(a["fov"]), tx
+                )
+            )
+    if "camera_front_right" in seen:
+        transforms.append(
+            ("camera_front_optical", "camera_thermal", (0.0,) * 6)
+        )  # thermal camera: identity to the optical frame
+    return Rig(radars, transforms, cameras)
+
+
+def enabled_radars(path: str | Path, groups=None) -> list[RadarExtrinsic]:
+    """The radars the bridge spawns: `Rig.radars` also lists the disabled ones."""
+    ids = {s.id for s in load_specs(path, groups)}
+    return [r for r in load_rig(path).radars if f"radar_{r.sensor_id}" in ids]
 
 
 def lidar_to_base(points: np.ndarray, mount: tuple[float, ...]) -> np.ndarray:

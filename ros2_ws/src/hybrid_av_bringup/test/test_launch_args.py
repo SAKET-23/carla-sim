@@ -1,13 +1,16 @@
 """stack.launch.py arguments and the LiteSim closed loop through it (ROS dev container only)."""
 
+import importlib.util
 import json
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.ros
 LAUNCH = ["ros2", "launch", "hybrid_av_bringup", "stack.launch.py"]
+STACK = Path(__file__).parents[1] / "launch/stack.launch.py"
 NODES = {"litesim_node", "mpc_node", "policy_node", "localization_node", "static_tf"}
 
 
@@ -56,3 +59,15 @@ def test_litesim_ground_truth_runs_and_exits(tmp_path):
         stats,
         out[-2000:],
     )
+
+
+def test_rig_arg_names_and_path(tmp_path):
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    cfg = Path(mod._repo_path("configs/sensors"))
+    assert mod.ARGS["rig"] == "" and mod.ARGS["rig_groups"] == ""
+    assert mod._rig_path("") == mod._rig_path("v1") == str(cfg / "carla_rig.yaml")
+    assert mod._rig_path("v2") == str(cfg / "carla_rig_v2.yaml")
+    assert mod._rig_path("slam_capture") == str(cfg / "slam_capture.yaml")
+    assert mod._rig_path(str(tmp_path / "mine.yaml")) == str(tmp_path / "mine.yaml")

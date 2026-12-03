@@ -23,6 +23,7 @@ class CarlaSimConfig:
     quality: Literal["Low", "Epic"] = "Low"  # informational; set at server launch
     ego_blueprint: str = "vehicle.tesla.model3"
     sensors: Path | None = None  # configs/sensors/carla_rig.yaml; None = no sensors (RL mode)
+    sensor_groups: frozenset[str] | None = None  # rig groups to spawn (A6); None = every enabled sensor
     seed: int = 0
     timeout: float = 20.0
     no_rendering: bool = False  # world.settings.no_rendering_mode; True for RL with no cameras

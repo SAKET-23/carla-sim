@@ -172,6 +172,7 @@ class CarlaSim:
         self.ego = ego
         box = ego.bounding_box
         self._front = box.extent.x + box.location.x  # front bumper ahead of the actor origin
+        self._half_width = box.extent.y
         # ECC-05: steer in [-1, 1] maps to the front wheels' max_steer_angle (degrees)
         phys = ego.get_physics_control()
         self.max_steer = math.radians(phys.wheels[0].max_steer_angle)
@@ -199,8 +200,12 @@ class CarlaSim:
         collision.listen(self._on_collision)
         self._queues = None
         if cfg.sensors is not None:
-            specs = load_rig(cfg.sensors)
-            self._queues = SensorQueues([sp.id for sp in specs])
+            specs = load_rig(cfg.sensors, cfg.sensor_groups)
+            period = {
+                sp.id: max(1, math.ceil(float(sp.attributes.get("sensor_tick", 0)) / cfg.dt - 1e-9))
+                for sp in specs
+            }
+            self._queues = SensorQueues([sp.id for sp in specs], period=period)
             spawn_rig(s, ego, specs, self._queues)
         self._lights = route_lights(self.world, wps)
         self._set_lights(sc)
@@ -341,7 +346,7 @@ class CarlaSim:
             collision=self._collisions(t),
             red_light_violation=red_violation,
             stop_sign_violation=stop_violation,
-            off_road=not drivable and off_road_lateral(proj.lateral, lw),
+            off_road=not drivable and off_road_lateral(proj.lateral, lw, 2 * self._half_width),
             route_s=progress,
             route_completed=route_completed(progress, route.length),
             route_deviation=deviation(proj.lateral),

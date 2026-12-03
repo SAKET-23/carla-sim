@@ -26,7 +26,8 @@ ARGS = {  # name -> default; empty string means "not set"
     "det_config": "",  # empty: configs/perception/detection3d.yaml
     "tracker_config": "",  # empty: configs/tracking/default.yaml
     "use_radar": "true",
-    "rig": "",  # empty: configs/sensors/carla_rig.yaml of the repo ($HYBRID_AV_ROOT, else found from the source tree)
+    "rig": "",  # "" or v1: carla_rig.yaml of the repo ($HYBRID_AV_ROOT, else found from the source tree); v2; slam_capture; else a path
+    "rig_groups": "",  # comma-separated rig groups to spawn; empty: every enabled sensor
 }
 
 
@@ -39,6 +40,18 @@ def _repo_path(rel: str) -> str:
         if (parent / rel).exists():
             return str(parent / rel)
     raise RuntimeError(f"{rel} not found: set HYBRID_AV_ROOT or pass the matching launch argument")
+
+
+RIGS = {
+    "": "carla_rig.yaml",
+    "v1": "carla_rig.yaml",
+    "v2": "carla_rig_v2.yaml",
+    "slam_capture": "slam_capture.yaml",
+}
+
+
+def _rig_path(rig: str) -> str:
+    return str(Path(_repo_path("configs/sensors")) / RIGS[rig]) if rig in RIGS else rig
 
 
 def _truthy(v: str) -> bool:
@@ -54,7 +67,7 @@ def _nodes(context):
     perception = a["mode"] == "perception"
     if perception and a["sim"] == "litesim":
         raise RuntimeError("perception mode needs sim:=carla (LiteSim has no sensors)")
-    rig = a["rig"] or _repo_path("configs/sensors/carla_rig.yaml")
+    rig = _rig_path(a["rig"])
     kiss = _truthy(a["kiss_icp"]) if a["kiss_icp"] else perception
 
     sim_time = {"use_sim_time": True}
@@ -72,7 +85,7 @@ def _nodes(context):
     owner = Node(  # the tick owner publishes /clock: no use_sim_time
         package="hybrid_av_nodes", executable="litesim_node" if a["sim"] == "litesim" else "carla_bridge",
         name="litesim_node" if a["sim"] == "litesim" else "carla_bridge", output="screen",
-        parameters=[{**owner_params, "strict_peers": True, **({"sensors": rig} if a["sim"] == "carla" else {})}],
+        parameters=[{**owner_params, "strict_peers": True, **({"sensors": rig, "groups": a["rig_groups"]} if a["sim"] == "carla" else {})}],
     )  # fmt: skip
     actions = [
         node("hybrid_av_bringup", "static_tf", rig=rig),
@@ -87,7 +100,7 @@ def _nodes(context):
         actions += [
             node("hybrid_av_nodes", "segmentation_node", backend=a["seg_backend"], config=seg_cfg),
             node("hybrid_av_nodes", "detection_node", backend=a["det_backend"], rig=rig, config=det_cfg),
-            node("hybrid_av_nodes", "tracker_node", mode=a["mode"], rig=rig, config=trk_cfg,
+            node("hybrid_av_nodes", "tracker_node", mode=a["mode"], rig=rig, groups=a["rig_groups"], config=trk_cfg,
                  use_radar=_truthy(a["use_radar"])),
         ]  # fmt: skip
     if kiss:

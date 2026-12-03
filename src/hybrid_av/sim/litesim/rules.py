@@ -85,9 +85,9 @@ def timeout(t: float, limit: float) -> bool:
     return t >= limit
 
 
-def off_road_lateral(lateral: float, lane_width: float) -> bool:
-    """Beyond the adjacent lane (the lateral half of the off-road rule)."""
-    return abs(lateral) > 1.5 * lane_width
+def off_road_lateral(lateral: float, lane_width: float, vehicle_width: float) -> bool:
+    """The whole car is outside its lane (the lateral half of the off-road rule)."""
+    return abs(lateral) > (lane_width + vehicle_width) / 2
 
 
 def route_completed(progress_s: float, route_length: float) -> bool:
@@ -159,7 +159,7 @@ class RuleChecker:
             collision=self._collision(ego, objects),
             red_light_violation=red_violation,
             stop_sign_violation=stop_violation,
-            off_road=off_road_lateral(lateral, lw),
+            off_road=off_road_lateral(lateral, lw, self.p.width),
             route_s=route_s,
             route_completed=route_completed(route_s, self.route.length),
             route_deviation=deviation(lateral),

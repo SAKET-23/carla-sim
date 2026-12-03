@@ -97,7 +97,9 @@ def test_shared_checks():
         360.0, 0.0, True
     )  # waiting at a red light never blocks
     assert deviation(31.0) and not deviation(29.0) and timeout(5.0, 5.0) and not timeout(4.9, 5.0)
-    assert off_road_lateral(5.3, 3.5) and not off_road_lateral(5.2, 3.5) and route_completed(99.0, 100.0)
+    # the whole car is outside its lane: |lateral| > lane_width / 2 + vehicle_width / 2 (= 2.7 m here)
+    assert off_road_lateral(2.8, 3.5, 1.9) and not off_road_lateral(2.6, 3.5, 1.9)
+    assert not off_road_lateral(1.0, 3.5, 1.9) and route_completed(99.0, 100.0)
     s = StopSignMonitor((TrafficControl("stop_sign", 10.0),))
     assert not s.update(9.0, 8.0, 0.0) and s.served == {0}  # served within 3 m below 0.5 m/s
     assert not s.update(10.5, 9.0, 3.0)  # crossing after being served is fine

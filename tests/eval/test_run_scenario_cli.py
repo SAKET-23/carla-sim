@@ -44,3 +44,23 @@ def test_cli_policy_source_not_yet_available():
         text=True,
     )
     assert r.returncode != 0 and "policy sources arrive in Phase 3" in r.stderr
+
+
+def test_wet_curve_constant_run_off_road_is_recorded(tmp_path):
+    """Seed 0 drifts to |cross_track| ~4 m: the whole car is out of its 3.5 m lane."""
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/run_scenario.py",
+            "--family",
+            "wet_curve",
+            "--seed",
+            "0",
+            "--source",
+            "constant",
+        ]
+        + ["--out", str(tmp_path)],
+        check=True,
+    )
+    m = json.loads((next(tmp_path.iterdir()) / "metrics.json").read_text())
+    assert m["infractions"]["off_road_m"] > 0
