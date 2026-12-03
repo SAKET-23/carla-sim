@@ -79,6 +79,18 @@ def _nearest_object(obs, rng: float) -> dict:
     }  # fmt: skip
 
 
+def _actor_columns(frames: list[list]) -> dict[str, np.ndarray]:
+    """Per-tick actor poses as NaN-padded (N, A) arrays, one column per object id (for the BEV video)."""
+    ids = sorted({o.id for objs in frames for o in objs})
+    xy = np.full((len(frames), len(ids), 2), np.nan)
+    yaw, lw = np.full((len(frames), len(ids)), np.nan), np.full((len(frames), len(ids), 2), np.nan)
+    for i, objs in enumerate(frames):
+        for o in objs:
+            j = ids.index(o.id)
+            xy[i, j], yaw[i, j], lw[i, j] = (o.x, o.y), o.yaw, (o.length, o.width)
+    return {"actors_xy": xy, "actors_yaw": yaw, "actors_lw": lw}
+
+
 def run_episode(
     sim: Sim, scenario: Scenario, stack: AutonomyStack, source: ActionSource, record_activations=None
 ) -> EpisodeResult:
@@ -90,8 +102,10 @@ def run_episode(
     inf = dict.fromkeys(INFRACTION_KEYS, 0)
     rows: dict[str, list] = {}
     action = None
+    actors: list[list] = []
     k = 0
     while True:
+        obs_now = obs
         feats = stack.features(obs)
         is_policy = k % POLICY_PERIOD == 0
         if is_policy:
@@ -130,6 +144,7 @@ def run_episode(
         for key, v in row.items():
             rows.setdefault(key, []).append(v)
         rows.setdefault("z", []).append(feats.z)
+        actors.append(list(obs_now.objects))
         k += 1
         if info.route_completed or info.route_deviation or info.blocked or info.timeout or collision:
             break
@@ -140,6 +155,8 @@ def run_episode(
     tr["policy_step"] = tr["policy_step"].astype(bool)
     tr["mpc_status"] = tr["mpc_status"].astype(np.int8)
     tr["infraction"] = tr["infraction"].astype(np.int8)
+    tr.update(_actor_columns(actors))
+    tr["route_xy"] = np.column_stack([route.x, route.y])  # once per episode, not per tick
     completion = 1.0 if info.route_completed else min(1.0, info.route_s / route.length)
     p = solve_time_percentiles(tr["solve_ms"])
     return EpisodeResult(

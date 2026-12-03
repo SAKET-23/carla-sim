@@ -28,6 +28,9 @@ def test_run_episode_straight():
     assert ps[0] and not ps[1] and ps[2]
     assert np.isnan(res.trace["delta_meas"]).all() and "h1" not in res.trace
     assert np.isnan(res.trace["obj_dx"]).all()  # no traffic: no nearest object
+    assert (
+        res.trace["actors_xy"].shape[:2] == (len(res.trace["t"]), 0) and res.trace["route_xy"].shape[1] == 2
+    )
 
 
 def test_trace_logs_nearest_object_in_ego_frame():

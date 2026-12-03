@@ -104,6 +104,74 @@ def draw_hud(
     return img.convert("RGB")
 
 
+EGO_COLOR, ACTOR_COLOR = (60, 200, 90), (255, 140, 0)
+_EGO_LW = (4.5, 1.9)  # m, LiteSim ego box (the trace does not carry it)
+
+
+def _box(cx, cy, yaw, length, width):
+    """Corners (4, 2) of an oriented box in a frame where yaw is measured from +x."""
+    c, s = np.cos(yaw), np.sin(yaw)
+    pts = np.array([[1, 1], [1, -1], [-1, -1], [-1, 1]]) * (length / 2, width / 2)
+    return np.column_stack([cx + c * pts[:, 0] - s * pts[:, 1], cy + s * pts[:, 0] + c * pts[:, 1]])
+
+
+def render_litesim_frame(trace, i: int, size: int = 720, span_m: float = 60.0) -> Image.Image:
+    """Ego-centred top-down view of trace row `i`: ego heading is up, `span_m` metres across."""
+    k = size / span_m
+    ex, ey, psi = float(trace["x"][i]), float(trace["y"][i]), float(trace["psi"][i])
+    c, s = np.cos(psi), np.sin(psi)
+
+    def px(xy):  # world (n, 2) -> pixel (n, 2)
+        d = np.asarray(xy, float).reshape(-1, 2) - (ex, ey)
+        return np.column_stack(
+            [size / 2 - (-s * d[:, 0] + c * d[:, 1]) * k, size / 2 - (c * d[:, 0] + s * d[:, 1]) * k]
+        )
+
+    def poly(d, xy, fill):
+        d.polygon([tuple(p) for p in px(xy)], fill=fill)
+
+    img = Image.new("RGB", (size, size), (24, 24, 28))
+    d = ImageDraw.Draw(img)
+    small = _font(int(size * 0.028))
+    for r in (10, 20, 30):  # range rings
+        d.ellipse(
+            [size / 2 - r * k, size / 2 - r * k, size / 2 + r * k, size / 2 + r * k], outline=(50, 50, 58)
+        )
+        d.text((size / 2 + 4, size / 2 - r * k), f"{r} m", fill=(90, 90, 100), font=small)
+    if "route_xy" in trace:
+        d.line([tuple(p) for p in px(trace["route_xy"])], fill=(80, 140, 255), width=max(2, size // 180))
+    past = np.column_stack([trace["x"][: i + 1], trace["y"][: i + 1]])
+    if len(past) > 1:
+        d.line([tuple(p) for p in px(past)], fill=(200, 200, 200), width=max(1, size // 360))
+    if "actors_xy" in trace:
+        for a in range(trace["actors_xy"].shape[1]):
+            (ax, ay), yaw, (ln, wd) = (
+                trace["actors_xy"][i, a],
+                trace["actors_yaw"][i, a],
+                trace["actors_lw"][i, a],
+            )
+            if np.isfinite([ax, ay, yaw, ln, wd]).all():
+                poly(d, _box(ax, ay, yaw, ln, wd), ACTOR_COLOR)
+    poly(d, _box(ex, ey, psi, *_EGO_LW), EGO_COLOR)
+    poly(
+        d,
+        _box(ex + c * _EGO_LW[0] * 0.3, ey + s * _EGO_LW[0] * 0.3, psi, _EGO_LW[0] * 0.4, 0.3 * _EGO_LW[1]),
+        (255, 255, 255),
+    )
+    lines = [f"t {trace['t'][i]:6.2f} s", f"{trace['vx'][i] * 3.6:5.1f} km/h",
+             f"steer {trace['steer'][i]:+.2f}", f"cross-track {trace['cross_track'][i]:+.2f} m"]  # fmt: skip
+    if "brake" in trace:
+        lines.append(f"brake {trace['brake'][i]:.2f}")
+    hud = _font(int(size * 0.035))
+    d.rectangle([0, 0, int(size * 0.34), int(size * 0.045) * (len(lines) + 0.5)], fill=(0, 0, 0))
+    for n, text in enumerate(lines):
+        d.text((10, 8 + n * size * 0.045), text, fill="white", font=hud)
+    if "infraction" in trace and int(trace["infraction"][i]):
+        d.text((size - 10, 8), f"INFRACTION: {_NAMES[min(int(trace['infraction'][i]), len(_NAMES) - 1)]}",
+               fill=(255, 80, 80), font=hud, anchor="ra")  # fmt: skip
+    return img
+
+
 def ffmpeg_cmd(pattern: str, fps: float, out: Path) -> list[str]:
     return [
         FFMPEG, "-y", "-loglevel", "error", "-framerate", f"{fps:.4f}", "-i", pattern,
@@ -124,15 +192,35 @@ def make_gif(video: Path, gif: Path, max_bytes: int = 6_000_000) -> None:
     raise SystemExit(f"{gif} still above {max_bytes} bytes at the smallest width")
 
 
+def litesim_main(a) -> None:
+    tr = dict(np.load(a.litesim))
+    ticks = range(0, len(tr["t"]), a.every)
+    fps = a.speed / (float(np.median(np.diff(tr["t"]))) * a.every)
+    with tempfile.TemporaryDirectory() as tmp:
+        for n, i in enumerate(ticks):
+            render_litesim_frame(tr, i).save(f"{tmp}/{n:06d}.jpg", quality=92)
+        a.out.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(ffmpeg_cmd(f"{tmp}/%06d.jpg", fps, a.out), check=True)
+    if a.preview_gif:
+        make_gif(a.out, a.preview_gif)
+    print(f"{len(ticks)} frames -> {a.out}")
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--run", type=Path, required=True)
+    ap.add_argument("--run", type=Path)
+    ap.add_argument("--litesim", type=Path, metavar="TRACE", help="LiteSim BEV mode: render a trace.npz")
+    ap.add_argument("--every", type=int, default=2, help="--litesim: render every n-th tick")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--view", default="chase")
     ap.add_argument("--speed", type=float, default=1.0, help="playback speed (1.0 = real time)")
     ap.add_argument("--preview-gif", type=Path)
     ap.add_argument("--title", help="title strip text (default: scenario, seed and run directory)")
     a = ap.parse_args(argv)
+    if a.litesim:
+        return litesim_main(a)
+    if not a.run:
+        ap.error("one of --run or --litesim is required")
     tr = dict(np.load(a.run / "trace.npz"))
     meta = json.loads((a.run / "metrics.json").read_text())
     frames = load_frames(a.run, a.view, len(tr["t"]))

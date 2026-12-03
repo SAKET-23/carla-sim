@@ -121,3 +121,50 @@ def test_hud_draws_left_steer():
     tr["steer"] = tr["steer"] * 0 - 0.4  # left steer: the bar runs leftwards from the centre
     out = mv.draw_hud(Image.new("RGB", (320, 180)), tr, 2, "route", "done")
     assert out.size == (320, 180)
+
+
+_BG = (24, 24, 28)
+
+
+def _lite_trace(n=40, actor_ahead=10.0):
+    z = np.zeros(n)
+    tr = {"t": np.arange(n) * 0.05, "x": np.arange(n) * 0.5, "y": z.copy(), "psi": z.copy(), "vx": z + 10,
+          "steer": z + 0.1, "brake": z, "cross_track": z + 0.3,
+          "route_xy": np.column_stack([np.linspace(-20, 80, 100), np.zeros(100)])}  # fmt: skip
+    tr["actors_xy"] = np.stack([tr["x"] + actor_ahead, z + 0.0], axis=-1)[:, None, :]
+    tr["actors_yaw"] = z[:, None]
+    tr["actors_lw"] = np.broadcast_to([4.5, 1.9], (n, 1, 2)).copy()
+    return tr
+
+
+def _pixels(img, color):
+    return np.argwhere((np.asarray(img) == color).all(axis=2))  # (row, col)
+
+
+def test_render_litesim_frame_shape_and_nonblank():
+    img = mv.render_litesim_frame(_lite_trace(), 5)
+    a = np.asarray(img)
+    assert img.size == (720, 720) and (a != _BG).any(axis=2).mean() > 0.01
+
+
+def test_ego_drawn_at_centre():
+    ys, xs = _pixels(mv.render_litesim_frame(_lite_trace(), 5), mv.EGO_COLOR).T
+    assert abs(ys.mean() - 360) < 6 and abs(xs.mean() - 360) < 6 and len(ys) > 200
+
+
+def test_actor_drawn_at_relative_position():
+    ys, xs = _pixels(mv.render_litesim_frame(_lite_trace(), 5), mv.ACTOR_COLOR).T
+    assert abs(xs.mean() - 360) <= 3 and abs(ys.mean() - (360 - 10 * 720 / 60)) <= 3
+
+
+def test_litesim_frame_without_actor_keys():
+    tr = {k: v for k, v in _lite_trace().items() if not k.startswith("actors")}
+    assert mv.render_litesim_frame(tr, 0, size=240).size == (240, 240)
+
+
+@pytest.mark.skipif(not Path(mv.FFMPEG).exists(), reason="no ffmpeg")
+def test_litesim_cli_writes_mp4(tmp_path):
+    np.savez(tmp_path / "trace.npz", **_lite_trace(40))
+    out = tmp_path / "o.mp4"
+    mv.main(["--litesim", str(tmp_path / "trace.npz"), "--out", str(out)])
+    assert out.stat().st_size > 1000
