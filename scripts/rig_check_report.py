@@ -1,7 +1,8 @@
 """Result table of a rig check run (X0 A17): rig_check_report.py --in DIR --out table.md.
 
 DIR holds <case>.json from rig_check_probe.py and ladder/<profile>.json (the bridge result file, or {"error": ...}).
-ticks/s of a ladder row is 1000 / (p50 step + p50 publish + p50 wait) from the bridge's phase_summary.
+ticks/s of a ladder row is 1000 / (p50 step + p50 publish + p50 wait) from the bridge's phase_summary. The sum of three p50s
+is not the p50 of the total tick time (skewed phases make it differ); read it as an estimate, the phase columns are exact.
 """
 
 import argparse

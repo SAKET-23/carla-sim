@@ -19,10 +19,24 @@ def _load(name):
 probe, report = _load("rig_check_probe"), _load("rig_check_report")
 
 
-def wedge(fake, n=6500, span=36.0, z=-1.85):
+class SkyLidar:
+    """Wedge whose first `sky` channels returned nothing (sky rays); the rest split the points evenly."""
+
+    def __new__(cls, fake, raw, sky):
+        m = fake.LidarMeasurement(raw_data=raw, channels=64)
+        n = len(raw) // 16
+        m.get_point_count = lambda c: 0 if c < sky else n // (64 - sky) + (c - sky < n % (64 - sky))
+        return m
+
+
+def wedge(fake, n=6500, span=36.0, z=-1.85, sky=0):
     az = np.radians(np.linspace(0.0, span, n))
     pts = np.stack([20 * np.cos(az), 20 * np.sin(az), np.full(n, z), np.ones(n)], 1).astype(np.float32)
-    return fake.LidarMeasurement(raw_data=pts.tobytes(), channels=64)
+    return (
+        SkyLidar(fake, pts.tobytes(), sky)
+        if sky
+        else fake.LidarMeasurement(raw_data=pts.tobytes(), channels=64)
+    )
 
 
 def patch_lidar(monkeypatch, fake, **kw):
@@ -44,6 +58,13 @@ def test_probe_lidar_span_and_counts(fake_carla, monkeypatch):
     assert row["counts_sum_ok"] and r["pass"] is True
 
 
+def test_probe_lidar_ppc_min_has_no_bar(fake_carla, monkeypatch):
+    patch_lidar(monkeypatch, fake_carla, n=6100, sky=4)  # 4 sky channels with 0 points, 60 with about 101.7
+    monkeypatch.setattr(probe, "SETTLE_S", 0)
+    row = probe.case_lidar(fake_carla.last_world, ticks=6, grid=[(0.005, 0.0)])["rows"][0]
+    assert row["ppc_min"] == 0 and 100 <= row["ppc_max"] <= 104 and row["pass"] is True
+
+
 def test_probe_lidar_full_sweep_fails_wedge_bar(fake_carla, monkeypatch):
     patch_lidar(monkeypatch, fake_carla, span=360.0)
     monkeypatch.setattr(probe, "SETTLE_S", 0)
@@ -61,7 +82,62 @@ def test_probe_height_uses_ground_returns(fake_carla, monkeypatch):
     patch_lidar(monkeypatch, fake_carla, z=-1.85)
     monkeypatch.setattr(probe, "SETTLE_S", 0)
     r = probe.case_height(fake_carla.last_world, lidar_z=1.9)
-    assert abs(r["base_link_height_m"] - 0.05) < 1e-3 and r["pass"] is True
+    assert abs(r["z_ground_offset"] - -0.05) < 1e-3 and r["pass"] is True
+
+
+def radar_datum(fake, rows):
+    return fake.RadarMeasurement(raw_data=np.array(rows, np.float32).tobytes())
+
+
+def patch_radar(monkeypatch, fake, rows):
+    orig = fake._default_datum
+    monkeypatch.setattr(
+        fake, "_default_datum", lambda t: radar_datum(fake, rows) if t == "sensor.other.radar" else orig(t)
+    )
+
+
+def clutter(v_car, depth=40.0):
+    # [velocity, azimuth, altitude, depth]: ground and building returns at rest swamp the car
+    rest = [[0.0, 0.01 * (i % 5), 0.0, 10.0 + i] for i in range(40)] + [[0.0, 0.0, 0.0, depth]] * 10
+    return rest + [[v_car, 0.0, 0.0, depth + d] for d in (-0.5, 0.0, 0.5)]
+
+
+def test_probe_radar_sign_ignores_zero_velocity_clutter(fake_carla, monkeypatch):
+    patch_radar(monkeypatch, fake_carla, clutter(-8.0))
+    monkeypatch.setattr(probe, "SETTLE_S", 0)
+    r = probe.case_radar_sign(fake_carla.last_world, ticks=3)
+    assert r["pass"] is True and abs(r["car_velocity"] - -8.0) < 0.1 and r["raw_median_velocity"] == 0.0
+
+
+def test_probe_radar_sign_positive_fails(fake_carla, monkeypatch):
+    patch_radar(monkeypatch, fake_carla, clutter(8.0))
+    monkeypatch.setattr(probe, "SETTLE_S", 0)
+    assert probe.case_radar_sign(fake_carla.last_world, ticks=3)["pass"] is False
+
+
+def test_probe_radar_range_and_car_on_road(fake_carla, monkeypatch):
+    patch_radar(monkeypatch, fake_carla, [[0.0, 0.0, 0.0, d] for d in (118.0, 120.0, 122.0)])
+    monkeypatch.setattr(probe, "SETTLE_S", 0)
+    r = probe.case_radar_range(fake_carla.last_world, ticks=3)
+    assert r["in_100_150"] == 9 and r["pass"] is True
+    assert abs(r["car_distance_m"] - 120.0) < 1e-6  # waypoint.next(120) from spawn 0
+
+
+def test_probe_radar_range_none_beyond_100_fails(fake_carla, monkeypatch):
+    patch_radar(monkeypatch, fake_carla, [[0.0, 0.0, 0.0, 60.0]])
+    monkeypatch.setattr(probe, "SETTLE_S", 0)
+    assert probe.case_radar_range(fake_carla.last_world, ticks=3)["pass"] is False
+
+
+def test_probe_geolocation_pairs(fake_carla):
+    r = probe.case_geolocation(fake_carla.last_world)
+    assert r["pass"] is True and len(r["pairs"]) == 7
+    assert r["pairs"][1]["x"] == 0.0 and abs(r["pairs"][2]["lat"] - 20.0 / 111320.0) < 1e-9
+
+
+def test_ladder_uses_training_seed():
+    sh = (ROOT / "infra/runpod/x0/rig_check.sh").read_text()
+    assert " seed:=0 " in sh or '"seed:=0"' in sh  # stack.launch.py defaults to 100000, a benchmark seed
 
 
 def test_probe_main_writes_error_and_exits_zero(tmp_path):

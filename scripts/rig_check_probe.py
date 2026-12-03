@@ -106,10 +106,12 @@ def case_lidar(world, ticks=100, grid=GRID):
                 "counts_sum_ok": all(sum(c) == len(p) for c, p in zip(cs, pts)),
                 "frame_gap": float(np.median(np.diff([m.frame for m in msgs]))) if len(msgs) > 1 else None,
             }
-            if (dt, tick) == (0.005, 0.0):  # SL-E14: 36 degree wedges, about 102 points per channel
+            if (
+                (dt, tick) == (0.005, 0.0)
+            ):  # SL-E14: 36 degree wedges, about 102 points per channel; ppc_min is reported without a bar (sky rays and dropoff empty channels)
                 row["pass"] = bool(
                     abs(row["span_deg"] - 36.0) <= 1.0
-                    and 100 <= row["ppc_min"] <= row["ppc_max"] <= 104
+                    and 100 <= row["ppc_max"] <= 104
                     and row["counts_sum_ok"]
                 )
         rows.append(row)
@@ -127,11 +129,6 @@ def case_imu(world, ticks=200):
         "distinct_stamps": len(set(stamps)),
         "pass": abs(rate - 200) <= 2 and len(set(stamps)) == len(msgs),
     }
-
-
-def _ahead(ego, d):
-    yaw, loc = math.radians(ego.get_transform().rotation.yaw), ego.get_transform().location
-    return loc.x + d * math.cos(yaw), loc.y + d * math.sin(yaw), loc.z, yaw
 
 
 def _radar(s, ego, **attrs):
@@ -154,10 +151,12 @@ def _detections(msgs):
 
 
 def _car(s, ego, d, parked=True):
+    """A car `d` m down the road from the ego (map waypoint, so it is on the road, not in a building)."""
     import carla
 
-    x, y, z, yaw = _ahead(ego, d)
-    car = s.spawn("vehicle.audi.tt", carla.Transform(carla.Location(x, y, z + 0.5), carla.Rotation(yaw=yaw)))
+    wp = s.world.get_map().get_waypoint(ego.get_transform().location).next(d)[0].transform
+    loc = carla.Location(wp.location.x, wp.location.y, wp.location.z + 0.5)
+    car = s.spawn("vehicle.audi.tt", carla.Transform(loc, wp.rotation))
     if parked:
         car.apply_control(carla.VehicleControl(brake=1.0, hand_brake=True))
     return car
@@ -167,11 +166,15 @@ def case_radar_range(world, ticks=20):
     with Session(world, 0.05) as s:
         ego = s.ego()
         msgs = _radar(s, ego, range=150)
-        _car(s, ego, 120.0)
+        car = _car(s, ego, 120.0)
+        e, c = ego.get_transform().location, car.get_transform().location
         s.tick(ticks)
     depth = _detections(msgs)[:, 3]
     far = depth[(depth >= 100) & (depth <= 150)]
     return {
+        "car_distance_m": math.hypot(
+            c.x - e.x, c.y - e.y
+        ),  # straight line to the car placed 120 m along the road
         "detections": len(depth),
         "in_100_150": len(far),
         "max_depth": float(depth.max()) if len(depth) else None,
@@ -179,21 +182,38 @@ def case_radar_range(world, ticks=20):
     }
 
 
-def case_radar_sign(world, ticks=20):
+def case_radar_sign(world, ticks=20, speed=8.0, gate_m=5.0):
+    """A car approaches the stationary ego: through our converter and compensation the closing speed must be about -speed."""
     import carla
 
+    from hybrid_av.sim.carla_backend.convert import radar_to_lib
+    from hybrid_av.tracking.radar import RadarExtrinsic, compensated_range_rate
+    from hybrid_av.types import EgoState
+
+    d, mount_x = 40.0, 2.0
     with Session(world, 0.05) as s:
         ego = s.ego()
         msgs = _radar(s, ego, range=100)
-        car = _car(s, ego, 40.0, parked=False)
-        yaw = math.radians(ego.get_transform().rotation.yaw)
-        for _ in range(ticks):  # approach the stationary ego at 8 m/s
-            car.set_target_velocity(carla.Vector3D(-8 * math.cos(yaw), -8 * math.sin(yaw), 0.0))
+        car = _car(s, ego, d, parked=False)
+        for _ in range(ticks):
+            e, c = ego.get_transform().location, car.get_transform().location
+            n = math.hypot(e.x - c.x, e.y - c.y) or 1.0
+            car.set_target_velocity(carla.Vector3D(speed * (e.x - c.x) / n, speed * (e.y - c.y) / n, 0.0))
             world.tick()
         time.sleep(SETTLE_S)
-    det = _detections(msgs)
-    v = float(np.median(det[:, 0])) if len(det) else None
-    return {"median_velocity": v, "expects": "negative toward the sensor", "pass": v is not None and v < 0}
+    raw = _detections(msgs)
+    # at rest, ground and building returns (v = 0) swamp the car: keep only moving returns near the car's range and bearing
+    near = raw[(abs(raw[:, 3] - (d - mount_x)) <= gate_m) & (abs(raw[:, 1]) < 0.15) & (abs(raw[:, 0]) > 1.0)]
+    ext, ego_at_rest = RadarExtrinsic("rig_check", mount_x, 0.0, 1.0, 0.0), EgoState(0, 0, 0, 0, 0, 0, 0)
+    v = [compensated_range_rate(det, ext, ego_at_rest) for det in radar_to_lib(near, "rig_check")]
+    car_v = float(np.median(v)) if v else None
+    return {
+        "car_velocity": car_v,
+        "car_returns": len(v),
+        "raw_median_velocity": float(np.median(raw[:, 0])) if len(raw) else None,  # about 0: clutter
+        "expects": f"{-speed} +- 2 (negative toward the sensor)",
+        "pass": car_v is not None and abs(car_v + speed) <= 2.0,
+    }
 
 
 def case_height(world, lidar_z=1.9):
@@ -208,11 +228,13 @@ def case_height(world, lidar_z=1.9):
     if len(ground) < 100:
         raise RuntimeError(f"only {len(ground)} ground returns")
     z = float(np.median(ground[:, 2]))
-    # base_link is taken as the ego actor origin; the lidar sits lidar_z above it
+    # base_link is taken as the ego actor origin; the lidar sits lidar_z above it; the offset is base_link's z the road lies at z = -(lidar_z + z) in base_link (M1-C4 z_ground_offset)
     return {
         "ground_returns": len(ground),
         "ground_z_lidar_frame": z,
-        "base_link_height_m": lidar_z + z,
+        "z_ground_offset": -(
+            lidar_z + z
+        ),  # M1-C4: ground z in base_link, negative; the height above the road is -this
         "pass": True,
     }
 
