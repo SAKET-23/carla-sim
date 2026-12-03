@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -9,9 +10,11 @@ from hybrid_av.types import ConstraintSpec
 
 if TYPE_CHECKING:
     from hybrid_av.mpc.controller import MPCConfig, Reference
+    from hybrid_av.mpc.corridor import ResampledObject
     from hybrid_av.types import ObjectState
 
 G = 9.81
+log = logging.getLogger(__name__)
 
 
 def friction_rows(x_bar: np.ndarray, mu: float, cfg: MPCConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -158,6 +161,31 @@ def specs_from_reference(
     return specs
 
 
+def _spec_object(sp, i, by_id, pred, cfg, t_rel, k):
+    """(centre (2,), yaw, length, width, radius) of the object a spec refers to at row i (ref node k), or None.
+    A predicted hypothesis wins over the constant-velocity track."""
+    r = pred.get(sp.track_id)
+    if r is not None and sp.hypothesis < len(r.prob):
+        h = sp.hypothesis
+        return np.array([r.x[h, k], r.y[h, k]]), r.psi[h, k], r.size[0], r.size[1], r.radius[h, k]
+    o = by_id.get(sp.track_id)
+    if o is None:
+        return None
+    tau = t_rel[i] + cfg.dt
+    return np.array([o.x + o.vx * tau, o.y + o.vy * tau]), o.yaw, o.length, o.width, 0.0
+
+
+def _clearance(sp, ref, by_id, pred, cfg, t_rel) -> float:
+    """Smallest ego-reference to object centre distance over the spec's window; 0 (most critical) if the object is unknown."""
+    d = [
+        np.hypot(*(o[0] - [ref.x[i + 1], ref.y[i + 1]]))
+        for i in range(len(t_rel))
+        if sp.t_from - 1e-9 <= t_rel[i] <= sp.t_to + 1e-9
+        and (o := _spec_object(sp, i, by_id, pred, cfg, t_rel, i + 1)) is not None
+    ]
+    return min(d) if d else 0.0
+
+
 def spec_rows(
     specs: Sequence[ConstraintSpec],
     ref: Reference,
@@ -167,15 +195,32 @@ def spec_rows(
     ego_length: float,
     ego_width: float,
     cfg: MPCConfig,
+    predictions: Sequence[ResampledObject] = (),
 ) -> np.ndarray:
-    """(N, J, 3) rows [a, b, c], a*X + b*Y <= c + slack, unused [0, 0, 1]. Slot j holds specs[j]. Reads the
-    reference and the objects only, never the previous plan; row i belongs to reference node i + 1."""
+    """(N, J, 3) rows [a, b, c], a*X + b*Y <= c + slack, unused [0, 0, 1]. Slot j holds the j-th kept spec. Reads the
+    reference and the objects only, never the previous plan; row i belongs to reference node i + 1. predictions
+    (resample_predictions on all N + 1 node times, indexed by node: k = i + 1) give each hypothesis its own position; a
+    hypothesis under cfg.spec_prob_min gets no slot. With more specs than slots the J with the smallest clearance
+    are kept (ties: earlier t_from), in their given order, and the number dropped is logged."""
     N, J = len(t_nodes), cfg.max_obstacles
     H = np.tile([0.0, 0.0, 1.0], (N, J, 1))
     by_id = {o.id: o for o in objects}
+    pred = {r.track_id: r for r in predictions}
     t_rel = t_nodes - t0
-    for j, sp in enumerate(specs[:J]):
-        o = by_id.get(sp.track_id)
+    kept = [
+        sp
+        for sp in specs
+        if not (
+            (r := pred.get(sp.track_id)) is not None
+            and sp.hypothesis < len(r.prob)
+            and r.prob[sp.hypothesis] < cfg.spec_prob_min
+        )
+    ]
+    if len(kept) > J:
+        rank = sorted(kept, key=lambda sp: (_clearance(sp, ref, by_id, pred, cfg, t_rel), sp.t_from))[:J]
+        log.info("spec_rows: dropped %d of %d specs for lack of slots", len(kept) - J, len(kept))
+        kept = [sp for sp in kept if any(sp is r for r in rank)]
+    for j, sp in enumerate(kept):
         for i in range(N):
             if not (sp.t_from - 1e-9 <= t_rel[i] <= sp.t_to + 1e-9):
                 continue
@@ -183,11 +228,12 @@ def spec_rows(
             t = np.array([np.cos(ref.psi[k]), np.sin(ref.psi[k])])
             if sp.kind == "yield":
                 H[i, j] = [t[0], t[1], t @ np.array([ref.x[k], ref.y[k]]) + sp.s_a - ref.s[k]]
-            elif o is not None:
+                continue
+            o = _spec_object(sp, i, by_id, pred, cfg, t_rel, k)
+            if o is not None:
+                p, yaw, length, width, radius = o
                 n = np.array([-t[1], t[0]])
-                tau = t_rel[i] + cfg.dt
-                p = np.array([o.x + o.vx * tau, o.y + o.vy * tau])
-                D = _support(n, o.yaw, o.length, o.width) + 0.5 * ego_width + cfg.obstacle_margin
+                D = _support(n, yaw, length, width) + radius + 0.5 * ego_width + cfg.obstacle_margin
                 if sp.kind == "keep_right":
                     H[i, j] = [n[0], n[1], n @ p - D]
                 else:
