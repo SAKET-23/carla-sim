@@ -41,7 +41,7 @@ def publish(node, data_list):
     for p in node.publishers:
         p.publish = lambda m, t=p.topic_name: got.setdefault(t, []).append(m)
     for data, t in data_list:
-        node._publish_sensors(data, _stamp(t), t)
+        node._publish_sensors(data, _stamp(t), t, data["lidar"][-1].frame)  # the tick's sim frame
     return got
 
 
@@ -92,3 +92,36 @@ def test_imu_stamps_are_sample_timestamps_200hz(node):
     ts = np.array([sec(m.header.stamp) for m in got["/carla/ego/imu"]])
     assert len(ts) == 30 and (np.diff(ts) > 0).all()
     assert np.allclose(np.diff(ts), WDT, atol=1e-6)
+
+
+def _imu_stamps(node, ticks, drop=None):
+    """IMU stamps over `ticks` 0.05 s ticks; `drop` = (tick, sample index) removes one sample (a collect timeout)."""
+    fake = FakeRigData(CAPTURE, n_lidar_points=64)
+    seq = []
+    for k in range(ticks):
+        data = capture_data(fake, 0.05 * (k + 1), 100 + N * k)
+        if drop and drop[0] == k:
+            del data["imu"][drop[1]]
+        seq.append((data, 0.05 * (k + 1)))
+    return np.array([sec(m.header.stamp) for m in publish(node, seq)["/carla/ego/imu"]])
+
+
+def test_imu_200_strictly_increasing_stamps_per_second(node):
+    ts = _imu_stamps(node, 20)
+    assert len(ts) == 200 and (np.diff(ts) > 0).all()
+    assert np.allclose(np.diff(ts), WDT, atol=1e-6)
+
+
+@pytest.mark.parametrize("idx", [N - 1, 4], ids=["last", "middle"])
+def test_missing_imu_sample_leaves_a_gap_not_a_repeat(node, idx):
+    ts = _imu_stamps(node, 3, drop=(1, idx))
+    d = np.diff(ts)
+    assert len(ts) == 29 and (d > 0).all()
+    assert np.isclose(d, 2 * WDT, atol=1e-6).sum() == 1 and np.isclose(d, WDT, atol=1e-6).sum() == 27
+
+
+def test_sweep_stamp_is_first_wedge_frame_time(node):
+    fake = FakeRigData(CAPTURE, n_lidar_points=64)
+    got = publish(node, [(capture_data(fake, 1.0), 1.0)])
+    (msg,) = got["/carla/ego/lidar/points"]
+    assert sec(msg.header.stamp) == pytest.approx(100 * WDT + (1.0 - 109 * WDT), abs=1e-6)

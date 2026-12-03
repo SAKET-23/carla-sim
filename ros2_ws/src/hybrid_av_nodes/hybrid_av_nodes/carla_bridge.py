@@ -194,9 +194,9 @@ class CarlaBridge(Node):
         tf.transform.translation.x, tf.transform.translation.y = ego.x, ego.y
         C.fill_quat_from_yaw(tf.transform.rotation, ego.psi)
         self.tf.sendTransform(tf)
-        self._publish_sensors(sim.last_sensor_data, stamp.clock, t)
+        self._publish_sensors(sim.last_sensor_data, stamp.clock, t, sim.last_frame)
 
-    def _publish_sensors(self, data: dict, stamp, t: float) -> None:
+    def _publish_sensors(self, data: dict, stamp, t: float, sim_frame: int = 0) -> None:
         for sid, datum in data.items():
             if datum is None:  # a missing sensor is skipped for this tick and counted
                 self.skipped[sid] = self.skipped.get(sid, 0) + 1
@@ -206,7 +206,9 @@ class CarlaBridge(Node):
             self.info_pub.publish(self._info(stamp))
         if (d := data.get("camera_front_semantic")) is not None:
             self.sem_pub.publish(self._image(B.semantic_tags(d.raw_data, d.width, d.height), "mono8", stamp))
-        if (wedges := self._wedges("lidar", data, t)) is not None:  # driving mode: one wedge, time = 0
+        if (
+            wedges := self._wedges("lidar", data, t, sim_frame)
+        ) is not None:  # driving mode: one wedge, time = 0
             parts = [
                 (
                     ts,
@@ -230,7 +232,10 @@ class CarlaBridge(Node):
                 pub.publish(self._image(_V2_CONVERT[enc](d), enc, stamp, frame))
                 if info_pub is not None:
                     info_pub.publish(self._info(stamp, ci, frame))
-        if self.sem_lidar_pub is not None and (wedges := self._wedges("lidar_semantic", data, t)) is not None:
+        if (
+            self.sem_lidar_pub is not None
+            and (wedges := self._wedges("lidar_semantic", data, t, sim_frame)) is not None
+        ):
             raw = np.frombuffer(b"".join(w.raw_data for _, w in wedges), _SEMANTIC_RAW)
             rec = np.empty(len(raw), _SEMANTIC_OUT)
             rec["x"], rec["y"], rec["z"] = raw["x"], -raw["y"], raw["z"]  # ECC-08: y -> -y
@@ -259,9 +264,9 @@ class CarlaBridge(Node):
                 C.fill_pointcloud2(msg, B.radar_points(dets, self.radars[side]), _RADAR_FIELDS, PointField)
                 pub.publish(msg)
         if samples := data.get("imu"):  # ECC-07: one message per sample, stamps interpolated
-            # capture mode (200 Hz): each sample's own timestamp; driving mode: interpolated
+            # capture mode (200 Hz): each sample's own frame, anchored on the sim frame; driving mode: interpolated
             stamps = (
-                [t - (samples[-1].timestamp - x.timestamp) for x in samples]
+                [t - (sim_frame - x.frame) * self.world_dt for x in samples]
                 if self.n_wedges > 1
                 else B.imu_stamps(t, len(samples))
             )
@@ -277,7 +282,7 @@ class CarlaBridge(Node):
                 msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z = map(float, g)
                 self.imu_pub.publish(msg)
 
-    def _wedges(self, sid: str, data: dict, t: float) -> list[tuple[float, object]] | None:
+    def _wedges(self, sid: str, data: dict, t: float, sim_frame: int) -> list[tuple[float, object]] | None:
         """(stamp, datum) per LiDAR wedge; None when the sensor has no datum or, in capture mode, the wedge set is
         incomplete (wrong count or frames not consecutive): publishing it would give a wrong angular span (counted)."""
         d = data.get(sid)
@@ -286,7 +291,9 @@ class CarlaBridge(Node):
         if len(d) != self.n_wedges or any(b.frame - a.frame != 1 for a, b in pairwise(d)):
             self.skipped[sid] = self.skipped.get(sid, 0) + 1
             return None
-        return [(t - (d[-1].timestamp - w.timestamp), w) for w in d]
+        return [
+            (t - (sim_frame - w.frame) * self.world_dt, w) for w in d
+        ]  # sim-frame anchored: a gap stays a gap
 
     @staticmethod
     def _image(arr: np.ndarray, encoding: str, stamp, frame: str = "camera_front_optical") -> Image:
