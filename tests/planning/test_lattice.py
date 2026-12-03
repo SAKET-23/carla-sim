@@ -1,5 +1,7 @@
 import dataclasses
 import importlib.util
+import os
+import pathlib
 import statistics
 import time
 
@@ -291,9 +293,44 @@ def test_300_candidates_under_10ms():
     assert n >= 300 and med < 10.0, (n, med)
 
 
-@pytest.mark.skipif(importlib.util.find_spec("PathPlanning") is None, reason="PythonRobotics not importable")
-def test_matches_pythonrobotics_on_shared_scenario():
-    pytest.skip("P3-E2 harness not written: PythonRobotics is not installed on this machine")
+_PR_FILE = "PathPlanning/FrenetOptimalTrajectory/frenet_optimal_trajectory.py"
+
+
+def test_matches_pythonrobotics_on_shared_scenario(monkeypatch):
+    """P3-E2: needs a PythonRobotics checkout; point the PYTHONROBOTICS env var at it (never downloaded here)."""
+    root = os.environ.get("PYTHONROBOTICS", "")
+    path = pathlib.Path(root) / _PR_FILE
+    if not root or not path.is_file():
+        pytest.skip(f"set env var PYTHONROBOTICS to a PythonRobotics checkout containing {_PR_FILE}")
+    spec = importlib.util.spec_from_file_location("pr_frenet_optimal_trajectory", path)
+    pr = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(pr)  # the file puts PathPlanning/ on sys.path for its sibling imports
+    except ImportError as e:
+        pytest.skip(f"PythonRobotics file needs a missing dependency: {e}")
+    T, dt, v0, vt, d0 = 3.0, 0.1, 8.0, 10.0, 0.3
+    ds_, vs = (-1.0, -0.5, 0.0, 0.5), (0.8, 1.0)  # shared sets: d_end in {-1..0.5}, v_end in {8, 10}
+    w_jerk, w_time, w_dv = 0.05, 0.1, 0.3
+    for name, val in {  # one shared horizon T; PR's arange(MIN_T, MAX_T, DT) then yields exactly [T]
+        "DT": dt, "MIN_T": T, "MAX_T": T + dt / 2, "MAX_ROAD_WIDTH": 1.0, "D_ROAD_W": 0.5, "TARGET_SPEED": vt, "D_T_S": 2.0,
+        "N_S_SAMPLE": 1, "MAX_SPEED": 100.0, "MAX_ACCEL": 2.5, "MAX_CURVATURE": 0.2, "ROBOT_RADIUS": 2.0,
+        "K_J": w_jerk * dt,  # ours: w_jerk * sum(jerk^2) * dt; PR: K_J * sum(jerk^2)
+        "K_T": w_time / 2, "K_D": w_dv, "K_LAT": 1.0, "K_LON": 1.0, "show_animation": False,
+    }.items():  # fmt: skip
+        monkeypatch.setattr(pr, name, val)
+    # point obstacles clear of the winning path (both planners must agree on the best, not on every rejection)
+    obstacles = [(45.0, -2.6), (55.0, 2.6)]
+    wx = [0.0, 100.0, 200.0, 300.0, 400.0]
+    *_, csp = pr.generate_target_course(wx, [0.0] * 5)
+    fp = pr.frenet_optimal_planning(csp, 20.0, v0, 0.0, d0, 0.0, 0.0, np.array(obstacles))
+    assert fp is not None, "PythonRobotics found no path"
+    cfg = {"d_offsets": ds_, "T_set": (T,), "v_fracs": vs, "w_jerk": w_jerk, "w_time": w_time}
+    p = planner(**cfg, w_d=w_dv, w_v=w_dv, w_obj=0.0, w_gap=0.0)
+    preds = [obj(i, x, y, size=(0.1, 0.1, 1.5)) for i, (x, y) in enumerate(obstacles)]
+    traj = p.plan(world(x=20.0, y=d0, v=v0, preds=preds), man(vt), 0.0)
+    assert traj.status == "ok"
+    n = min(len(fp.y), len(traj.y))  # PR's time grid is 0..T-dt, ours 0..horizon
+    assert np.abs(np.asarray(fp.y[:n]) - traj.y[:n]).max() < 0.05
 
 
 def test_config_is_frozen():
