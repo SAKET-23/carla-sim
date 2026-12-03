@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # X0 A13: record one named capture sequence (configs/capture/sequences.yaml) as a rosbag2 under $BAG_ROOT/<name>.
-# Usage: capture.sh <sequence>      (run on the pod, repo at /workspace/carla-sim, ROS sourced)
+# Usage: capture.sh <sequence> | --list      (run on the pod, repo at /workspace/carla-sim, ROS sourced)
 # Starts CARLA, launches the stack for the sequence, records its topics, then writes bag_meta.json and sha256sums.
 # Env: BAG_ROOT (/workspace/bags), CARLA_PORT (2000), PYTHON (python3), CAPTURE_STORAGE (rosbag2 storage id),
 # CAPTURE_DRY=1 (print the plan, start and write nothing).
 set -euo pipefail
 
-SEQ=${1:?usage: capture.sh <sequence>}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
 PYTHON=${PYTHON:-python3}
+if [ "${1:-}" = --list ]; then exec "$PYTHON" "$ROOT/scripts/bag_meta.py" --list; fi
+SEQ=${1:?usage: capture.sh <sequence> | --list}
 BAG_ROOT=${BAG_ROOT:-/workspace/bags}
 PORT=${CARLA_PORT:-2000}
 # mcap vs db3 is to confirm in X0 A14 step 3 (does `ros2 bag record --help` in the pod image list mcap); default mcap
@@ -56,10 +57,13 @@ trap cleanup EXIT
 "$ROOT/infra/runpod/start_carla.sh" --port "$PORT" --town "$TOWN"
 "${RECORD[@]}" > "$BAG_ROOT/$SEQ.record.log" 2>&1 &
 PIDS+=($!)
+sleep "${CAPTURE_RECORDER_WAIT_S:-5}"
+kill -0 "${PIDS[0]}" 2>/dev/null || { echo "capture: recorder died at startup, see $BAG_ROOT/$SEQ.record.log" >&2; exit 1; }
 "${LAUNCH[@]}"  # returns when the bridge reaches max_ticks (the launch shuts down with it)
 kill -INT "${PIDS[0]}"  # SIGINT lets the recorder finalise the bag
 wait "${PIDS[0]}" || true
 PIDS=()
+[ -f "$BAG/metadata.yaml" ] || { echo "capture: no $BAG/metadata.yaml, the recording failed" >&2; exit 1; }
 
 "$PYTHON" "$ROOT/scripts/bag_meta.py" "$BAG" --sequence "$SEQ" --storage "$STORAGE"
 (cd "$BAG" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$BAG_ROOT/$SEQ.sha256"  # beside the bag, not in it

@@ -75,6 +75,28 @@ def test_sequences_schema():
     assert not any(n.startswith("fleet") for n in by)  # fleet runs belong to X3
 
 
+def test_scn_routes_match_carla_routes_yaml():
+    table = yaml.safe_load((ROOT / "configs/scenarios/carla_routes.yaml").read_text())
+    for name, e in _seqs().items():
+        if not name.startswith("scn_"):
+            continue
+        assert e["max_ticks"] == 1200, name  # B3: at most 1,200
+        entry = table.get(f"{e['scenario']}_{e['seed']}") or table[e["scenario"]]
+        if isinstance(entry, list):
+            entry = entry[e["seed"] % len(entry)]
+        assert e["route"] == {k: entry[k] for k in ("town", "start", "goal")}, name
+        assert e["town"] == entry["town"], name
+
+
+def test_list_and_recorder_checks(tmp_path):
+    env = {**os.environ, "PYTHON": sys.executable, "BAG_ROOT": str(tmp_path)}
+    r = subprocess.run(["bash", str(CAPTURE), "--list"], env=env, capture_output=True, text=True, check=False)
+    assert r.returncode == 0 and r.stdout.split() == list(_seqs())
+    assert not list(tmp_path.iterdir())
+    src = CAPTURE.read_text()  # the real path cannot run here: static checks
+    assert "kill -0" in src and "metadata.yaml" in src
+
+
 def test_capture_script_strict_mode_and_shellcheck(tmp_path):
     """Strict mode and shellcheck are the static tests of tests/infra/test_scripts_static.py (they glob infra/**.sh);
     here: the dry run lists the topics of the yaml and starts nothing."""

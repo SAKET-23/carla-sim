@@ -2,6 +2,7 @@
 
 bag_meta.py BAG --sequence NAME [--storage mcap|db3]   write BAG/bag_meta.json (rig, noise, git hash, sha256 of every file)
 bag_meta.py BAG --verify                               exit 1 and name the files whose sha256 changed
+bag_meta.py --list                                     print the sequence names
 bag_meta.py --sequence NAME --get FIELD                print one field of the sequence (lists one per line, dicts as JSON)
 """
 
@@ -93,11 +94,15 @@ def main(argv=None) -> int:
     ap.add_argument("--sequence")
     ap.add_argument("--sequences", type=Path, default=SEQUENCES)
     ap.add_argument("--get")
+    ap.add_argument("--list", action="store_true")
     ap.add_argument("--verify", action="store_true")
     ap.add_argument("--storage", default="mcap", help="rosbag2 storage id the bag was recorded with")
     ap.add_argument("--repo", type=Path, default=ROOT)
     a = ap.parse_args(argv)
 
+    if a.list:
+        print("\n".join(s["name"] for s in yaml.safe_load(a.sequences.read_text())["sequences"]))
+        return 0
     if a.get:
         v = _field(sequence(a.sequence, a.sequences), a.get)
         print(
