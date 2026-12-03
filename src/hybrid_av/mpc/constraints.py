@@ -54,7 +54,9 @@ def obstacle_halfplanes(
     return H
 
 
-_EXTEND = 100.0  # m, straight extension of the reference (overlap test only); an object past it gets no spec
+_EXTEND = (
+    30.0  # m, straight extension of the reference (yield overlap test only); an object past it gets no yield
+)
 _GRID = 0.25  # m, spacing of the overlap search along the reference; s_a is conservative by less than this
 _KEEP_RANGE = 4.0  # m, lateral distance of the object box from the reference that still earns a keep spec
 
@@ -140,8 +142,10 @@ def specs_from_reference(
             d = float((p - xy[j]) @ nrm[j])
             edge = abs(d) - _support(nrm[j], o.yaw, o.length, o.width)
             # a keep row must be satisfied by the reference itself (edge >= ego half-width + margin), else it would push
-            # the ego sideways off its own path; an object past the grid end is out of reach and gets nothing
-            if 0.5 * ego_width + cfg.obstacle_margin - 1e-9 <= edge < _KEEP_RANGE and j < len(g) - 1:
+            # the ego sideways off its own path. Only an object alongside the real reference (not its straight extension)
+            # earns one: a keep row reads the normal at ego node k with the object's absolute position, so a far object
+            # would steer the ego sideways
+            if 0.5 * ego_width + cfg.obstacle_margin - 1e-9 <= edge < _KEEP_RANGE and g[j] <= ref.s[-1]:
                 near_rows.append(i)
                 lat.append(d)
         if hits:
