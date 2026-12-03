@@ -1,6 +1,7 @@
 """Gymnasium environment over the autonomy stack (Plan/02-system-design/interfaces.md section 10)."""
 
 from collections.abc import Callable
+from pathlib import Path
 
 import gymnasium as gym
 import numpy as np
@@ -22,6 +23,29 @@ class _InfoFrame(FeatureFrame):
 
 def nominal_sampler(rng: np.random.Generator) -> Scenario:
     return make_scenario("nominal", int(rng.integers(0, 10000)))
+
+
+def _carla_route(sc: Scenario, family: str, seed: int) -> Scenario:
+    from hybrid_av.sim.carla_backend.routes import carla_scenario
+
+    routes = Path(__file__).resolve().parents[3] / "configs/scenarios/carla_routes.yaml"
+    return carla_scenario(sc, family, seed, None, routes, True)
+
+
+def scenario_sampler(mix: str, backend: str) -> Callable[[np.random.Generator], Scenario]:
+    """Training scenarios: `mix` family 50 % and nominal 50 % (all nominal for mix="nominal").
+
+    Seeds are training seeds only: 0-9,999 on LiteSim, 0-9,899 on CARLA (9,900-9,999 are kept for evaluation).
+    """
+    hi = 9900 if backend == "carla" else 10000
+
+    def sample(rng: np.random.Generator) -> Scenario:
+        seed = int(rng.integers(0, hi))
+        family = mix if mix != "nominal" and rng.random() < 0.5 else "nominal"
+        sc = make_scenario(family, seed)
+        return _carla_route(sc, family, seed) if backend == "carla" else sc
+
+    return sample
 
 
 class DrivingEnv(gym.Env):

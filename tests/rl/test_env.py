@@ -1,8 +1,10 @@
 import dataclasses
 
 import numpy as np
+import pytest
 from gymnasium.utils.env_checker import check_env
 
+from hybrid_av.scenarios import make_scenario
 from hybrid_av.sim.litesim.sim import LiteSim
 from tests.rl.helpers import _env
 
@@ -49,3 +51,47 @@ def test_timeout_is_truncation():  # time limit = 2 sim steps
     e.reset(seed=0)
     _, _, terminated, truncated, info = e.step(np.zeros(3, np.float32))
     assert truncated and not terminated and info["step_info"].timeout
+
+
+def test_scenario_mix_is_half_ood_half_nominal():
+    from hybrid_av.rl.env import scenario_sampler
+
+    rng = np.random.default_rng(0)
+    s = scenario_sampler("wet_curve", "litesim")
+    share = sum(s(rng).name == "wet_curve" for _ in range(2000)) / 2000
+    assert 0.45 <= share <= 0.55
+
+
+def test_sampler_seed_ranges():
+    from hybrid_av.rl.env import scenario_sampler
+
+    rng = np.random.default_rng(0)
+    lite = [scenario_sampler("nominal", "litesim")(rng).seed for _ in range(1500)]
+    assert max(lite) < 10000 and max(lite) >= 9900  # unchanged recipe: the whole 0-9,999 range
+    seeds = []
+
+    def spy(family, seed, overrides=None):
+        seeds.append(seed)
+        return make_scenario("nominal", seed)
+
+    import hybrid_av.rl.env as env_mod
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(env_mod, "make_scenario", spy)
+    mp.setattr(env_mod, "_carla_route", lambda sc, family, seed: sc)
+    try:
+        s = scenario_sampler("nominal", "carla")
+        for _ in range(1500):
+            s(rng)
+    finally:
+        mp.undo()
+    assert max(seeds) < 9900  # 9,900-9,999 kept for evaluation
+
+
+def test_litesim_default_sampler_stream_unchanged():
+    from hybrid_av.rl.env import nominal_sampler, scenario_sampler
+
+    a, b = np.random.default_rng(3), np.random.default_rng(3)
+    assert [nominal_sampler(a).seed for _ in range(20)] == [
+        scenario_sampler("nominal", "litesim")(b).seed for _ in range(20)
+    ]

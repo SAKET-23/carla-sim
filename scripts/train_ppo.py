@@ -7,12 +7,14 @@ import time
 from functools import partial
 from pathlib import Path
 
+import numpy as np
+
 from hybrid_av.config import load_dataclass, make_run_dir, seed_everything
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
-from hybrid_av.policy.io import load_policy
+from hybrid_av.policy.io import load_policy, save_policy
 from hybrid_av.rl.bc import behaviour_clone, collect_expert_dataset, dagger
-from hybrid_av.rl.env import DrivingEnv, nominal_sampler
+from hybrid_av.rl.env import DrivingEnv, scenario_sampler
 from hybrid_av.rl.expert import ExpertPolicy
 from hybrid_av.rl.ppo import PPOConfig, train_ppo
 from hybrid_av.rl.reward import RewardConfig
@@ -26,10 +28,33 @@ def _litesim() -> LiteSim:
     return LiteSim(VehicleParams(), LongitudinalMap())
 
 
-def make_env(reward: RewardConfig) -> DrivingEnv:
-    """Nominal training env (seeds 0-9,999 only); picklable via functools.partial for AsyncVectorEnv."""
-    stack = AutonomyStack(VehicleParams(), LongitudinalMap(), MPCConfig(), ReferenceConfig())
-    return DrivingEnv(_litesim, nominal_sampler, stack, reward)
+def make_env(
+    reward: RewardConfig, backend: str = "litesim", port: int | None = None, mix: str = "nominal"
+) -> DrivingEnv:
+    """Training env (training seeds only); picklable via functools.partial for AsyncVectorEnv."""
+    if backend == "litesim":
+        stack = AutonomyStack(VehicleParams(), LongitudinalMap(), MPCConfig(), ReferenceConfig())
+        return DrivingEnv(_litesim, scenario_sampler(mix, backend), stack, reward)
+    from hybrid_av.eval.benchmark import _carla_setup
+    from hybrid_av.sim.carla_backend.client import CarlaSimConfig
+    from hybrid_av.sim.carla_backend.sim import CarlaSim
+
+    params, lm, ref, scale = _carla_setup()
+    cfg = CarlaSimConfig(
+        port=port, tm_port=port + 6000, sensors=None, no_rendering=True, tire_friction_scale=scale
+    )
+    stack = AutonomyStack(params, lm, MPCConfig(), ref)
+    return DrivingEnv(lambda: CarlaSim(cfg), scenario_sampler(mix, backend), stack, reward)
+
+
+def _save_round(d: Path, i: int, z, y, pol) -> None:
+    (d / "rounds").mkdir(exist_ok=True)
+    np.savez(d / "rounds" / f"round_{i:02d}.npz", z=z, y=y, val_loss=pol.val_loss)
+    save_policy(pol, d / "rounds" / f"round_{i:02d}.pt", {"round": i})
+
+
+def _last_round(d: Path) -> int:
+    return max((int(p.stem[-2:]) for p in (d / "rounds").glob("round_*.npz")), default=0)
 
 
 def main() -> None:
@@ -48,20 +73,49 @@ def main() -> None:
     ap.add_argument("--total-steps", type=int, default=None)
     ap.add_argument("--init-actor", type=Path, default=None)
     ap.add_argument("--out", type=Path, default=Path("runs"))
+    ap.add_argument("--backend", choices=["litesim", "carla"], default="litesim")
+    ap.add_argument("--carla-ports", default="2000", help="comma-separated CARLA ports, one env each")
+    ap.add_argument("--scenario-mix", choices=["nominal", "wet_curve", "merge_deadlock"], default="nominal")
+    ap.add_argument(
+        "--resume", type=Path, default=None, help="run dir with rounds/: continue its DAgger rounds"
+    )
     a = ap.parse_args()
 
     overrides = {"total_steps": a.total_steps} if a.total_steps is not None else None
     cfg = load_dataclass(PPOConfig, a.config, overrides)
     reward = load_dataclass(RewardConfig, a.reward_config)
-    n_envs = a.envs or cfg.n_envs
+    ports = (
+        [int(p) for p in a.carla_ports.split(",")]
+        if a.backend == "carla"
+        else [None] * (a.envs or cfg.n_envs)
+    )
+    n_envs = len(ports)
     seed_everything(cfg.seed)
-    d = make_run_dir(
+    d = a.resume or make_run_dir(
         "train_ppo", {"ppo": cfg, "reward": reward, "args": vars(a) | {"envs": n_envs}}, root=a.out
     )
-    env_fns = [partial(make_env, reward) for _ in range(n_envs)]
+    env_fns = [partial(make_env, reward, a.backend, p, a.scenario_mix) for p in ports]
 
     init, bc_wall, dagger_wall, dagger_stats = None, 0.0, 0.0, []
-    if a.init_actor is not None:
+    if a.resume is not None:
+        i = _last_round(d)
+        if i == 0:
+            raise SystemExit(f"--resume: no rounds in {d}/rounds")
+        t0 = time.time()
+        pol0 = load_policy(d / "rounds" / f"round_{i:02d}.pt")[0]
+        with np.load(d / "rounds" / f"round_{i:02d}.npz") as f:
+            z, y = f["z"], f["y"]
+        done = [
+            {"round": k, "n_samples": len(np.load(d / "rounds" / f"round_{k:02d}.npz")["z"]),
+             "val_loss": float(np.load(d / "rounds" / f"round_{k:02d}.npz")["val_loss"])}
+            for k in range(1, i + 1)
+        ]  # fmt: skip
+        init, new = dagger(
+            env_fns, ExpertPolicy(), z, y, a.dagger_rounds, a.dagger_steps, cfg.seed,
+            launch_weight=a.launch_weight, on_round=partial(_save_round, d), start_round=i + 1, pol0=pol0,
+        )  # fmt: skip
+        dagger_stats, dagger_wall = done + new, time.time() - t0
+    elif a.init_actor is not None:
         init = load_policy(a.init_actor)[0]
     elif a.bc_steps > 0:
         t0 = time.time()
@@ -80,6 +134,7 @@ def main() -> None:
                 a.dagger_steps,
                 cfg.seed,
                 launch_weight=a.launch_weight,
+                on_round=partial(_save_round, d),
             )
             dagger_wall = time.time() - t0
             print(f"DAgger: {a.dagger_rounds} rounds in {dagger_wall:.1f}s, {dagger_stats[-1]}")

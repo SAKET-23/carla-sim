@@ -102,3 +102,24 @@ def test_launch_weight_changes_fit():
             return float(pol(z0)[0, 0])
 
     assert alpha(10.0) > alpha(1.0) + 0.1
+
+
+def test_dagger_resume_equals_uninterrupted():
+    Z, Y = collect_expert_dataset([lambda: _env()], ExpertPolicy(), 100, seed=0)
+    kw = {"steps_per_round": 150, "seed": 0, "epochs": 2}
+    _, full = dagger([lambda: _env()], ExpertPolicy(), Z, Y, rounds=4, **kw)
+    saved = {}
+    dagger(
+        [lambda: _env()],
+        ExpertPolicy(),
+        Z,
+        Y,
+        rounds=2,
+        on_round=lambda i, z, y, p: saved.update({i: (z, y, p)}),
+        **kw,
+    )
+    z2, y2, p2 = saved[2]
+    _, tail = dagger([lambda: _env()], ExpertPolicy(), z2, y2, rounds=4, start_round=3, pol0=p2, **kw)
+    assert [s["n_samples"] for s in tail] == [s["n_samples"] for s in full[2:]]
+    assert [s["round"] for s in tail] == [3, 4]
+    assert abs(tail[-1]["val_loss"] - full[-1]["val_loss"]) < 1e-6

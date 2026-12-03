@@ -129,14 +129,23 @@ def dagger(
     seed: int,
     epochs: int = 50,
     launch_weight: float = 1.0,
+    on_round: Callable[[int, np.ndarray, np.ndarray, CompactPolicy], None] | None = None,
+    start_round: int = 1,
+    pol0: CompactPolicy | None = None,
 ) -> tuple[CompactPolicy, list[dict]]:
-    """DAgger: round i collects with beta = 0.5**i under the current policy, then retrains BC on the aggregate."""
-    pol = behaviour_clone(z0, y0, epochs=epochs, seed=seed, launch_weight=launch_weight)
+    """DAgger: round i collects with beta = 0.5**i under the current policy, then retrains BC on the aggregate.
+
+    Resume: pass the aggregate of round start_round-1 as z0, y0 and its policy as pol0; the returned stats then
+    cover rounds start_round..rounds only.
+    """
+    pol = pol0 or behaviour_clone(z0, y0, epochs=epochs, seed=seed, launch_weight=launch_weight)
     z, y, stats = z0, y0, []
-    for i in range(1, rounds + 1):
+    for i in range(start_round, rounds + 1):
         zi, yi = collect_expert_dataset(env_fns, expert, steps_per_round, seed + i, policy=pol, beta=0.5**i)
         z, y = np.concatenate([z, zi]), np.concatenate([y, yi])
         pol = behaviour_clone(z, y, epochs=epochs, seed=seed + i, launch_weight=launch_weight)
         stats.append({"round": i, "n_samples": len(z), "val_loss": pol.val_loss})
         log.info("dagger round %d: %s", i, stats[-1])
+        if on_round is not None:
+            on_round(i, z, y, pol)
     return pol, stats
