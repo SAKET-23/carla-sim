@@ -15,6 +15,7 @@ from hybrid_av.sim.litesim.sim import LiteSim
 from hybrid_av.stack import AutonomyStack
 from hybrid_av.types import ConstraintSpec, EgoState, ObjectClass, ObjectState
 from hybrid_av.vehicle.actuation import LongitudinalMap
+from hybrid_av.vehicle.dynamics import rk4_step
 from hybrid_av.vehicle.params import VehicleParams
 from tests.mpc.helpers import closed_loop, straight_reference
 from tests.mpc.swerve_cases import CAR, closed_loop_obs, crossing_car, decel_reference, stopped_car
@@ -160,29 +161,51 @@ def _inside_clearance_car():
     return ObjectState(1, ObjectClass.CAR, 10.0, 0.0, 0.0, 0.0, *CAR, 0.0, 0.0)
 
 
-def test_yield_stop_position_does_not_advance_with_the_ego_inside_the_clearance():
+def test_yield_stop_position_holds_for_an_ego_stopped_inside_the_clearance():
+    car = _inside_clearance_car()
+    out = _run(
+        SPEC, lambda t: (car,), [0.0, 0, 0, 7.0, 0, 0], steps=40, ref_fn=lambda e: straight_reference(e, 8.0)
+    )
+    bound = np.array(
+        [H[0, 0, 2] for H in out["H"]]
+    )  # the yield row's c on a straight reference with s = x is s_a
+    assert np.ptp(bound) < 1e-6 and out["x"][:, 3].max() < 7.05, (np.ptp(bound), out["x"][:, 3].max())
+
+
+def test_yield_line_is_never_behind_the_ego():
     car = _inside_clearance_car()
     out = _run(
         SPEC, lambda t: (car,), [3.0, 0, 0, 7.0, 0, 0], steps=40, ref_fn=lambda e: straight_reference(e, 3.0)
     )
     bound = np.array(
         [H[0, 0, 2] for H in out["H"]]
-    )  # the yield row's c on a straight reference with s = x is s_a
-    assert out["x"][:, 3].max() > 7.5 and np.ptp(bound) < 1e-6, (np.ptp(bound), out["x"][:, 3].max())
+    )  # s_a (straight reference, s = x); 1 cm: the reference starts vx dt ahead, vx is slightly < 0 in the raw plant
+    assert np.all(bound >= out["x"][:-1, 3] - 0.01), (bound - out["x"][:-1, 3]).min()
 
 
 def test_ego_inside_the_clearance_stops_without_reversing():
-    car = _inside_clearance_car()
-    out = _run(
-        dataclasses.replace(SPEC, no_reverse=True),
-        lambda t: (car,),
-        [3.0, 0, 0, 7.0, 0, 0],
-        steps=80,
-        ref_fn=lambda e: straight_reference(e, 3.0),
-    )
-    x, vx = out["x"][:, 3], out["x"][:, 0]
-    assert vx.min() >= -1e-3, vx.min()
-    assert x[-1] > x.max() - 1e-2 and np.ptp(x[-20:]) < 1e-2, (x.max(), x[-20:])  # peak, then it stays put
+    """Unit plant with the standstill hold of vehicle/actuation.py control_to_actuator (|vx| < HOLD_SPEED and ax <= 0
+    brakes): a stopped car with ax <= 0 stays put, and vx never goes below 0 under ax <= 0."""
+    car, mpc, x = _inside_clearance_car(), BicycleMPC(P, SPEC), np.array([3.0, 0, 0, 7.0, 0, 0])
+    u, xs, vx1 = np.zeros(2), [x], []
+    for k in range(80):
+        ego = EgoState(k * CFG.dt, x[3], x[4], x[5], x[0], x[1], x[2])
+        res = mpc.solve(ego, straight_reference(ego, 3.0), mu=1.0, obstacles=(car,))
+        if x[0] > 0 or u[1] > 0:  # else the standstill hold keeps the car where it is
+            x = rk4_step(x, u, P, CFG.dt)
+            if u[1] <= 0 and x[0] < 0:
+                x = np.concatenate([[0.0], x[1:]])
+        xs.append(x)
+        u = np.array([res.control.delta, res.control.ax])
+        vx1.append(res.predicted[1, 0])
+    xs = np.array(xs)
+    pos, vx = xs[:, 3], xs[:, 0]
+    assert vx.min() >= -1e-3 and pos.max() < 8.5, (vx.min(), pos.max())  # stops within its braking distance
+    assert pos[-1] > pos.max() - 1e-2 and np.ptp(pos[-20:]) < 1e-2, (
+        pos.max(),
+        pos[-20:],
+    )  # peak, then it stays put
+    assert min(vx1[-20:]) >= -0.5, min(vx1[-20:])  # the plan does not ask for reverse once stopped
 
 
 def test_latched_yield_line_is_fixed_in_world_coordinates_when_the_s_origin_shifts():
@@ -191,8 +214,18 @@ def test_latched_yield_line_is_fixed_in_world_coordinates_when_the_s_origin_shif
     ref = straight_reference(ego, 3.0)
     spec = ConstraintSpec(1, 0, "yield", 9.0, 0.0, 1.0)
     assert mpc._hold_yield_lines([spec], ref)[0].s_a == 9.0
-    ego = EgoState(0.05, 9.5, 0.0, 0.0, 3.0, 0.0, 0.0)  # now inside; the new reference's s starts at 100 + x
+    ego = EgoState(
+        0.05, 8.0, 0.0, 0.0, 3.0, 0.0, 0.0
+    )  # object now overlaps short of the line; s starts at 100 + x
     ref2 = straight_reference(ego, 3.0)
     ref2 = dataclasses.replace(ref2, s=ref2.s + 100.0)
     inside = ConstraintSpec(1, 0, "yield", float(ref2.s[0]), 0.0, 1.0)
     assert mpc._hold_yield_lines([inside], ref2)[0].s_a == pytest.approx(109.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("mu", [0.1, 0.14, 1.0])
+@pytest.mark.parametrize("vx0", [-0.05, -0.5, -2.0])
+def test_reversing_start_never_falls_back(vx0, mu):
+    ego = EgoState(0.0, 0.0, 0.0, 0.0, vx0, 0.0, 0.0)
+    res = BicycleMPC(P, SPEC).solve(ego, straight_reference(ego, 0.0), mu=mu)
+    assert res.status != "fallback_brake", res.status

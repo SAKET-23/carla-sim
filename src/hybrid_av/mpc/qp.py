@@ -29,8 +29,7 @@ class QPBuilder:
         self.rc0 = NX + NX * N + NU * N + N + 2 * N + N * J + N + N * J  # first row of the optional blocks
         self.rt0 = self.rc0 + (4 * N if cfg.use_corridor else 0)  # corridor rows, then their slack >= 0 rows
         self.rb0 = self.rt0 + (2 if cfg.terminal_stop else 0)  # terminal row and its slack >= 0
-        self.rv0 = self.rb0 + ((N - 1) * J if cfg.cbf_gamma > 0 else 0)  # vx >= 0 rows
-        self.n_con = self.rv0 + (N if cfg.no_reverse else 0)
+        self.n_con = self.rb0 + ((N - 1) * J if cfg.cbf_gamma > 0 else 0)
         # Pattern: entries are stored even when a value is zero; vals = 1..nnz recovers the COO -> CSC order.
         self._P_perm, self._P_ptr, self._P_idx = self._pattern(self._p_entries(), (self.n_var,) * 2)
         z = (
@@ -53,8 +52,6 @@ class QPBuilder:
             blocks += [(self.rc0, 2, N), (self.rc0 + 2 * N, 2, N)]
         if self.cfg.cbf_gamma > 0:
             blocks.append((self.rb0, J, N - 1))
-        if self.cfg.no_reverse:
-            blocks.append((self.rv0, 1, N))
         out = y.copy()
         for r0, w, n in blocks:
             out[r0 : r0 + w * (n - 1)] = y[r0 + w : r0 + w * n]
@@ -148,8 +145,6 @@ class QPBuilder:
             R += [row] * 5
             C += [x2 + 3, x2 + 4, x1 + 3, x1 + 4, self.so0 + ((i + 1)[:, None] * J + np.arange(J)).ravel()]
             V += [cb[..., c].ravel() for c in range(4)] + [-np.ones((N - 1) * J)]
-        if cfg.no_reverse:  # vx_k >= 0: a car does not reverse
-            R.append(self.rv0 + k), C.append(self._ix(k + 1)), V.append(np.ones(N))
         return np.concatenate(R), np.concatenate(C), np.concatenate(V)
 
     def build(self, A, B, c, x0, ref: Reference, u_prev, fric, H, brake_request, corridor=None, v_cap=np.inf):
@@ -269,11 +264,6 @@ class QPBuilder:
         if cfg.cbf_gamma > 0:
             lx.append(np.full((N - 1) * J, -inf))
             ux.append(cb[..., 4].ravel())
-        if (
-            cfg.no_reverse
-        ):  # relaxed only if already reversing faster than a_x can undo in a step (stays feasible)
-            lx.append(np.full(N, min(0.0, x0[0] + 0.5 * cfg.ax_max * cfg.dt)))
-            ux.append(np.full(N, inf))
         if lx:
             l, u = np.concatenate([l, *lx]), np.concatenate([u, *ux])
         return Pm, q, Acon, l, u

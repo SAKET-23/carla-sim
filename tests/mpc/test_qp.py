@@ -165,7 +165,5 @@ def test_row_counts_646_386():
     qt = QPBuilder(P, dataclasses.replace(base, terminal_stop=True))
     assert (qt.n_var, qt.n_con) == (387, 648)
     # cbf_rows gives (N-1)*J = 152 rows (not N*J = 160): the k = 0 row is not added
-    qr = QPBuilder(P, dataclasses.replace(base, no_reverse=True))  # N vx >= 0 rows
-    assert (qr.n_var, qr.n_con) == (386, 646 + 20)
     qc = QPBuilder(P, dataclasses.replace(base, cbf_gamma=0.3))
     assert (qc.n_var, qc.n_con) == (386, 646 + 19 * 8)

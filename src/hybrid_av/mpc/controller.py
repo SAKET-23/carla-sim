@@ -80,7 +80,6 @@ class MPCConfig:
         "keep"  # replace: CBF rows instead of the plain object rows (needs cbf_gamma > 0)
     )
     terminal_stop: bool = False
-    no_reverse: bool = False  # vx >= 0 rows on the predicted states (the plant holds the brake at standstill)
     a_comfort: float = 3.0
     spec_prob_min: float = 0.15
     dual_warm_start: bool = False  # off: measured more OSQP iterations than primal-only (A9, C1-08 set)
@@ -124,6 +123,7 @@ def _point_at(ref: Reference, s: float) -> np.ndarray:
 
 def _project(ref: Reference, p: np.ndarray) -> float:
     """Arc length of the reference point nearest to the world point p (tangent-extrapolated from that node)."""
+    # shortcut: global nearest node, a looping reference can pick the wrong branch; upgrade if a loop route is used
     i = int(np.argmin(np.hypot(ref.x - p[0], ref.y - p[1])))
     return float(ref.s[i] + (p - [ref.x[i], ref.y[i]]) @ [np.cos(ref.psi[i]), np.sin(ref.psi[i])])
 
@@ -151,14 +151,16 @@ class BicycleMPC:
         ] = {}  # (track, hypothesis) -> world (x, y) of the stop line
 
     def _hold_yield_lines(self, specs: list[ConstraintSpec], ref: Reference) -> list[ConstraintSpec]:
-        """Keep the stop point of a yield spec the ego is inside, in world coordinates (the s origin can shift on replan)."""
+        """Keep the stop point of a yield spec the ego is inside, in world coordinates (the s origin can shift on replan), never behind the ego."""
         held, out = {}, []
         for sp in specs:
             if sp.kind == "yield":
                 key = (sp.track_id, sp.hypothesis)
                 if sp.s_a <= ref.s[0] and key in self._yield_line:
                     held[key] = self._yield_line[key]
-                    sp = replace(sp, s_a=_project(ref, held[key]))
+                    sp = replace(
+                        sp, s_a=max(_project(ref, held[key]), float(ref.s[0]))
+                    )  # never behind the ego
                 else:
                     held[key] = _point_at(ref, sp.s_a)
             out.append(sp)
