@@ -22,9 +22,12 @@ RECORDED = [
 ]
 OUTPUTS = "/carla/ego/command,/safety/health"
 MPC = "ros2 run hybrid_av_nodes mpc_node --ros-args -p mode:=ground_truth"
-# 1.0 loses policy actions in mpc_node under burst playback (depth-1 subscription); 0.2 is reliable
+# Replayed mpc_node compute spikes (p99 170-420 ms, live 15 ms): a depth-1 policy_action overwrite makes the action
+# wait time out after 1 s, the blocked input callbacks let the depth-10 input queues overflow, whole sets drop.
+# Live LiteSim/CARLA are lock-step, so this is a replay artefact. 0.2 is reliable.
 RATE = "0.2"
-LEFTOVERS = "ros2|mpc_node|policy_node|litesim_node|static_tf|localization_node"
+# -f on the full command line: comm is cut to 15 chars, so -x never matches localization_node or static_tf
+LEFTOVERS = "ros2 (run|bag|launch)|lib/hybrid_av_nodes/|lib/hybrid_av_bringup/"
 
 
 def _kill(p):
@@ -90,5 +93,5 @@ def test_replay_kills_children_on_failure(bag, tmp_path):
     consumer = "bash -c 'ros2 run hybrid_av_nodes policy_node & sleep 2; exit 3'"
     r, _ = _replay(bag, tmp_path, "commands", consumer)
     assert r.returncode != 0
-    left = subprocess.run(["pgrep", "-x", LEFTOVERS], check=False, capture_output=True, text=True)
+    left = subprocess.run(["pgrep", "-f", LEFTOVERS], check=False, capture_output=True, text=True)
     assert left.stdout == "", left.stdout

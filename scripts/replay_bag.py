@@ -4,6 +4,13 @@ Starts the consumer (with use_sim_time when it is a `ros2 run` command), records
 `<out>/bag`, plays every other non-/clock topic of `--bag` with `--clock`, waits for the end of play plus a drain,
 stops everything and runs `--eval` on the output bag (result in `<out>/eval.json`). Every child runs in its own
 process group and is killed on any exit path.
+
+Replay is open-loop: nothing paces the player to the consumer. A consumer that stalls drops inputs at --rate 1.0
+(for mpc_node use <= 0.2), so `--eval commands` results at rate 1.0 are not trustworthy.
+
+`--eval latency`: only the compute_ms columns (wall time inside the node) mean anything on a replay. rate_hz,
+the stage gaps and end-to-end use sim-time receive stamps quantised to the /clock period, so they are meaningless
+at any rate. The X0 latency table must come from a live bag.
 """
 
 import argparse
@@ -123,7 +130,13 @@ def main(argv=None) -> dict:
     ap.add_argument("--consumers", required=True, help="command that starts the consumer node(s)")
     ap.add_argument("--record-topics", required=True, type=lambda s: s.split(","))
     ap.add_argument("--out", type=Path, required=True, help="new directory: <out>/bag and <out>/eval.json")
-    ap.add_argument("--rate", type=float, default=1.0)
+    ap.add_argument(
+        "--rate",
+        type=float,
+        default=1.0,
+        help="open-loop playback rate; a stalling consumer drops inputs at 1.0 (mpc_node: use <= 0.2) "
+        "and --eval commands is then not trustworthy",
+    )
     ap.add_argument("--eval", choices=["latency", "tracks", "ate", "commands"])
     ap.add_argument("--chain", default="mpc_node", help="latency evaluator: node chain, source first")
     ap.add_argument("--startup", type=float, default=5.0, help="s for consumer and recorder discovery")
