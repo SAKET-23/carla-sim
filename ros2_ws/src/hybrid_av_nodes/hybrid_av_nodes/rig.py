@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from hybrid_av.sim.carla_backend.sensors import load_rig as load_specs
 from hybrid_av.tracking.radar import RadarExtrinsic
 
 _OPTICAL = (
@@ -66,6 +67,12 @@ def load_rig(path: str | Path) -> Rig:
             ("camera_front_optical", "camera_thermal", (0.0,) * 6)
         )  # thermal camera: identity to the optical frame
     return Rig(radars, transforms, cameras)
+
+
+def enabled_radars(path: str | Path, groups=None) -> list[RadarExtrinsic]:
+    """The radars the bridge spawns: `Rig.radars` also lists the disabled ones."""
+    ids = {s.id for s in load_specs(path, groups)}
+    return [r for r in load_rig(path).radars if f"radar_{r.sensor_id}" in ids]
 
 
 def lidar_to_base(points: np.ndarray, mount: tuple[float, ...]) -> np.ndarray:

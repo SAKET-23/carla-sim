@@ -100,7 +100,7 @@ def _nodes(context):
         actions += [
             node("hybrid_av_nodes", "segmentation_node", backend=a["seg_backend"], config=seg_cfg),
             node("hybrid_av_nodes", "detection_node", backend=a["det_backend"], rig=rig, config=det_cfg),
-            node("hybrid_av_nodes", "tracker_node", mode=a["mode"], rig=rig, config=trk_cfg,
+            node("hybrid_av_nodes", "tracker_node", mode=a["mode"], rig=rig, groups=a["rig_groups"], config=trk_cfg,
                  use_radar=_truthy(a["use_radar"])),
         ]  # fmt: skip
     if kiss:

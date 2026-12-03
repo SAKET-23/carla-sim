@@ -21,10 +21,11 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rosgraph_msgs.msg import Clock
-from sensor_msgs.msg import CameraInfo, Image, Imu, PointCloud2, PointField
+from sensor_msgs.msg import CameraInfo, Image, Imu, NavSatFix, NavSatStatus, PointCloud2, PointField
 from tf2_ros import TransformBroadcaster
 
 from hybrid_av.scenarios import make_scenario
+from hybrid_av.sensors.depth import decode_carla_depth
 from hybrid_av.sensors.lidar_fields import LIDAR_DTYPE, assemble_sweep
 from hybrid_av.sim.carla_backend import convert as CC
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig
@@ -34,13 +35,34 @@ from hybrid_av.sim.carla_backend.sim import CarlaSim
 from hybrid_av_nodes import bridge_core as B
 from hybrid_av_nodes import convert as C
 from hybrid_av_nodes.health import attach_health
-from hybrid_av_nodes.rig import load_rig
+from hybrid_av_nodes.rig import enabled_radars, load_rig
 from hybrid_av_nodes.tick_loop import CommandMailbox, TickLoop
 
 PEER_SETTLE_S = 0.5
 PEER_WAIT_S = 30.0
 _SIDES = ("front", "rear", "left", "right")
 _RADAR_FIELDS = ("x", "y", "z", "velocity", "azimuth", "altitude", "depth")
+# rig-v2 image sensors: id -> (topic stem, encoding, frame_id, publishes camera_info)
+_V2_IMAGES = {
+    "camera_front_right": ("front_right", "rgb8", "camera_front_right_optical", True),
+    "camera_front_depth": ("front_depth", "32FC1", "camera_front_optical", False),
+    "camera_front_instance": ("front_instance", "bgra8", "camera_front_optical", True),
+}
+_SEMANTIC_RAW = np.dtype(  # CARLA-docs record of sensor.lidar.ray_cast_semantic; to confirm in B2
+    [("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("cos", "<f4"), ("index", "<u4"), ("tag", "<u4")]
+)
+_SEMANTIC_OUT = np.dtype([("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("tag", "<u4"), ("index", "<u4")])
+
+
+def _bgra(d) -> np.ndarray:
+    return np.frombuffer(d.raw_data, np.uint8).reshape(d.height, d.width, 4)
+
+
+_V2_CONVERT = {
+    "rgb8": lambda d: B.image_bgra_to_rgb(d.raw_data, d.width, d.height),
+    "32FC1": lambda d: decode_carla_depth(_bgra(d)),
+    "bgra8": _bgra,  # as CARLA encodes it: V1-T5 class_id_from_instance takes it unchanged
+}
 
 
 class CarlaBridge(Node):
@@ -77,7 +99,11 @@ class CarlaBridge(Node):
         self.info_pub = mk(CameraInfo, "/carla/ego/camera/front/camera_info", sensor)
         self.sem_pub = mk(Image, "/carla/ego/camera/front_semantic/image", sensor)
         self.lidar_pub = mk(PointCloud2, "/carla/ego/lidar/points", sensor)
-        self.radar_pubs = {s: mk(PointCloud2, f"/carla/ego/radar/{s}", sensor) for s in _SIDES}
+        self.radars = (
+            {r.sensor_id: r for r in enabled_radars(self.sensors, self.groups)} if self.sensors else {}
+        )
+        sides = tuple(self.radars) if self.sensors else _SIDES  # no rig: the v1 four, as before
+        self.radar_pubs = {s: mk(PointCloud2, f"/carla/ego/radar/{s}", sensor) for s in sides}
         self.imu_pub = mk(Imu, "/carla/ego/imu", sensor)
         latched = QoSProfile(
             reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL, depth=1
@@ -87,12 +113,8 @@ class CarlaBridge(Node):
         self.mailbox = CommandMailbox()
         self.create_subscription(VehicleCommand, "/carla/ego/command", self._on_command, reliable(1))
 
-        self.radars = {r.sensor_id: r for r in load_rig(self.sensors).radars} if self.sensors else {}
-        cam = (
-            next((s for s in load_specs(self.sensors, self.groups) if s.id == "camera_front"), None)
-            if self.sensors
-            else None
-        )
+        specs = {s.id: s for s in load_specs(self.sensors, self.groups)} if self.sensors else {}
+        cam = specs.get("camera_front")
         self.cam_info = (
             B.camera_info(
                 int(cam.attributes["image_size_x"]),
@@ -102,6 +124,26 @@ class CarlaBridge(Node):
             if cam
             else None
         )
+        tx = {c.id: c.tx for c in load_rig(self.sensors).cameras} if self.sensors else {}
+        self.v2_images = {}  # sensor id -> (image pub, camera_info pub or None, encoding, frame, camera_info dict)
+        for sid, (stem, enc, frame, with_info) in _V2_IMAGES.items():
+            if sid in specs:
+                a = specs[sid].attributes
+                ci = B.camera_info(
+                    int(a["image_size_x"]), int(a["image_size_y"]), float(a["fov"]), tx.get(sid, 0.0)
+                )
+                info = mk(CameraInfo, f"/carla/ego/camera/{stem}/camera_info", sensor) if with_info else None
+                self.v2_images[sid] = (
+                    mk(Image, f"/carla/ego/camera/{stem}/image", sensor),
+                    info,
+                    enc,
+                    frame,
+                    ci,
+                )
+        self.sem_lidar_pub = (
+            mk(PointCloud2, "/carla/ego/lidar_semantic/points", sensor) if "lidar_semantic" in specs else None
+        )
+        self.gnss_pub = mk(NavSatFix, "/carla/ego/gnss", sensor) if "gnss" in specs else None
         self.skipped: dict[str, int] = {}
         self.driver = None
         self.stats = None
@@ -171,6 +213,30 @@ class CarlaBridge(Node):
             msg.header.stamp, msg.header.frame_id = stamp, "lidar_top"
             C.fill_pointcloud2_structured(msg, rec, PointField)
             self.lidar_pub.publish(msg)
+        for sid, (pub, info_pub, enc, frame, ci) in self.v2_images.items():
+            if (d := data.get(sid)) is not None:
+                pub.publish(self._image(_V2_CONVERT[enc](d), enc, stamp, frame))
+                if info_pub is not None:
+                    info_pub.publish(self._info(stamp, ci, frame))
+        if self.sem_lidar_pub is not None and (d := data.get("lidar_semantic")) is not None:
+            raw = np.frombuffer(d.raw_data, _SEMANTIC_RAW)
+            rec = np.empty(len(raw), _SEMANTIC_OUT)
+            rec["x"], rec["y"], rec["z"] = raw["x"], -raw["y"], raw["z"]  # ECC-08: y -> -y
+            rec["tag"], rec["index"] = raw["tag"], raw["index"]
+            msg = PointCloud2()
+            msg.header.stamp, msg.header.frame_id = stamp, "lidar_top"
+            C.fill_pointcloud2_structured(msg, rec, PointField)
+            self.sem_lidar_pub.publish(msg)
+        if self.gnss_pub is not None and (d := data.get("gnss")) is not None:
+            msg = NavSatFix()
+            msg.header.stamp, msg.header.frame_id = stamp, "gnss"
+            msg.status.status, msg.status.service = NavSatStatus.STATUS_FIX, NavSatStatus.SERVICE_GPS
+            msg.latitude, msg.longitude, msg.altitude = (
+                float(d.latitude),
+                float(d.longitude),
+                float(d.altitude),
+            )
+            self.gnss_pub.publish(msg)
         for side, pub in self.radar_pubs.items():
             if (d := data.get(f"radar_{side}")) is not None and side in self.radars:
                 dets = CC.radar_to_lib(np.frombuffer(d.raw_data, np.float32), side)
@@ -192,20 +258,20 @@ class CarlaBridge(Node):
                 self.imu_pub.publish(msg)
 
     @staticmethod
-    def _image(arr: np.ndarray, encoding: str, stamp) -> Image:
+    def _image(arr: np.ndarray, encoding: str, stamp, frame: str = "camera_front_optical") -> Image:
         msg = Image()
-        msg.header.stamp, msg.header.frame_id = stamp, "camera_front_optical"
+        msg.header.stamp, msg.header.frame_id = stamp, frame
         msg.height, msg.width, msg.encoding = arr.shape[0], arr.shape[1], encoding
         msg.is_bigendian, msg.step, msg.data = (
             0,
-            arr.shape[1] * (arr.shape[2] if arr.ndim == 3 else 1),
+            arr.shape[1] * (arr.shape[2] if arr.ndim == 3 else 1) * arr.itemsize,
             array.array("B", arr.tobytes()),  # rclpy's uint8[] setter is fast only for array.array
         )
         return msg
 
-    def _info(self, stamp) -> CameraInfo:
-        ci, msg = self.cam_info, CameraInfo()
-        msg.header.stamp, msg.header.frame_id = stamp, "camera_front_optical"
+    def _info(self, stamp, ci=None, frame: str = "camera_front_optical") -> CameraInfo:
+        ci, msg = ci or self.cam_info, CameraInfo()
+        msg.header.stamp, msg.header.frame_id = stamp, frame
         msg.width, msg.height, msg.distortion_model = ci["width"], ci["height"], ci["distortion_model"]
         msg.d, msg.k, msg.r, msg.p = ci["d"], ci["k"], ci["r"], ci["p"]
         return msg
