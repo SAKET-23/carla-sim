@@ -199,7 +199,7 @@ class CarlaSim:
         collision.listen(self._on_collision)
         self._queues = None
         if cfg.sensors is not None:
-            specs = load_rig(cfg.sensors)
+            specs = load_rig(cfg.sensors, cfg.sensor_groups)
             self._queues = SensorQueues([sp.id for sp in specs])
             spawn_rig(s, ego, specs, self._queues)
         self._lights = route_lights(self.world, wps)

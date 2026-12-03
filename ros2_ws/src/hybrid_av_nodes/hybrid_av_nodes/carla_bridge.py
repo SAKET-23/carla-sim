@@ -52,6 +52,10 @@ class CarlaBridge(Node):
         self.seed = int(p("seed", 0).value)
         self.quality = p("quality", "Low").value
         self.sensors = p("sensors", "").value  # rig yaml; empty = no sensors
+        groups = [
+            g for g in p("groups", "").value.split(",") if g
+        ]  # rig groups, comma-separated; empty = enabled sensors
+        self.groups = frozenset(groups) if groups else None
         self.routes = p("routes", "").value  # carla_routes.yaml; empty = next to the rig's configs/
         self.command_timeout = float(p("command_timeout", 1.0).value)
         self.warmup_ticks = int(p("warmup_ticks", 20).value)
@@ -85,7 +89,7 @@ class CarlaBridge(Node):
 
         self.radars = {r.sensor_id: r for r in load_rig(self.sensors).radars} if self.sensors else {}
         cam = (
-            next((s for s in load_specs(self.sensors) if s.id == "camera_front"), None)
+            next((s for s in load_specs(self.sensors, self.groups) if s.id == "camera_front"), None)
             if self.sensors
             else None
         )
@@ -246,6 +250,7 @@ class CarlaBridge(Node):
                     town=sc.carla_route["town"],
                     quality=self.quality,
                     sensors=Path(self.sensors) if self.sensors else None,
+                    sensor_groups=self.groups,
                     seed=self.seed,
                     no_rendering=self.no_rendering,
                 )
