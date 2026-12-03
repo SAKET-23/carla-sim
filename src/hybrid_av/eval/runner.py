@@ -16,6 +16,7 @@ from hybrid_av.features.spec import I_CROSS_VEH_TTC, I_LEAD_TTC
 from hybrid_av.geometry import wrap_angle
 from hybrid_av.rl.expert import ActionSource
 from hybrid_av.sim.base import Scenario, Sim
+from hybrid_av.sim.litesim.rules import ego_box_offset
 from hybrid_av.stack import AutonomyStack
 
 POLICY_PERIOD = 2  # steps (10 Hz)
@@ -146,6 +147,7 @@ def run_episode(
             rows.setdefault(key, []).append(v)
         rows.setdefault("z", []).append(feats.z)
         actors.append(list(obs_now.objects))
+        final = obs  # post-step state; the last loop value is the contact pose
         k += 1
         if info.route_completed or info.route_deviation or info.blocked or info.timeout or collision:
             break
@@ -156,7 +158,12 @@ def run_episode(
     tr["policy_step"] = tr["policy_step"].astype(bool)
     tr["mpc_status"] = tr["mpc_status"].astype(np.int8)
     tr["infraction"] = tr["infraction"].astype(np.int8)
-    tr.update(_actor_columns(actors))
+    cols = _actor_columns([*actors, list(final.objects)])
+    tr.update({key: v[:-1] for key, v in cols.items()})
+    tr.update({f"final_{key}": v[-1] for key, v in cols.items()})  # post-step actors (contact frame)
+    fe, p = final.ego, stack.params
+    tr["final_pose"] = np.array([fe.t, fe.x, fe.y, fe.psi])  # the rows above are pre-step states
+    tr["ego_box"] = np.array([p.length, p.width, ego_box_offset(p)])  # length, width, centre offset from CG
     tr["route_xy"] = np.column_stack([route.x, route.y])  # once per episode, not per tick
     completion = 1.0 if info.route_completed else min(1.0, info.route_s / route.length)
     p = solve_time_percentiles(tr["solve_ms"])

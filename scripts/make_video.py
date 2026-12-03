@@ -105,7 +105,12 @@ def draw_hud(
 
 
 EGO_COLOR, ACTOR_COLOR = (60, 200, 90), (255, 140, 0)
-_EGO_LW = (4.5, 1.9)  # m, LiteSim ego box (the trace does not carry it)
+_EGO_BOX = (
+    4.7,
+    1.9,
+    -0.65,
+)  # m, fallback for traces without `ego_box` (length, width, centre offset from CG)
+GREEN, RED = (80, 220, 100), (255, 80, 80)
 
 
 def _box(cx, cy, yaw, length, width):
@@ -138,6 +143,24 @@ def outcome_label(trace_path: Path) -> str | None:
     return "ROUTE DONE" if m.get("route_completion", 0) >= 0.99 else "ROUTE INCOMPLETE"
 
 
+def with_final_row(trace) -> dict:
+    """Append the post-step contact pose (trace `final_*` keys) as one extra row; no-op for older traces."""
+    tr = dict(trace)
+    if "final_pose" not in tr:
+        return tr
+    t, x, y, psi = tr["final_pose"]
+    for key, v in (("t", t), ("x", x), ("y", y), ("psi", psi)):
+        tr[key] = np.append(tr[key], v)
+    n = len(tr["x"]) - 1
+    for key in ("vx", "steer", "brake", "cross_track", "infraction"):
+        if key in tr:
+            tr[key] = np.append(tr[key], tr[key][-1])
+    for key in ("actors_xy", "actors_yaw", "actors_lw"):
+        if key in tr and f"final_{key}" in tr:
+            tr[key] = np.concatenate([tr[key][:n], tr[f"final_{key}"][None]])
+    return tr
+
+
 def litesim_ticks(n: int, every: int) -> list[int]:
     """Every `every`-th tick plus always the last one (collisions are the last row)."""
     return sorted({*range(0, n, every), n - 1})
@@ -150,6 +173,7 @@ def render_litesim_frame(
     k = size / span_m
     ex, ey, psi = float(trace["x"][i]), float(trace["y"][i]), float(trace["psi"][i])
     c, s = np.cos(psi), np.sin(psi)
+    length, width, off = (float(v) for v in trace["ego_box"]) if "ego_box" in trace else _EGO_BOX
 
     def px(xy):  # world (n, 2) -> pixel (n, 2)
         d = np.asarray(xy, float).reshape(-1, 2) - (ex, ey)
@@ -182,12 +206,9 @@ def render_litesim_frame(
             )
             if np.isfinite([ax, ay, yaw, ln, wd]).all():
                 poly(d, _box(ax, ay, yaw, ln, wd), ACTOR_COLOR)
-    poly(d, _box(ex, ey, psi, *_EGO_LW), EGO_COLOR)
-    poly(
-        d,
-        _box(ex + c * _EGO_LW[0] * 0.3, ey + s * _EGO_LW[0] * 0.3, psi, _EGO_LW[0] * 0.4, 0.3 * _EGO_LW[1]),
-        (255, 255, 255),
-    )
+    poly(d, _box(ex + c * off, ey + s * off, psi, length, width), EGO_COLOR)
+    nose = off + length * 0.3  # white marker toward the front
+    poly(d, _box(ex + c * nose, ey + s * nose, psi, length * 0.4, 0.3 * width), (255, 255, 255))
     lines = [f"t {trace['t'][i]:6.2f} s", f"{trace['vx'][i] * 3.6:5.1f} km/h",
              steer_text(float(trace['steer'][i])), f"cross-track {trace['cross_track'][i]:+.2f} m"]  # fmt: skip
     if "brake" in trace:
@@ -202,7 +223,11 @@ def render_litesim_frame(
                fill=(255, 80, 80), font=hud, anchor="ra")  # fmt: skip
     if outcome:
         d.text(
-            (size / 2, size * 0.88), outcome, fill=(255, 80, 80), font=_font(int(size * 0.09)), anchor="mm"
+            (size / 2, size * 0.88),
+            outcome,
+            fill=GREEN if outcome == "ROUTE DONE" else RED,
+            font=_font(int(size * 0.09)),
+            anchor="mm",
         )
     return img
 
@@ -228,7 +253,7 @@ def make_gif(video: Path, gif: Path, max_bytes: int = 6_000_000) -> None:
 
 
 def litesim_main(a) -> None:
-    tr = dict(np.load(a.litesim))
+    tr = with_final_row(np.load(a.litesim))
     ticks = litesim_ticks(len(tr["t"]), a.every)
     fps = a.speed / (float(np.median(np.diff(tr["t"]))) * a.every)
     outcome = outcome_label(a.litesim)
@@ -237,6 +262,8 @@ def litesim_main(a) -> None:
         for n, i in enumerate(ticks):
             last = i == ticks[-1]
             img = render_litesim_frame(tr, i, outcome=outcome if last else None)
+            if last and a.last_png:
+                img.save(a.last_png)
             for k in range(hold if last else 1):
                 img.save(f"{tmp}/{n + k:06d}.jpg", quality=92)
         a.out.parent.mkdir(parents=True, exist_ok=True)
@@ -251,6 +278,7 @@ def main(argv=None) -> None:
     ap.add_argument("--run", type=Path)
     ap.add_argument("--litesim", type=Path, metavar="TRACE", help="LiteSim BEV mode: render a trace.npz")
     ap.add_argument("--every", type=int, default=2, help="--litesim: render every n-th tick")
+    ap.add_argument("--last-png", type=Path, help="--litesim: also save the last frame as a PNG")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--view", default="chase")
     ap.add_argument("--speed", type=float, default=1.0, help="playback speed (1.0 = real time)")
