@@ -1,12 +1,15 @@
 import math
 
 import numpy as np
+import pytest
 
 from hybrid_av.planning.route import RouteBuilder
 from hybrid_av.sim.base import Scenario, ScriptedActor
 from hybrid_av.sim.litesim.actors import ActorManager
 from hybrid_av.sim.litesim.idm import IdmParams, idm_accel, idm_step
+from hybrid_av.sim.litesim.rules import ego_box_offset
 from hybrid_av.types import EgoState, ObjectClass
+from hybrid_av.vehicle.params import VehicleParams
 
 P = IdmParams()
 DT = 0.05
@@ -118,3 +121,32 @@ def test_idm_initial_speed_in_band():
     m = _mgr((_idm(2, 0.0, 0, 13.0),))
     v = math.hypot(m.step(0.0, 0.0, EgoState(0, -500, 0, 0, 0, 0, 0), -500.0)[0].vx, 0)
     assert 0.9 * 13.0 <= v <= 13.0
+
+
+def _past_end(s0):
+    r = RouteBuilder.straight(100, 13.89)
+    sc = Scenario(
+        "t", 0, r, None, (), 1.0, (_idm(2, s0, 1), _idm(3, s0 - 8.0, 1)), (), (), 600, 10, lanes=(1, 0)
+    )
+    m = ActorManager(sc, r, np.random.default_rng(0))
+    return m.step(0.0, 0.0, EgoState(0, -500.0, 0, 0, 0, 0, 0), -500.0), r
+
+
+def test_idm_car_past_route_end_continues_straight():
+    (a, _), r = _past_end(110.0)
+    assert a.x > r.length + 5 and a.y == pytest.approx(3.5)
+
+
+def test_idm_cars_past_route_end_do_not_overlap():
+    (a, b), _ = _past_end(120.0)
+    assert a.x - b.x == pytest.approx(8.0) and a.x - b.x > 4.5
+
+
+def test_idm_ego_leader_uses_box_centre():
+    # follower at rest 10 m behind the ego reference point; the gap is to the ego box centre
+    p = VehicleParams()
+    m = _mgr((_idm(2, 40.0, 0, 13.0),), lanes=(0, 0))
+    m._idm[2][1] = 0.0
+    out = m.step(0.0, DT, EgoState(0, 50.0, 0, 0, 0, 0, 0), 50.0)[0]
+    gap = 50.0 + ego_box_offset(p) - 40.0 - (p.length + 4.5) / 2
+    assert out.vx == pytest.approx(idm_step(40.0, 0.0, gap, 0.0, DT, IdmParams(v0=13.0))[1])

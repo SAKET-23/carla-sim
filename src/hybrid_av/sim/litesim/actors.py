@@ -9,7 +9,9 @@ from hybrid_av.planning.route import Route
 from hybrid_av.sim.base import Scenario, ScriptedActor
 from hybrid_av.sim.litesim.idm import IdmParams, idm_step
 from hybrid_av.sim.litesim.lanes import LaneSet
+from hybrid_av.sim.litesim.rules import ego_box_offset
 from hybrid_av.types import EgoState, ObjectState
+from hybrid_av.vehicle.params import VehicleParams
 
 _SPAWN_DIST = 80.0  # m before / after the conflict point
 _LANE_GAP = 3.5  # m between the two lanes of a bidirectional stream
@@ -22,6 +24,7 @@ class ActorManager:
     def __init__(self, scenario: Scenario, route: Route, rng: np.random.Generator) -> None:
         self.sc, self.route = scenario, route
         self.lanes = LaneSet(route, *scenario.lanes)
+        self._ego_p = VehicleParams()  # shortcut: default ego box, upgrade if the sim gets other params
         self._rng0 = copy.deepcopy(rng)
         self.reset()
 
@@ -95,7 +98,8 @@ class ActorManager:
                 )
             elif a.kind == "idm_vehicle":
                 s, v = self._idm[a.id]
-                x, y, psi = self.lanes.pose(s, int(p["lane"]))
+                lw = float(np.interp(s, self.route.s, self.route.lane_width))
+                x, y, psi, _, _ = self._pose(s, int(p["lane"]) * lw)  # straight on past the route end
                 out.append(
                     self._obj(
                         a.id,
@@ -132,7 +136,14 @@ class ActorManager:
         """Advance IDM vehicles; leader = nearest object ahead in the same lane (all from the start-of-step state)."""
         if not self._idm:
             return
-        objs = [(self.lanes.lane_of(ego.x, ego.y, ego_s), ego_s, ego.vx, _CAR[0])]  # lane, s, v, length
+        objs = [
+            (
+                self.lanes.lane_of(ego.x, ego.y, ego_s),
+                ego_s + ego_box_offset(self._ego_p),
+                ego.vx,
+                self._ego_p.length,
+            )
+        ]  # lane, s, v, length
         for a in self.sc.actors:
             p = a.params
             if a.kind == "lead":
