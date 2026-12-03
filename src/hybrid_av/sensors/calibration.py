@@ -10,6 +10,7 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
 EPIPOLAR_FLAG_PX = 0.3
+EPIPOLAR_UNIQUE_RATIO = 0.5  # best SAD must be below this fraction of the window's median SAD
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,10 +62,11 @@ def pose_matrix(x: float, y: float, z: float, roll: float, pitch: float, yaw: fl
     return T
 
 
-def epipolar_row_error(left: np.ndarray, right: np.ndarray) -> float:
+def _epipolar_dys(left: np.ndarray, right: np.ndarray) -> list[float]:
     """RMS vertical offset (px) of left patches matched in the right image: 15x15 patches on a 12x7 grid,
     SAD over dx in [0, 96] (right patch at x - dx) and dy in [-6, 6], dy refined by a parabola.
-    Textureless patches (grey-level std < 4, e.g. sky) have no unique match and are skipped; returns NaN if none is left."""
+    Textureless patches (grey-level std < 4, e.g. sky) and non-unique matches (best SAD > EPIPOLAR_UNIQUE_RATIO x
+    the window median, e.g. noisy sky) are skipped. Returns the per-patch dy of the kept patches."""
     L, R = (a.mean(2) if a.ndim == 3 else a for a in (np.asarray(left, float), np.asarray(right, float)))
     h, w = L.shape
     half, dxmax, dymax = 7, 96, 6
@@ -88,5 +90,21 @@ def epipolar_row_error(left: np.ndarray, right: np.ndarray) -> float:
                 den = s0 - 2 * s1 + s2
                 if den > 0:
                     dy += 0.5 * (s0 - s2) / den
+            if sad[i, j] > EPIPOLAR_UNIQUE_RATIO * np.median(sad):
+                continue
             dys.append(dy)
+    return dys
+
+
+def epipolar_row_error(left: np.ndarray, right: np.ndarray) -> float:
+    """RMS vertical offset (px) over the kept patches (see _epipolar_dys); NaN if none is kept. Prefer epipolar_check."""
+    dys = _epipolar_dys(left, right)
     return float(np.sqrt(np.mean(np.square(dys)))) if dys else float("nan")
+
+
+def epipolar_check(left: np.ndarray, right: np.ndarray) -> tuple[float, int, str]:
+    """(error_px, patches_kept, verdict); verdict is "unchecked" when no patch is kept (never a pass), "flagged" above
+    EPIPOLAR_FLAG_PX, else "ok"."""
+    dys = _epipolar_dys(left, right)
+    err, kept = (float(np.sqrt(np.mean(np.square(dys)))) if dys else float("nan")), len(dys)
+    return err, kept, "unchecked" if kept == 0 else "flagged" if err > EPIPOLAR_FLAG_PX else "ok"

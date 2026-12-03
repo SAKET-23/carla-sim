@@ -6,6 +6,7 @@ from scipy.ndimage import gaussian_filter, map_coordinates
 from hybrid_av.sensors.calibration import (
     EPIPOLAR_FLAG_PX,
     Pinhole,
+    epipolar_check,
     epipolar_row_error,
     pose_matrix,
     project,
@@ -46,7 +47,7 @@ def test_pose_matrix_roll_and_yaw():
     np.testing.assert_allclose(transform(pts, T), [[0, -1, 0], [0, 0, -1], [1, 0, 0]], atol=1e-12)
 
 
-def _pair(yaw_deg, w=960, h=540, f=480.0, disp=20, flat_rows=0, seed=3):
+def _pair(yaw_deg, w=960, h=540, f=480.0, disp=20, flat_rows=0, band_noise=0.0, seed=3):
     rng = np.random.default_rng(seed)
     tex = gaussian_filter(rng.normal(size=(h, w + 200)), 1.5)
     v, u = np.mgrid[0:h, 0:w].astype(float)
@@ -57,7 +58,7 @@ def _pair(yaw_deg, w=960, h=540, f=480.0, disp=20, flat_rows=0, seed=3):
     out = []
     for im in (left, right):
         im = 128 + 60 * im / tex.std() + rng.normal(0, 1.5, im.shape)  # grey levels + sensor noise
-        im[:flat_rows] = 200  # textureless sky
+        im[:flat_rows] = 200 + rng.normal(0, band_noise, im[:flat_rows].shape)  # sky, optionally noisy
         out.append(np.clip(im, 0, 255).astype(np.uint8))
     return tuple(out)
 
@@ -73,3 +74,18 @@ def test_epipolar_check_ignores_textureless_patches():
     assert epipolar_row_error(*_pair(0.5, flat_rows=150)) > EPIPOLAR_FLAG_PX
     flat = np.full((540, 960), 90, np.uint8)
     assert math.isnan(epipolar_row_error(flat, flat))
+
+
+def test_epipolar_noisy_flat_band_not_flagged():
+    assert epipolar_row_error(*_pair(0.0, flat_rows=150, band_noise=5.0)) < 0.1
+    assert epipolar_row_error(*_pair(0.3, flat_rows=150, band_noise=5.0)) > EPIPOLAR_FLAG_PX
+
+
+def test_epipolar_check_verdicts():
+    err, kept, verdict = epipolar_check(*_pair(0.0))
+    assert (err < 0.1, kept > 0, verdict) == (True, True, "ok")
+    err, kept, verdict = epipolar_check(*_pair(0.5))
+    assert (err > EPIPOLAR_FLAG_PX, kept > 0, verdict) == (True, True, "flagged")
+    flat = np.full((540, 960), 90, np.uint8)
+    err, kept, verdict = epipolar_check(flat, flat)
+    assert math.isnan(err) and kept == 0 and verdict == "unchecked"
