@@ -139,8 +139,6 @@ def test_carla_sampler_one_town_per_block_and_same_coverage():
 
     first = run(0, block)
     assert len({sc.carla_route["town"] for sc in first}) == 1
-    towns = [run(w, block)[0].carla_route["town"] for w in range(4)]
-    assert len(set(towns)) == 4  # envs start in different towns
     seen = {(sc.carla_route["town"], sc.seed % 10) for sc in run(0, 4 * block * 20)}
     assert {t for t, _ in seen} == {"Town01", "Town02", "Town03_Opt", "Town05"}
     assert {j for _, j in seen} == set(range(10))  # every route of the old seed % 10 scheme is still drawn
@@ -148,7 +146,7 @@ def test_carla_sampler_one_town_per_block_and_same_coverage():
     assert [sc.seed for sc in run(1, 60)] == [sc.seed for sc in run(1, 60)]
 
 
-def test_carla_env_loads_each_map_once_per_block(fake_carla, monkeypatch):
+def _loads_over_resets(fake_carla, monkeypatch, mix, n):
     from functools import partial
 
     import hybrid_av.sim.carla_backend.sim as sim_mod
@@ -166,8 +164,37 @@ def test_carla_env_loads_each_map_once_per_block(fake_carla, monkeypatch):
         return real(wmap, start, goal, *a, **k)
 
     monkeypatch.setattr(sim_mod, "trace_waypoints", trace)
-    env = partial(_script().make_env, RewardConfig(), "carla", 2000, "nominal")()
-    for _ in range(6):
+    env = partial(_script().make_env, RewardConfig(), "carla", 2000, mix)()
+    for _ in range(n):
         env.reset()
     env.close()
-    assert fake_carla.load_world_calls <= 1
+    return fake_carla.load_world_calls
+
+
+def test_carla_env_loads_each_map_once_per_block(fake_carla, monkeypatch):
+    assert _loads_over_resets(fake_carla, monkeypatch, "nominal", 6) <= 1
+
+
+@pytest.mark.parametrize("mix", ["wet_curve", "merge_deadlock"])
+def test_ood_mix_stays_in_its_town(fake_carla, monkeypatch, mix):
+    assert _loads_over_resets(fake_carla, monkeypatch, mix, 50) <= 1
+
+
+def test_carla_nominal_route_weights_are_one_tenth():
+    from collections import Counter
+
+    from hybrid_av.rl.env import scenario_sampler
+
+    s, rng = scenario_sampler("nominal", "carla", 0, 25), np.random.default_rng(0)
+    c = Counter(s(rng).seed % 10 for _ in range(20000))
+    assert all(abs(c[j] / 20000 - 0.1) <= 0.01 for j in range(10))
+
+
+def test_carla_sampler_start_block_comes_from_rng():
+    from hybrid_av.rl.env import scenario_sampler
+
+    def first(seed):
+        return scenario_sampler("nominal", "carla", 0, 25)(np.random.default_rng(seed)).carla_route["town"]
+
+    assert len({first(i) for i in range(40)}) > 1  # rounds do not all start at the same block
+    assert first(3) == first(3)

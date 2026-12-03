@@ -154,122 +154,126 @@ def train_ppo(
     if cfg.total_steps > 0:
         envs_cls = gym.vector.AsyncVectorEnv if n > 1 else gym.vector.SyncVectorEnv
         envs = envs_cls(env_fns, autoreset_mode=gym.vector.AutoresetMode.SAME_STEP)
-        obs, _ = envs.reset(seed=[cfg.seed + i for i in range(n)])
-        # per-env running discounted return and its running variance (Welford) for reward scaling
-        disc, rn, rmean, rm2 = np.zeros(n), 0, 0.0, 0.0
-        ep_ret, ep_len = np.zeros(n), np.zeros(n)
-        # carried forward when no episode ends in an iteration
-        prev = {"ep_return_mean": 0.0, "ep_len_mean": 0.0, "completion_rate": 0.0, "collision_rate": 0.0}
-        step, it, t0, last_ckpt = 0, 0, time.time(), 0
-        T = cfg.n_steps
-        while step < cfg.total_steps:
-            O, U, LP, V = (
-                np.zeros((T, n, 24), np.float32),
-                np.zeros((T, n, 3), np.float32),
-                np.zeros((T, n)),
-                np.zeros((T, n)),
-            )
-            R, TERM, TRUNC, TV = (np.zeros((T, n)) for _ in range(4))
-            ends = []  # (return, length, completed, collided) of episodes finishing this iteration
-            for t in range(T):
-                o = torch.as_tensor(obs, dtype=torch.float32)
-                with torch.no_grad():
-                    u, logp = head.sample(o)
-                    v = critic(o)
-                obs, r, term, trunc, info = envs.step(torch.tanh(u).numpy())
-                O[t], U[t], LP[t], V[t] = o.numpy(), u.numpy(), logp.numpy(), v.numpy()
-                ep_ret += r
-                ep_len += 1
-                done = term | trunc
-                for i in np.flatnonzero(done):
-                    si = info["final_info"]["step_info"][i]
-                    ends.append(
-                        (ep_ret[i], ep_len[i], float(si.route_completed), float(si.collision != "none"))
-                    )
-                    ep_ret[i] = ep_len[i] = 0
-                if trunc.any():
-                    fo = torch.as_tensor(
-                        np.stack(info["final_obs"][np.flatnonzero(trunc)]), dtype=torch.float32
-                    )
-                    with torch.no_grad():
-                        TV[t, trunc] = critic(fo).numpy()
-                if cfg.reward_norm:
-                    disc = disc * cfg.gamma + r
-                    for x in disc:
-                        rn += 1
-                        d = x - rmean
-                        rmean += d / rn
-                        rm2 += d * (x - rmean)
-                    r = r / np.sqrt(rm2 / max(rn, 1) + 1e-8)
-                    disc[done] = 0.0
-                R[t], TERM[t], TRUNC[t] = r, term, trunc
-            step += T * n
-            it += 1
-            with torch.no_grad():
-                last_v = critic(torch.as_tensor(obs, dtype=torch.float32)).numpy()
-            adv, ret = compute_gae(R, V, TERM, TRUNC, last_v, TV, cfg.gamma, cfg.gae_lambda)
-            flat = lambda x: torch.as_tensor(x, dtype=torch.float32).reshape(T * n, *x.shape[2:])
-            data = {
-                "obs": flat(O),
-                "u": flat(U),
-                "logp_old": flat(LP),
-                "v_old": flat(V),
-                "adv": flat(adv),
-                "ret": flat(ret),
-            }
-            lr = cfg.lr * (1 - (step - T * n) / cfg.total_steps) if cfg.lr_schedule == "linear" else cfg.lr
-            for g in opt.param_groups:
-                g["lr"] = lr
-            warm = it <= cfg.critic_warmup_iters
-            stats = []
-            for _ in range(cfg.n_epochs):
-                perm = torch.randperm(T * n)
-                ep_stats = []
-                for b in perm.split(cfg.minibatch_size):
-                    loss, st = ppo_loss(head, critic, {k: v[b] for k, v in data.items()}, cfg)
-                    opt.zero_grad()
-                    loss.backward()
-                    if warm:
-                        for p in head.parameters():
-                            p.grad = None
-                    nn.utils.clip_grad_norm_(
-                        [p for g in opt.param_groups for p in g["params"] if p.grad is not None],
-                        cfg.max_grad_norm,
-                    )
-                    opt.step()
-                    ep_stats.append(st)
-                stats += ep_stats
-                if np.mean([s["approx_kl"] for s in ep_stats]) > cfg.target_kl:
-                    break
-            if ends:
-                e = np.mean(ends, axis=0)
-                prev = {
-                    "ep_return_mean": e[0],
-                    "ep_len_mean": e[1],
-                    "completion_rate": e[2],
-                    "collision_rate": e[3],
-                }
-            m = {
-                k: float(np.mean([s[k] for s in stats]))
-                for k in ("approx_kl", "clip_frac", "entropy", "value_loss")
-            }
-            row = [
-                step,
-                time.time() - t0,
-                *prev.values(),
-                m["approx_kl"],
-                m["clip_frac"],
-                m["entropy"],
-                m["value_loss"],
-            ]
-            with log_path.open("a") as f:
-                f.write(",".join(str(x) for x in row) + "\n")
-            if cfg.checkpoint_every and step // cfg.checkpoint_every > last_ckpt // cfg.checkpoint_every:
-                save_policy(
-                    policy, out_dir / "checkpoints" / f"actor_{step}.pt", {"step": step, "seed": cfg.seed}
+        try:
+            obs, _ = envs.reset(seed=[cfg.seed + i for i in range(n)])
+            # per-env running discounted return and its running variance (Welford) for reward scaling
+            disc, rn, rmean, rm2 = np.zeros(n), 0, 0.0, 0.0
+            ep_ret, ep_len = np.zeros(n), np.zeros(n)
+            # carried forward when no episode ends in an iteration
+            prev = {"ep_return_mean": 0.0, "ep_len_mean": 0.0, "completion_rate": 0.0, "collision_rate": 0.0}
+            step, it, t0, last_ckpt = 0, 0, time.time(), 0
+            T = cfg.n_steps
+            while step < cfg.total_steps:
+                O, U, LP, V = (
+                    np.zeros((T, n, 24), np.float32),
+                    np.zeros((T, n, 3), np.float32),
+                    np.zeros((T, n)),
+                    np.zeros((T, n)),
                 )
-                torch.save(critic.state_dict(), out_dir / f"critic_{step}.pt")
-            last_ckpt = step
-        envs.close()
+                R, TERM, TRUNC, TV = (np.zeros((T, n)) for _ in range(4))
+                ends = []  # (return, length, completed, collided) of episodes finishing this iteration
+                for t in range(T):
+                    o = torch.as_tensor(obs, dtype=torch.float32)
+                    with torch.no_grad():
+                        u, logp = head.sample(o)
+                        v = critic(o)
+                    obs, r, term, trunc, info = envs.step(torch.tanh(u).numpy())
+                    O[t], U[t], LP[t], V[t] = o.numpy(), u.numpy(), logp.numpy(), v.numpy()
+                    ep_ret += r
+                    ep_len += 1
+                    done = term | trunc
+                    for i in np.flatnonzero(done):
+                        si = info["final_info"]["step_info"][i]
+                        ends.append(
+                            (ep_ret[i], ep_len[i], float(si.route_completed), float(si.collision != "none"))
+                        )
+                        ep_ret[i] = ep_len[i] = 0
+                    if trunc.any():
+                        fo = torch.as_tensor(
+                            np.stack(info["final_obs"][np.flatnonzero(trunc)]), dtype=torch.float32
+                        )
+                        with torch.no_grad():
+                            TV[t, trunc] = critic(fo).numpy()
+                    if cfg.reward_norm:
+                        disc = disc * cfg.gamma + r
+                        for x in disc:
+                            rn += 1
+                            d = x - rmean
+                            rmean += d / rn
+                            rm2 += d * (x - rmean)
+                        r = r / np.sqrt(rm2 / max(rn, 1) + 1e-8)
+                        disc[done] = 0.0
+                    R[t], TERM[t], TRUNC[t] = r, term, trunc
+                step += T * n
+                it += 1
+                with torch.no_grad():
+                    last_v = critic(torch.as_tensor(obs, dtype=torch.float32)).numpy()
+                adv, ret = compute_gae(R, V, TERM, TRUNC, last_v, TV, cfg.gamma, cfg.gae_lambda)
+                flat = lambda x: torch.as_tensor(x, dtype=torch.float32).reshape(T * n, *x.shape[2:])
+                data = {
+                    "obs": flat(O),
+                    "u": flat(U),
+                    "logp_old": flat(LP),
+                    "v_old": flat(V),
+                    "adv": flat(adv),
+                    "ret": flat(ret),
+                }
+                lr = (
+                    cfg.lr * (1 - (step - T * n) / cfg.total_steps) if cfg.lr_schedule == "linear" else cfg.lr
+                )
+                for g in opt.param_groups:
+                    g["lr"] = lr
+                warm = it <= cfg.critic_warmup_iters
+                stats = []
+                for _ in range(cfg.n_epochs):
+                    perm = torch.randperm(T * n)
+                    ep_stats = []
+                    for b in perm.split(cfg.minibatch_size):
+                        loss, st = ppo_loss(head, critic, {k: v[b] for k, v in data.items()}, cfg)
+                        opt.zero_grad()
+                        loss.backward()
+                        if warm:
+                            for p in head.parameters():
+                                p.grad = None
+                        nn.utils.clip_grad_norm_(
+                            [p for g in opt.param_groups for p in g["params"] if p.grad is not None],
+                            cfg.max_grad_norm,
+                        )
+                        opt.step()
+                        ep_stats.append(st)
+                    stats += ep_stats
+                    if np.mean([s["approx_kl"] for s in ep_stats]) > cfg.target_kl:
+                        break
+                if ends:
+                    e = np.mean(ends, axis=0)
+                    prev = {
+                        "ep_return_mean": e[0],
+                        "ep_len_mean": e[1],
+                        "completion_rate": e[2],
+                        "collision_rate": e[3],
+                    }
+                m = {
+                    k: float(np.mean([s[k] for s in stats]))
+                    for k in ("approx_kl", "clip_frac", "entropy", "value_loss")
+                }
+                row = [
+                    step,
+                    time.time() - t0,
+                    *prev.values(),
+                    m["approx_kl"],
+                    m["clip_frac"],
+                    m["entropy"],
+                    m["value_loss"],
+                ]
+                with log_path.open("a") as f:
+                    f.write(",".join(str(x) for x in row) + "\n")
+                if cfg.checkpoint_every and step // cfg.checkpoint_every > last_ckpt // cfg.checkpoint_every:
+                    save_policy(
+                        policy, out_dir / "checkpoints" / f"actor_{step}.pt", {"step": step, "seed": cfg.seed}
+                    )
+                    torch.save(critic.state_dict(), out_dir / f"critic_{step}.pt")
+                last_ckpt = step
+        finally:
+            envs.close()
     save_policy(policy, out_dir / "actor_final.pt", {"step": cfg.total_steps, "seed": cfg.seed})
     return policy
