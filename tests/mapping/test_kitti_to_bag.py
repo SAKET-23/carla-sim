@@ -2,6 +2,7 @@ import importlib.util
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -137,10 +138,33 @@ def test_synth_time_monotonic_within_sweep(tmp_path):
     assert np.all(np.diff(c["time"][np.argsort(az, kind="stable")]) >= 0)
 
 
+def test_synth_ring_zero_is_top_beam(tmp_path):
+    kd, _ = make_kitti_fixture(tmp_path / "k", n_points=500)
+    bag = tmp_path / "bag"
+    _load().kitti_to_bag(kd, "00", bag, synth_time=True)
+    c = _cloud(_read(bag, "/kitti/velo/pointcloud")[0])
+    elev = np.arctan2(c["z"], np.hypot(c["x"], c["y"]))
+    assert c["ring"][np.argmax(elev)] == 0  # CARLA convention: ring 0 is the top laser
+    assert c["ring"][np.argmin(elev)] == 63
+
+
+def test_tf_static_is_transient_local(tmp_path):
+    from rosbags.interfaces import QosDurability
+    from rosbags.rosbag2 import Reader
+
+    kd, _ = make_kitti_fixture(tmp_path / "k")
+    bag = tmp_path / "bag"
+    _load().kitti_to_bag(kd, "00", bag)
+    with Reader(bag) as rd:
+        (conn,) = [c for c in rd.connections if c.topic == "/tf_static"]
+    assert conn.ext.offered_qos_profiles[0].durability == QosDurability.TRANSIENT_LOCAL
+
+
 def test_cli_help_mentions_synthetic_time():
     out = subprocess.run([sys.executable, str(SCRIPT), "--help"], check=False, capture_output=True, text=True)
     assert out.returncode == 0
     assert "synthetic" in out.stdout.lower()
+    assert "counter-clockwise" in out.stdout
 
 
 @pytest.mark.ros
@@ -153,3 +177,21 @@ def test_bag_readable_by_ros2bag(tmp_path):
     out = subprocess.run(["ros2", "bag", "info", str(bag)], check=False, capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert "/kitti/velo/pointcloud" in out.stdout and "Count: 5" in out.stdout
+    # a late transient_local subscriber (tf2's static listener) must get the transform during play
+    sub = (
+        "import rclpy;from rclpy.node import Node;from rclpy.qos import *;from tf2_msgs.msg import TFMessage;"
+        "rclpy.init();n=Node('s');g=[];q=QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL,"
+        "reliability=ReliabilityPolicy.RELIABLE);n.create_subscription(TFMessage,'/tf_static',g.append,q);"
+        "import time;t=time.time()\nwhile not g and time.time()-t<15: rclpy.spin_once(n,timeout_sec=0.1)\n"
+        "print('GOT' if g else 'NONE')"
+    )
+    play = subprocess.Popen(
+        ["ros2", "bag", "play", "--loop", str(bag)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    try:
+        time.sleep(1.0)
+        got = subprocess.run(["python3", "-c", sub], check=False, capture_output=True, text=True, timeout=60)
+    finally:
+        play.kill()
+        play.wait()
+    assert "GOT" in got.stdout, got.stdout + got.stderr

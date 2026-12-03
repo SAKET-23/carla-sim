@@ -45,18 +45,19 @@ def _read_tr(calib: Path) -> np.ndarray:
 
 
 def _synth(pts: np.ndarray) -> np.ndarray:
-    """Add `ring` (from elevation, 64 beams over -24.8..2 deg) and `time` (from azimuth) to xyzi points."""
+    """Add `ring` (from elevation, 64 beams, ring 0 = +2 deg top, 63 = -24.8 deg) and `time` (from azimuth) to xyzi points."""
     out = np.zeros(len(pts), LIDAR_DTYPE)
     for n in XYZI.names:
         out[n] = pts[n]
     r = np.hypot(pts["x"], pts["y"])
     elev = np.degrees(np.arctan2(pts["z"], r))
-    out["ring"] = np.clip(np.round((elev + 24.8) / 26.8 * 63), 0, 63)
+    out["ring"] = np.clip(np.round((2.0 - elev) / 26.8 * 63), 0, 63)
     out["time"] = np.mod(np.arctan2(pts["y"], pts["x"]), 2 * np.pi) / (2 * np.pi) * SWEEP_S * (1 - 1e-6)
     return out
 
 
 def kitti_to_bag(kitti_dir: Path, seq: str, out_bag: Path, *, synth_time: bool = False) -> None:
+    from rosbags.interfaces import Qos, QosDurability, QosHistory, QosLiveliness, QosReliability, QosTime
     from rosbags.rosbag2 import Writer
     from rosbags.typesys import Stores, get_typestore
 
@@ -81,11 +82,16 @@ def kitti_to_bag(kitti_dir: Path, seq: str, out_bag: Path, *, synth_time: bool =
         for n in dtype.names
     ]
     out_bag.parent.mkdir(parents=True, exist_ok=True)
-    with Writer(out_bag, version=9) as w:
+    with Writer(out_bag, version=8) as w:
         c_pc = w.add_connection("/kitti/velo/pointcloud", "sensor_msgs/msg/PointCloud2", typestore=ts)
         c_od = w.add_connection("/kitti/gtruth/odom", "nav_msgs/msg/Odometry", typestore=ts)
-        # shortcut: /tf_static has no transient-local QoS profile, so a late `ros2 bag play` subscriber may miss it
-        c_tf = w.add_connection("/tf_static", "tf2_msgs/msg/TFMessage", typestore=ts)
+        latched = Qos(
+            QosHistory.KEEP_LAST, 1, QosReliability.RELIABLE, QosDurability.TRANSIENT_LOCAL,
+            QosTime(0, 0), QosTime(0, 0), QosLiveliness.AUTOMATIC, QosTime(0, 0), False,
+        )  # fmt: skip
+        c_tf = w.add_connection(
+            "/tf_static", "tf2_msgs/msg/TFMessage", typestore=ts, offered_qos_profiles=[latched]
+        )
 
         def header(t_ns, frame):
             return T["std_msgs/msg/Header"](
@@ -130,16 +136,13 @@ def kitti_to_bag(kitti_dir: Path, seq: str, out_bag: Path, *, synth_time: bool =
                 ),
             )
             w.write(c_od, t_ns, ts.serialize_cdr(odom, "nav_msgs/msg/Odometry"))
-    # Humble's `ros2 bag` parses offered_qos_profiles as a string; rosbags writes a list
-    meta = out_bag / "metadata.yaml"
-    meta.write_text(meta.read_text().replace("offered_qos_profiles: []", "offered_qos_profiles: ''"))
 
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(
         description=__doc__
         + "\nKITTI has no per-point time: --synth-time adds a synthetic `time` (from azimuth, within a 0.1 s "
-        "sweep) and an approximate `ring` (from elevation angle), only to exercise deskew code.",
+        "sweep, increasing counter-clockwise from +x; a real HDL-64 spins clockwise with the seam behind the car) and an approximate `ring` (from elevation angle, ring 0 = top beam at +2 deg like CARLA), only to exercise deskew code.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--kitti", type=Path, required=True)
