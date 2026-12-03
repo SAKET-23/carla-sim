@@ -98,7 +98,7 @@ class ActorManager:
                     v = p["speed"]
                 x, y, psi, nx, ny = self._pose(p["s"], st[1])
                 out.append(self._obj(a.id, a.cls, x, y, psi, _PED, -p["side"] * v * nx, -p["side"] * v * ny))
-            elif a.kind == "parked":
+            elif a.kind in ("parked", "static_obstacle"):
                 x, y, psi, _, _ = self._pose(p["s"], p["lateral"])
                 out.append(self._obj(a.id, a.cls, x, y, psi, (p["length"], p["width"], _CAR[2]), 0.0, 0.0))
             elif a.kind == "cross_stream":

@@ -20,7 +20,7 @@ class ScriptedActor:
 
     id: int
     cls: ObjectClass
-    kind: Literal["lead", "cross_stream", "pedestrian_crossing", "parked"]
+    kind: Literal["lead", "cross_stream", "pedestrian_crossing", "parked", "idm_vehicle", "static_obstacle"]
     params: dict[str, float]  # documented per kind in scenarios.md
 
 
@@ -47,6 +47,7 @@ class Scenario:
     time_limit: float  # s
     ego_start_speed: float
     base_roughness: float = 0.0  # LAST: surface_roughness outside wet zones (state-vector.md slot 7)
+    lanes: tuple[int, int] = (0, 0)  # same-direction lanes (left, right) beside the route lane
 
 
 @dataclass(frozen=True, slots=True)
