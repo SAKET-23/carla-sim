@@ -178,7 +178,13 @@ def main() -> None:
             "params": params,
             "mpc": mpc,
             "ref": ref,
-            "args": {"family": a.family, "seed": a.seed, "source": a.source, "backend": a.backend, "policy_hash": phash},
+            "args": {
+                "family": a.family,
+                "seed": a.seed,
+                "source": a.source,
+                "backend": a.backend,
+                "policy_hash": phash,
+            },
         },
         root=a.out,
     )
