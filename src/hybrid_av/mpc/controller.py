@@ -20,6 +20,22 @@ _LOCK_DELTA = 0.01  # rad, steering bound while a yield row is in slack (spec mo
 _NO_LIMIT = 1e10  # OSQP rejects time_limit <= 0; this is its own default, i.e. disabled
 
 
+def _yield_unavoidable(H, yield_slots, x0, a_dec, dt) -> bool:
+    """True if some yield row is violated even under full braking from x0 (so its slack will be positive).
+    Predicted before the solve, so steering is locked in that same tick; a QP re-solve does not converge reliably."""
+    v = x0[0]
+    tau = (np.arange(len(H)) + 1) * dt
+    gone = np.where(
+        tau < v / a_dec, v * tau - 0.5 * a_dec * tau**2, 0.5 * v * v / a_dec
+    )  # progress under full braking
+    for j in yield_slots:
+        a, b, rhs = H[:, j, 0], H[:, j, 1], H[:, j, 2]
+        used = (a != 0.0) | (b != 0.0)  # unused rows are [0, 0, 1]
+        if np.any(used & (gone * np.hypot(a, b) > rhs - a * x0[3] - b * x0[4])):
+            return True
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class MPCConfig:
     N: int = 20  # horizon steps
@@ -170,8 +186,10 @@ class BicycleMPC:
             specs = specs_from_reference(ref, obstacles, t_nodes, c, p.length, p.width)
             H = spec_rows(specs, ref, obstacles, t_nodes[0], t_nodes, p.length, p.width, c)
             yield_slots = [j for j, sp in enumerate(specs[: c.max_obstacles]) if sp.kind == "yield"]
-            lock_steer = self._brake_next
-            brake_request = brake_request or lock_steer
+            # the latch dies with its yield spec
+            latched = self._brake_next and bool(yield_slots)
+            lock_steer = latched or _yield_unavoidable(H, yield_slots, x0, min(-c.ax_min, fric[2][0]), c.dt)
+            brake_request = brake_request or latched
         else:
             H = obstacle_halfplanes(x_bar, obstacles, p.length, p.width, c, c.dt)
         Pm, q, Acon, l, u = qp.build(A, B, cc, x0, ref, self._u_applied, fric, H, brake_request)
@@ -194,6 +212,7 @@ class BicycleMPC:
             self._plan_u = z[qp.iu0 : qp.sf0].reshape(N, 2)
             sf, so = z[qp.sf0 : qp.so0], z[qp.so0 :]
             sf_max, so_max, cost = float(sf.max()), float(so.max()), self._cost
+            self._brake_next = False  # the planned-stop latch needs a yield row in slack on this very tick
             if yield_slots:
                 y_slack = float(so.reshape(N, -1)[:, yield_slots].max())
                 self._brake_next = y_slack > c.yield_slack_brake
