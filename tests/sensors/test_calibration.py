@@ -39,18 +39,37 @@ def test_pose_matrix_yaw_90():
     assert T.shape == (4, 4)
 
 
-def _pair(yaw_deg, w=960, h=540, f=480.0, disp=20):
-    rng = np.random.default_rng(3)
+def test_pose_matrix_roll_and_yaw():
+    # rig.py _OPTICAL: roll -90, yaw -90 (Rz @ Ry @ Rx): optical x->-y, y->-z, z->x of the body frame
+    T = pose_matrix(0.0, 0.0, 0.0, -math.pi / 2, 0.0, -math.pi / 2)
+    pts = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    np.testing.assert_allclose(transform(pts, T), [[0, -1, 0], [0, 0, -1], [1, 0, 0]], atol=1e-12)
+
+
+def _pair(yaw_deg, w=960, h=540, f=480.0, disp=20, flat_rows=0, seed=3):
+    rng = np.random.default_rng(seed)
     tex = gaussian_filter(rng.normal(size=(h, w + 200)), 1.5)
     v, u = np.mgrid[0:h, 0:w].astype(float)
     left = map_coordinates(tex, [v, u + 100], order=3)
     theta = math.radians(yaw_deg)
     dv = (u - w / 2) * (v - h / 2) * theta / f  # vertical shift of a yaw error
     right = map_coordinates(tex, [v + dv, u + 100 + disp], order=3)
-    return left, right
+    out = []
+    for im in (left, right):
+        im = 128 + 60 * im / tex.std() + rng.normal(0, 1.5, im.shape)  # grey levels + sensor noise
+        im[:flat_rows] = 200  # textureless sky
+        out.append(np.clip(im, 0, 255).astype(np.uint8))
+    return tuple(out)
 
 
 def test_epipolar_check_flags_yaw_error():
     assert epipolar_row_error(*_pair(0.0)) < 0.1
     assert epipolar_row_error(*_pair(0.5)) > EPIPOLAR_FLAG_PX
     assert epipolar_row_error(*_pair(0.3)) > EPIPOLAR_FLAG_PX
+
+
+def test_epipolar_check_ignores_textureless_patches():
+    assert epipolar_row_error(*_pair(0.0, flat_rows=150)) < 0.1
+    assert epipolar_row_error(*_pair(0.5, flat_rows=150)) > EPIPOLAR_FLAG_PX
+    flat = np.full((540, 960), 90, np.uint8)
+    assert math.isnan(epipolar_row_error(flat, flat))

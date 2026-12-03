@@ -63,7 +63,8 @@ def pose_matrix(x: float, y: float, z: float, roll: float, pitch: float, yaw: fl
 
 def epipolar_row_error(left: np.ndarray, right: np.ndarray) -> float:
     """RMS vertical offset (px) of left patches matched in the right image: 15x15 patches on a 12x7 grid,
-    SAD over dx in [0, 96] (right patch at x - dx) and dy in [-6, 6], dy refined by a parabola."""
+    SAD over dx in [0, 96] (right patch at x - dx) and dy in [-6, 6], dy refined by a parabola.
+    Textureless patches (grey-level std < 4, e.g. sky) have no unique match and are skipped; returns NaN if none is left."""
     L, R = (a.mean(2) if a.ndim == 3 else a for a in (np.asarray(left, float), np.asarray(right, float)))
     h, w = L.shape
     half, dxmax, dymax = 7, 96, 6
@@ -73,6 +74,8 @@ def epipolar_row_error(left: np.ndarray, right: np.ndarray) -> float:
     for y in ys:
         for x in xs:
             patch = L[y - half : y + half + 1, x - half : x + half + 1]
+            if patch.std() < 4:
+                continue
             region = R[y - half - dymax : y + half + dymax + 1, x - half - dxmax : x + half + 1]
             win = sliding_window_view(
                 region, (15, 15)
@@ -86,4 +89,4 @@ def epipolar_row_error(left: np.ndarray, right: np.ndarray) -> float:
                 if den > 0:
                     dy += 0.5 * (s0 - s2) / den
             dys.append(dy)
-    return float(np.sqrt(np.mean(np.square(dys))))
+    return float(np.sqrt(np.mean(np.square(dys)))) if dys else float("nan")
