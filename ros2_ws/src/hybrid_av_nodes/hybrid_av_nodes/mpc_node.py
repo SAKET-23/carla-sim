@@ -29,6 +29,7 @@ from hybrid_av.types import PolicyAction as LibAction
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
 from hybrid_av_nodes import convert as C
+from hybrid_av_nodes.health import attach_health
 from hybrid_av_nodes.mpc_core import MpcCore
 from hybrid_av_nodes.stamp_sync import StampSync
 from hybrid_av_nodes.tick_loop import StampMailbox
@@ -70,6 +71,7 @@ class MpcNode(Node):
         self.late_actions = 0
         self.t_first: float | None = None
         self.have_route = False
+        self.health = attach_health(self)
 
         reliable = lambda depth: QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=depth)
         ego_topic, objects_topic = _INPUTS[self.mode]
@@ -123,6 +125,10 @@ class MpcNode(Node):
             self.get_logger().warning("policy/command peers not matched in time; ticking anyway")
 
     def _on_set(self, t: float, s: dict) -> None:
+        with self.health.measure(s["ego"].header.stamp) as call:
+            self._step(t, s, call)
+
+    def _step(self, t: float, s: dict, call) -> None:
         obs = Observation(
             C.ego_from_odometry(s["ego"], self.unwrap),
             C.objects_from_track_array(s["objects"]),
@@ -132,7 +138,9 @@ class MpcNode(Node):
         )
         if self.t_first is None:
             self.t_first = t
+            w0 = time.perf_counter()
             self._wait_for_peers()
+            call.exclude(time.perf_counter() - w0)
         tick = round((t - self.t_first) / self.dt)
         frame = self.core.features(obs)
         stamp = s["ego"].header.stamp
@@ -145,7 +153,9 @@ class MpcNode(Node):
         C.fill_features(fm, frame, self.mode)
         self.features_pub.publish(fm)
         if self.core.needs_action(tick):
+            w0 = time.perf_counter()
             a = self.actions.wait_for(t, self.action_timeout)
+            call.exclude(time.perf_counter() - w0)
             if a is None:
                 self.late_actions += 1
                 self.get_logger().warning(f"late policy action at t={t:.2f}; holding the previous one")

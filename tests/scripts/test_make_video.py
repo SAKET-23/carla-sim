@@ -121,3 +121,140 @@ def test_hud_draws_left_steer():
     tr["steer"] = tr["steer"] * 0 - 0.4  # left steer: the bar runs leftwards from the centre
     out = mv.draw_hud(Image.new("RGB", (320, 180)), tr, 2, "route", "done")
     assert out.size == (320, 180)
+
+
+_BG = (24, 24, 28)
+
+
+def _lite_trace(n=40, actor_ahead=10.0):
+    z = np.zeros(n)
+    tr = {"t": np.arange(n) * 0.05, "x": np.arange(n) * 0.5, "y": z.copy(), "psi": z.copy(), "vx": z + 10,
+          "steer": z + 0.1, "brake": z, "cross_track": z + 0.3,
+          "route_xy": np.column_stack([np.linspace(-20, 80, 100), np.zeros(100)])}  # fmt: skip
+    tr["actors_xy"] = np.stack([tr["x"] + actor_ahead, z + 0.0], axis=-1)[:, None, :]
+    tr["actors_yaw"] = z[:, None]
+    tr["actors_lw"] = np.broadcast_to([4.5, 1.9], (n, 1, 2)).copy()
+    return tr
+
+
+def _pixels(img, color):
+    return np.argwhere((np.asarray(img) == color).all(axis=2))  # (row, col)
+
+
+def test_render_litesim_frame_shape_and_nonblank():
+    img = mv.render_litesim_frame(_lite_trace(), 5)
+    a = np.asarray(img)
+    assert img.size == (720, 720) and (a != _BG).any(axis=2).mean() > 0.01
+
+
+def test_ego_box_centre_sits_behind_cg_at_screen_centre():
+    ys, xs = _pixels(mv.render_litesim_frame(_lite_trace(), 5), mv.EGO_COLOR).T
+    assert abs(ys.mean() - (360 + 0.65 * 12)) < 6 and abs(xs.mean() - 360) < 6 and len(ys) > 200
+
+
+def test_actor_drawn_at_relative_position():
+    ys, xs = _pixels(mv.render_litesim_frame(_lite_trace(), 5), mv.ACTOR_COLOR).T
+    assert abs(xs.mean() - 360) <= 3 and abs(ys.mean() - (360 - 10 * 720 / 60)) <= 3
+
+
+def test_litesim_frame_without_actor_keys():
+    tr = {k: v for k, v in _lite_trace().items() if not k.startswith("actors")}
+    assert mv.render_litesim_frame(tr, 0, size=240).size == (240, 240)
+
+
+@pytest.mark.skipif(not Path(mv.FFMPEG).exists(), reason="no ffmpeg")
+def test_litesim_cli_writes_mp4(tmp_path):
+    np.savez(tmp_path / "trace.npz", **_lite_trace(40))
+    out = tmp_path / "o.mp4"
+    mv.main(["--litesim", str(tmp_path / "trace.npz"), "--out", str(out)])
+    assert out.stat().st_size > 1000
+
+
+def test_actor_left_of_rotated_ego_is_left_and_wide():
+    n = 5
+    tr = _lite_trace(n)
+    psi = 0.7
+    tr["x"], tr["y"], tr["psi"] = np.zeros(n), np.zeros(n), np.full(n, psi)
+    left = 10 * np.array([-np.sin(psi), np.cos(psi)])  # 10 m to the ego's left
+    tr["actors_xy"] = np.broadcast_to(left, (n, 1, 2)).copy()
+    tr["actors_yaw"] = np.full((n, 1), psi + np.pi / 2)
+    tr["actors_lw"] = np.broadcast_to([8.0, 1.0], (n, 1, 2)).copy()
+    ys, xs = _pixels(mv.render_litesim_frame(tr, 2), mv.ACTOR_COLOR).T
+    assert abs(xs.mean() - (360 - 120)) <= 3 and abs(ys.mean() - 360) <= 3
+    assert abs(np.ptp(xs) - 96) <= 4 and abs(np.ptp(ys) - 12) <= 4
+
+
+@pytest.mark.parametrize("n", [20, 21])
+def test_litesim_frames_always_include_last_tick(n):
+    assert mv.litesim_ticks(n, 2)[-1] == n - 1
+
+
+def test_infraction_banner_persists_after_first_infraction():
+    tr = _lite_trace(10)
+    inf = np.zeros(10, np.int8)
+    inf[6] = 1
+    tr["infraction"] = inf
+    red = lambda i: (np.asarray(mv.render_litesim_frame(tr, i)) == (255, 80, 80)).all(axis=2).sum()
+    assert red(5) == 0 and red(6) > 0 and red(9) > 0
+
+
+def test_outcome_label(tmp_path):
+    def label(**kw):
+        m = {"infractions": {"collision_vehicle": 0, "timeout": 0, "blocked": 0}, "deadlock": False,
+             "route_completion": 1.0}  # fmt: skip
+        m["infractions"].update(kw.pop("inf", {}))
+        m.update(kw)
+        (tmp_path / "metrics.json").write_text(json.dumps(m))
+        return mv.outcome_label(tmp_path / "trace.npz")
+
+    assert label() == "ROUTE DONE"
+    assert label(inf={"collision_vehicle": 1}) == "COLLISION"
+    assert label(deadlock=True, route_completion=0.3) == "DEADLOCK"
+    assert label(inf={"timeout": 1}, route_completion=0.3) == "TIMEOUT"
+    assert mv.outcome_label(tmp_path / "nope" / "trace.npz") is None
+
+
+def test_outcome_banner_on_last_frame():
+    tr = _lite_trace(10)
+    img = np.asarray(mv.render_litesim_frame(tr, 9, outcome="COLLISION"))
+    assert (img == (255, 80, 80)).all(axis=2).sum() > 0
+    assert (np.asarray(mv.render_litesim_frame(tr, 8)) == (255, 80, 80)).all(axis=2).sum() == 0
+
+
+def test_steer_label_has_direction():
+    tr = _lite_trace(3)
+    tr["steer"] = tr["steer"] * 0 - 0.48
+    assert mv.steer_text(-0.48) == "steer -0.48 (L)" and mv.steer_text(0.3) == "steer +0.30 (R)"
+
+
+def test_ego_box_drawn_from_trace_geometry():
+    tr = _lite_trace(3)
+    tr["actors_xy"] = tr["actors_xy"][:, :0]  # ego only
+    tr["ego_box"] = np.array([4.7, 1.9, -0.65])
+    size, k = 720, 720 / 60.0
+    ys, xs = _pixels(mv.render_litesim_frame(tr, 1, size=size), mv.EGO_COLOR).T
+    assert abs((ys.max() - ys.min() + 1) / k - 4.7) < 0.15  # heading up: length is vertical
+    assert abs((xs.max() - xs.min() + 1) / k - 1.9) < 0.15
+    assert abs((ys.max() + ys.min()) / 2 - (size / 2 + 0.65 * k)) < 1.5  # centre sits behind the CG
+
+
+def test_final_row_appended_for_contact_pose():
+    tr = _lite_trace(5)
+    tr["final_pose"] = np.array([9.9, 3.0, 1.0, 0.1])  # t, x, y, psi
+    tr["final_actors_xy"], tr["final_actors_yaw"] = np.array([[13.0, 1.0]]), np.array([0.0])
+    tr["final_actors_lw"] = np.array([[4.5, 1.9]])
+    out = mv.with_final_row(tr)
+    assert len(out["t"]) == 6 and out["actors_xy"].shape == (6, 1, 2)
+    assert (out["x"][-1], out["y"][-1], out["psi"][-1], out["t"][-1]) == (3.0, 1.0, 0.1, 9.9)
+    assert tuple(out["actors_xy"][-1, 0]) == (13.0, 1.0) and out["x"][4] == tr["x"][4]
+    assert len(mv.with_final_row(_lite_trace(5))["t"]) == 5  # old traces pass through
+
+
+def test_outcome_colour_green_when_done_red_otherwise():
+    tr = _lite_trace(3)
+    count = lambda text, col: (
+        (np.asarray(mv.render_litesim_frame(tr, 2, outcome=text)) == col).all(axis=2).sum()
+    )
+    assert count("ROUTE DONE", (80, 220, 100)) > 0 and count("ROUTE DONE", (255, 80, 80)) == 0
+    for text in ("COLLISION", "DEADLOCK", "TIMEOUT", "BLOCKED", "ROUTE INCOMPLETE"):
+        assert count(text, (255, 80, 80)) > 0 and count(text, (80, 220, 100)) == 0

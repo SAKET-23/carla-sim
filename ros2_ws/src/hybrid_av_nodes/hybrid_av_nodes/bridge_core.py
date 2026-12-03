@@ -20,14 +20,16 @@ def semantic_tags(raw: bytes, w: int, h: int) -> np.ndarray:
     return np.ascontiguousarray(np.frombuffer(raw, np.uint8).reshape(h, w, 4)[:, :, 2])
 
 
-def camera_info(w: int, h: int, fov_deg: float) -> dict:
+def camera_info(
+    w: int, h: int, fov_deg: float, tx: float = 0.0
+) -> dict:  # tx: P[0,3] = -fx * baseline (right camera)
     f = w / (2.0 * math.tan(math.radians(fov_deg) / 2.0))  # square pixels, principal point at the centre
     cx, cy = w / 2.0, h / 2.0
     return {
         "width": w, "height": h, "distortion_model": "plumb_bob", "d": [0.0] * 5,
         "k": [f, 0.0, cx, 0.0, f, cy, 0.0, 0.0, 1.0],
         "r": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        "p": [f, 0.0, cx, 0.0, 0.0, f, cy, 0.0, 0.0, 0.0, 1.0, 0.0],
+        "p": [f, 0.0, cx, tx, 0.0, f, cy, 0.0, 0.0, 0.0, 1.0, 0.0],
     }  # fmt: skip
 
 

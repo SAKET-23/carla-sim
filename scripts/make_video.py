@@ -104,6 +104,134 @@ def draw_hud(
     return img.convert("RGB")
 
 
+EGO_COLOR, ACTOR_COLOR = (60, 200, 90), (255, 140, 0)
+_EGO_BOX = (
+    4.7,
+    1.9,
+    -0.65,
+)  # m, fallback for traces without `ego_box` (length, width, centre offset from CG)
+GREEN, RED = (80, 220, 100), (255, 80, 80)
+
+
+def _box(cx, cy, yaw, length, width):
+    """Corners (4, 2) of an oriented box in a frame where yaw is measured from +x."""
+    c, s = np.cos(yaw), np.sin(yaw)
+    pts = np.array([[1, 1], [1, -1], [-1, -1], [-1, 1]]) * (length / 2, width / 2)
+    return np.column_stack([cx + c * pts[:, 0] - s * pts[:, 1], cy + s * pts[:, 0] + c * pts[:, 1]])
+
+
+def steer_text(v: float) -> str:
+    """trace `steer` is normalised [-1, 1], positive = right."""
+    return f"steer {v:+.2f} ({'R' if v > 0 else 'L' if v < 0 else '-'})"
+
+
+def outcome_label(trace_path: Path) -> str | None:
+    """Run outcome from the metrics.json next to the trace (None if absent)."""
+    try:
+        m = json.loads((trace_path.parent / "metrics.json").read_text())
+    except OSError:
+        return None
+    inf = m.get("infractions", {})
+    if any(v for k, v in inf.items() if k.startswith("collision")):
+        return "COLLISION"
+    if m.get("deadlock"):
+        return "DEADLOCK"
+    if inf.get("timeout"):
+        return "TIMEOUT"
+    if inf.get("blocked"):
+        return "BLOCKED"
+    return "ROUTE DONE" if m.get("route_completion", 0) >= 0.99 else "ROUTE INCOMPLETE"
+
+
+def with_final_row(trace) -> dict:
+    """Append the post-step contact pose (trace `final_*` keys) as one extra row; no-op for older traces."""
+    tr = dict(trace)
+    if "final_pose" not in tr:
+        return tr
+    t, x, y, psi = tr["final_pose"]
+    for key, v in (("t", t), ("x", x), ("y", y), ("psi", psi)):
+        tr[key] = np.append(tr[key], v)
+    n = len(tr["x"]) - 1
+    for key in ("vx", "steer", "brake", "cross_track", "infraction"):
+        if key in tr:
+            tr[key] = np.append(tr[key], tr[key][-1])
+    for key in ("actors_xy", "actors_yaw", "actors_lw"):
+        if key in tr and f"final_{key}" in tr:
+            tr[key] = np.concatenate([tr[key][:n], tr[f"final_{key}"][None]])
+    return tr
+
+
+def litesim_ticks(n: int, every: int) -> list[int]:
+    """Every `every`-th tick plus always the last one (collisions are the last row)."""
+    return sorted({*range(0, n, every), n - 1})
+
+
+def render_litesim_frame(
+    trace, i: int, size: int = 720, span_m: float = 60.0, outcome: str | None = None
+) -> Image.Image:
+    """Ego-centred top-down view of trace row `i`: ego heading is up, `span_m` metres across."""
+    k = size / span_m
+    ex, ey, psi = float(trace["x"][i]), float(trace["y"][i]), float(trace["psi"][i])
+    c, s = np.cos(psi), np.sin(psi)
+    length, width, off = (float(v) for v in trace["ego_box"]) if "ego_box" in trace else _EGO_BOX
+
+    def px(xy):  # world (n, 2) -> pixel (n, 2)
+        d = np.asarray(xy, float).reshape(-1, 2) - (ex, ey)
+        return np.column_stack(
+            [size / 2 - (-s * d[:, 0] + c * d[:, 1]) * k, size / 2 - (c * d[:, 0] + s * d[:, 1]) * k]
+        )
+
+    def poly(d, xy, fill):
+        d.polygon([tuple(p) for p in px(xy)], fill=fill)
+
+    img = Image.new("RGB", (size, size), (24, 24, 28))
+    d = ImageDraw.Draw(img)
+    small = _font(int(size * 0.028))
+    for r in (10, 20, 30):  # range rings
+        d.ellipse(
+            [size / 2 - r * k, size / 2 - r * k, size / 2 + r * k, size / 2 + r * k], outline=(50, 50, 58)
+        )
+        d.text((size / 2 + 4, size / 2 - r * k), f"{r} m", fill=(90, 90, 100), font=small)
+    if "route_xy" in trace:
+        d.line([tuple(p) for p in px(trace["route_xy"])], fill=(80, 140, 255), width=max(2, size // 180))
+    past = np.column_stack([trace["x"][: i + 1], trace["y"][: i + 1]])
+    if len(past) > 1:
+        d.line([tuple(p) for p in px(past)], fill=(200, 200, 200), width=max(1, size // 360))
+    if "actors_xy" in trace:
+        for a in range(trace["actors_xy"].shape[1]):
+            (ax, ay), yaw, (ln, wd) = (
+                trace["actors_xy"][i, a],
+                trace["actors_yaw"][i, a],
+                trace["actors_lw"][i, a],
+            )
+            if np.isfinite([ax, ay, yaw, ln, wd]).all():
+                poly(d, _box(ax, ay, yaw, ln, wd), ACTOR_COLOR)
+    poly(d, _box(ex + c * off, ey + s * off, psi, length, width), EGO_COLOR)
+    nose = off + length * 0.3  # white marker toward the front
+    poly(d, _box(ex + c * nose, ey + s * nose, psi, length * 0.4, 0.3 * width), (255, 255, 255))
+    lines = [f"t {trace['t'][i]:6.2f} s", f"{trace['vx'][i] * 3.6:5.1f} km/h",
+             steer_text(float(trace['steer'][i])), f"cross-track {trace['cross_track'][i]:+.2f} m"]  # fmt: skip
+    if "brake" in trace:
+        lines.append(f"brake {trace['brake'][i]:.2f}")
+    hud = _font(int(size * 0.035))
+    d.rectangle([0, 0, int(size * 0.34), int(size * 0.045) * (len(lines) + 0.5)], fill=(0, 0, 0))
+    for n, text in enumerate(lines):
+        d.text((10, 8 + n * size * 0.045), text, fill="white", font=hud)
+    if "infraction" in trace and (seen := np.flatnonzero(trace["infraction"][: i + 1])).size:  # latched
+        code = int(trace["infraction"][seen[0]])
+        d.text((size - 10, 8), f"INFRACTION: {_NAMES[min(code, len(_NAMES) - 1)]}",
+               fill=(255, 80, 80), font=hud, anchor="ra")  # fmt: skip
+    if outcome:
+        d.text(
+            (size / 2, size * 0.88),
+            outcome,
+            fill=GREEN if outcome == "ROUTE DONE" else RED,
+            font=_font(int(size * 0.09)),
+            anchor="mm",
+        )
+    return img
+
+
 def ffmpeg_cmd(pattern: str, fps: float, out: Path) -> list[str]:
     return [
         FFMPEG, "-y", "-loglevel", "error", "-framerate", f"{fps:.4f}", "-i", pattern,
@@ -124,15 +252,43 @@ def make_gif(video: Path, gif: Path, max_bytes: int = 6_000_000) -> None:
     raise SystemExit(f"{gif} still above {max_bytes} bytes at the smallest width")
 
 
+def litesim_main(a) -> None:
+    tr = with_final_row(np.load(a.litesim))
+    ticks = litesim_ticks(len(tr["t"]), a.every)
+    fps = a.speed / (float(np.median(np.diff(tr["t"]))) * a.every)
+    outcome = outcome_label(a.litesim)
+    hold = int(np.ceil(1.5 * fps))  # last frame held ~1.5 s
+    with tempfile.TemporaryDirectory() as tmp:
+        for n, i in enumerate(ticks):
+            last = i == ticks[-1]
+            img = render_litesim_frame(tr, i, outcome=outcome if last else None)
+            if last and a.last_png:
+                img.save(a.last_png)
+            for k in range(hold if last else 1):
+                img.save(f"{tmp}/{n + k:06d}.jpg", quality=92)
+        a.out.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(ffmpeg_cmd(f"{tmp}/%06d.jpg", fps, a.out), check=True)
+    if a.preview_gif:
+        make_gif(a.out, a.preview_gif)
+    print(f"{len(ticks)} frames -> {a.out}")
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--run", type=Path, required=True)
+    ap.add_argument("--run", type=Path)
+    ap.add_argument("--litesim", type=Path, metavar="TRACE", help="LiteSim BEV mode: render a trace.npz")
+    ap.add_argument("--every", type=int, default=2, help="--litesim: render every n-th tick")
+    ap.add_argument("--last-png", type=Path, help="--litesim: also save the last frame as a PNG")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--view", default="chase")
     ap.add_argument("--speed", type=float, default=1.0, help="playback speed (1.0 = real time)")
     ap.add_argument("--preview-gif", type=Path)
     ap.add_argument("--title", help="title strip text (default: scenario, seed and run directory)")
     a = ap.parse_args(argv)
+    if a.litesim:
+        return litesim_main(a)
+    if not a.run:
+        ap.error("one of --run or --litesim is required")
     tr = dict(np.load(a.run / "trace.npz"))
     meta = json.loads((a.run / "metrics.json").read_text())
     frames = load_frames(a.run, a.view, len(tr["t"]))

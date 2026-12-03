@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-benchmark", "ruff", "onnx"]
+dev = ["pytest", "pytest-benchmark", "ruff", "onnx", "rosbags==0.11.11"]
 llm = ["anthropic"]
 gpu = [
     "carla==0.9.16",

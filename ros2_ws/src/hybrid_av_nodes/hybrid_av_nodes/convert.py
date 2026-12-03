@@ -264,6 +264,21 @@ def fill_pointcloud2(
     msg.data = array.array("B", arr.tobytes())  # rclpy uint8[] setter: fast only for array.array
 
 
+def fill_pointcloud2_structured(msg, rec: np.ndarray, field_factory: Callable[[], Any]) -> None:
+    dt = rec.dtype
+    fields = []
+    for name in dt.names:
+        f = field_factory()
+        f.name, f.offset, f.count = name, dt.fields[name][1], 1
+        f.datatype = next(k for k, v in _POINT_DTYPES.items() if np.dtype(v) == dt.fields[name][0])
+        fields.append(f)
+    msg.fields = fields
+    msg.height, msg.width, msg.is_bigendian, msg.is_dense = 1, len(rec), False, True
+    msg.point_step = dt.itemsize
+    msg.row_step = msg.point_step * len(rec)
+    msg.data = array.array("B", np.ascontiguousarray(rec).tobytes())
+
+
 # --- 3D detections -----------------------------------------------------------------
 def boxes_from_detection_array(msg) -> list[Box3D]:
     out = []

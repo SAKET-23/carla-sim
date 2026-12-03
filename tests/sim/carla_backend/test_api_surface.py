@@ -60,3 +60,10 @@ def _resolves(mod, dotted):
             return False
         obj = getattr(obj, part)
     return True
+
+
+def test_fake_lidar_channel_counts_sum_to_total():
+    import tests.fakes.carla_fake as fake
+
+    m = fake.LidarMeasurement(raw_data=bytes(16 * 1000))
+    assert sum(m.get_point_count(c) for c in range(m.channels)) == 1000

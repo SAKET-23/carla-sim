@@ -161,7 +161,8 @@ class LidarMeasurement(_Attrs):
     channels = 64
 
     def get_point_count(self, channel=0):
-        return len(self.raw_data) // 16
+        n, rem = divmod(len(self.raw_data) // 16, self.channels)  # even split, remainder to low channels
+        return n + (channel < rem)
 
 
 class RadarMeasurement(_Attrs):

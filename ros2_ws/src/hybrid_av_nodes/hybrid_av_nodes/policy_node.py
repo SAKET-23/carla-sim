@@ -7,6 +7,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 
 from hybrid_av_nodes import convert as C
+from hybrid_av_nodes.health import attach_health
 from hybrid_av_nodes.policy_core import PolicyCore, PolicyTickGate
 
 
@@ -21,16 +22,18 @@ class PolicyNode(Node):
         qos = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=1)
         self.pub = self.create_publisher(PolicyAction, "/autonomy/policy_action", qos)
         self.create_subscription(FeatureVector, "/autonomy/features", self._on_features, qos)
+        self.health = attach_health(self)
         self.create_service(LoadPolicy, "/autonomy/load_policy", self._on_load)
 
     def _on_features(self, m: FeatureVector) -> None:
         if not self.gate(C.stamp_to_sec(m.header.stamp)):
             return
-        action, h = self.core.act(C.frame_from_feature_msg(m))
-        out = PolicyAction()
-        out.header.stamp = m.header.stamp
-        C.fill_action(out, action, h)
-        self.pub.publish(out)
+        with self.health.measure(m.header.stamp):
+            action, h = self.core.act(C.frame_from_feature_msg(m))
+            out = PolicyAction()
+            out.header.stamp = m.header.stamp
+            C.fill_action(out, action, h)
+            self.pub.publish(out)
 
     def _on_load(self, req: LoadPolicy.Request, res: LoadPolicy.Response) -> LoadPolicy.Response:
         res.success, res.policy_hash, res.message = self.core.load(req.path)
