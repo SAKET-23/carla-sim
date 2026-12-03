@@ -168,3 +168,60 @@ def test_litesim_cli_writes_mp4(tmp_path):
     out = tmp_path / "o.mp4"
     mv.main(["--litesim", str(tmp_path / "trace.npz"), "--out", str(out)])
     assert out.stat().st_size > 1000
+
+
+def test_actor_left_of_rotated_ego_is_left_and_wide():
+    n = 5
+    tr = _lite_trace(n)
+    psi = 0.7
+    tr["x"], tr["y"], tr["psi"] = np.zeros(n), np.zeros(n), np.full(n, psi)
+    left = 10 * np.array([-np.sin(psi), np.cos(psi)])  # 10 m to the ego's left
+    tr["actors_xy"] = np.broadcast_to(left, (n, 1, 2)).copy()
+    tr["actors_yaw"] = np.full((n, 1), psi + np.pi / 2)
+    tr["actors_lw"] = np.broadcast_to([8.0, 1.0], (n, 1, 2)).copy()
+    ys, xs = _pixels(mv.render_litesim_frame(tr, 2), mv.ACTOR_COLOR).T
+    assert abs(xs.mean() - (360 - 120)) <= 3 and abs(ys.mean() - 360) <= 3
+    assert abs(np.ptp(xs) - 96) <= 4 and abs(np.ptp(ys) - 12) <= 4
+
+
+@pytest.mark.parametrize("n", [20, 21])
+def test_litesim_frames_always_include_last_tick(n):
+    assert mv.litesim_ticks(n, 2)[-1] == n - 1
+
+
+def test_infraction_banner_persists_after_first_infraction():
+    tr = _lite_trace(10)
+    inf = np.zeros(10, np.int8)
+    inf[6] = 1
+    tr["infraction"] = inf
+    red = lambda i: (np.asarray(mv.render_litesim_frame(tr, i)) == (255, 80, 80)).all(axis=2).sum()
+    assert red(5) == 0 and red(6) > 0 and red(9) > 0
+
+
+def test_outcome_label(tmp_path):
+    def label(**kw):
+        m = {"infractions": {"collision_vehicle": 0, "timeout": 0, "blocked": 0}, "deadlock": False,
+             "route_completion": 1.0}  # fmt: skip
+        m["infractions"].update(kw.pop("inf", {}))
+        m.update(kw)
+        (tmp_path / "metrics.json").write_text(json.dumps(m))
+        return mv.outcome_label(tmp_path / "trace.npz")
+
+    assert label() == "ROUTE DONE"
+    assert label(inf={"collision_vehicle": 1}) == "COLLISION"
+    assert label(deadlock=True, route_completion=0.3) == "DEADLOCK"
+    assert label(inf={"timeout": 1}, route_completion=0.3) == "TIMEOUT"
+    assert mv.outcome_label(tmp_path / "nope" / "trace.npz") is None
+
+
+def test_outcome_banner_on_last_frame():
+    tr = _lite_trace(10)
+    img = np.asarray(mv.render_litesim_frame(tr, 9, outcome="COLLISION"))
+    assert (img == (255, 80, 80)).all(axis=2).sum() > 0
+    assert (np.asarray(mv.render_litesim_frame(tr, 8)) == (255, 80, 80)).all(axis=2).sum() == 0
+
+
+def test_steer_label_has_direction():
+    tr = _lite_trace(3)
+    tr["steer"] = tr["steer"] * 0 - 0.48
+    assert mv.steer_text(-0.48) == "steer -0.48 (L)" and mv.steer_text(0.3) == "steer +0.30 (R)"

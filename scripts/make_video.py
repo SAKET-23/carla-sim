@@ -115,7 +115,37 @@ def _box(cx, cy, yaw, length, width):
     return np.column_stack([cx + c * pts[:, 0] - s * pts[:, 1], cy + s * pts[:, 0] + c * pts[:, 1]])
 
 
-def render_litesim_frame(trace, i: int, size: int = 720, span_m: float = 60.0) -> Image.Image:
+def steer_text(v: float) -> str:
+    """trace `steer` is normalised [-1, 1], positive = right."""
+    return f"steer {v:+.2f} ({'R' if v > 0 else 'L' if v < 0 else '-'})"
+
+
+def outcome_label(trace_path: Path) -> str | None:
+    """Run outcome from the metrics.json next to the trace (None if absent)."""
+    try:
+        m = json.loads((trace_path.parent / "metrics.json").read_text())
+    except OSError:
+        return None
+    inf = m.get("infractions", {})
+    if any(v for k, v in inf.items() if k.startswith("collision")):
+        return "COLLISION"
+    if m.get("deadlock"):
+        return "DEADLOCK"
+    if inf.get("timeout"):
+        return "TIMEOUT"
+    if inf.get("blocked"):
+        return "BLOCKED"
+    return "ROUTE DONE" if m.get("route_completion", 0) >= 0.99 else "ROUTE INCOMPLETE"
+
+
+def litesim_ticks(n: int, every: int) -> list[int]:
+    """Every `every`-th tick plus always the last one (collisions are the last row)."""
+    return sorted({*range(0, n, every), n - 1})
+
+
+def render_litesim_frame(
+    trace, i: int, size: int = 720, span_m: float = 60.0, outcome: str | None = None
+) -> Image.Image:
     """Ego-centred top-down view of trace row `i`: ego heading is up, `span_m` metres across."""
     k = size / span_m
     ex, ey, psi = float(trace["x"][i]), float(trace["y"][i]), float(trace["psi"][i])
@@ -159,16 +189,21 @@ def render_litesim_frame(trace, i: int, size: int = 720, span_m: float = 60.0) -
         (255, 255, 255),
     )
     lines = [f"t {trace['t'][i]:6.2f} s", f"{trace['vx'][i] * 3.6:5.1f} km/h",
-             f"steer {trace['steer'][i]:+.2f}", f"cross-track {trace['cross_track'][i]:+.2f} m"]  # fmt: skip
+             steer_text(float(trace['steer'][i])), f"cross-track {trace['cross_track'][i]:+.2f} m"]  # fmt: skip
     if "brake" in trace:
         lines.append(f"brake {trace['brake'][i]:.2f}")
     hud = _font(int(size * 0.035))
     d.rectangle([0, 0, int(size * 0.34), int(size * 0.045) * (len(lines) + 0.5)], fill=(0, 0, 0))
     for n, text in enumerate(lines):
         d.text((10, 8 + n * size * 0.045), text, fill="white", font=hud)
-    if "infraction" in trace and int(trace["infraction"][i]):
-        d.text((size - 10, 8), f"INFRACTION: {_NAMES[min(int(trace['infraction'][i]), len(_NAMES) - 1)]}",
+    if "infraction" in trace and (seen := np.flatnonzero(trace["infraction"][: i + 1])).size:  # latched
+        code = int(trace["infraction"][seen[0]])
+        d.text((size - 10, 8), f"INFRACTION: {_NAMES[min(code, len(_NAMES) - 1)]}",
                fill=(255, 80, 80), font=hud, anchor="ra")  # fmt: skip
+    if outcome:
+        d.text(
+            (size / 2, size * 0.88), outcome, fill=(255, 80, 80), font=_font(int(size * 0.09)), anchor="mm"
+        )
     return img
 
 
@@ -194,11 +229,16 @@ def make_gif(video: Path, gif: Path, max_bytes: int = 6_000_000) -> None:
 
 def litesim_main(a) -> None:
     tr = dict(np.load(a.litesim))
-    ticks = range(0, len(tr["t"]), a.every)
+    ticks = litesim_ticks(len(tr["t"]), a.every)
     fps = a.speed / (float(np.median(np.diff(tr["t"]))) * a.every)
+    outcome = outcome_label(a.litesim)
+    hold = int(np.ceil(1.5 * fps))  # last frame held ~1.5 s
     with tempfile.TemporaryDirectory() as tmp:
         for n, i in enumerate(ticks):
-            render_litesim_frame(tr, i).save(f"{tmp}/{n:06d}.jpg", quality=92)
+            last = i == ticks[-1]
+            img = render_litesim_frame(tr, i, outcome=outcome if last else None)
+            for k in range(hold if last else 1):
+                img.save(f"{tmp}/{n + k:06d}.jpg", quality=92)
         a.out.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(ffmpeg_cmd(f"{tmp}/%06d.jpg", fps, a.out), check=True)
     if a.preview_gif:

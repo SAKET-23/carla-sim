@@ -82,8 +82,9 @@ def _nearest_object(obs, rng: float) -> dict:
 def _actor_columns(frames: list[list]) -> dict[str, np.ndarray]:
     """Per-tick actor poses as NaN-padded (N, A) arrays, one column per object id (for the BEV video)."""
     ids = sorted({o.id for objs in frames for o in objs})
-    xy = np.full((len(frames), len(ids), 2), np.nan)
-    yaw, lw = np.full((len(frames), len(ids)), np.nan), np.full((len(frames), len(ids), 2), np.nan)
+    f32 = np.float32
+    xy = np.full((len(frames), len(ids), 2), np.nan, f32)
+    yaw, lw = np.full((len(frames), len(ids)), np.nan, f32), np.full((len(frames), len(ids), 2), np.nan, f32)
     for i, objs in enumerate(frames):
         for o in objs:
             j = ids.index(o.id)
