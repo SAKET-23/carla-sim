@@ -7,6 +7,8 @@ import numpy as np
 
 from hybrid_av.planning.route import Route
 from hybrid_av.sim.base import Scenario, ScriptedActor
+from hybrid_av.sim.litesim.idm import IdmParams, idm_step
+from hybrid_av.sim.litesim.lanes import LaneSet
 from hybrid_av.types import EgoState, ObjectState
 
 _SPAWN_DIST = 80.0  # m before / after the conflict point
@@ -19,6 +21,7 @@ _PED_MARGIN = 2.0  # m beyond the lane edge where the pedestrian waits
 class ActorManager:
     def __init__(self, scenario: Scenario, route: Route, rng: np.random.Generator) -> None:
         self.sc, self.route = scenario, route
+        self.lanes = LaneSet(route, *scenario.lanes)
         self._rng0 = copy.deepcopy(rng)
         self.reset()
 
@@ -43,10 +46,13 @@ class ActorManager:
         self._rng = copy.deepcopy(self._rng0)
         self._lead = {}  # actor id -> [s, v, brake_started]
         self._ped = {}  # actor id -> [triggered, lateral]
+        self._idm = {}  # actor id -> [s, v]
         self._cross = []  # per lane: dict(actor, dir, s, speed, next_spawn, spawns [(t, n)], n)
         for a in self.sc.actors:
             if a.kind == "lead":
                 self._lead[a.id] = [a.params["s0"], a.params["v_cruise"]]
+            elif a.kind == "idm_vehicle":
+                self._idm[a.id] = [a.params["s0"], a.params["v0"] * self._rng.uniform(0.9, 1.0)]
             elif a.kind == "pedestrian_crossing":
                 lw = float(self.route.sample(np.array([a.params["s"]]))["lane_width"][0])
                 self._ped[a.id] = [False, a.params["side"] * (lw / 2 + _PED_MARGIN)]
@@ -70,6 +76,7 @@ class ActorManager:
     def step(self, t: float, dt: float, ego: EgoState, ego_s: float) -> tuple[ObjectState, ...]:
         """Actor states at time t + dt."""
         te, out = t + dt, []
+        self._step_idm(dt, ego, ego_s)
         lanes = iter(self._cross)
         for a in self.sc.actors:
             p = a.params
@@ -85,6 +92,21 @@ class ActorManager:
                 x, y, psi, _, _ = self._pose(st[0], 0.0)
                 out.append(
                     self._obj(a.id, a.cls, x, y, psi, _CAR, st[1] * math.cos(psi), st[1] * math.sin(psi))
+                )
+            elif a.kind == "idm_vehicle":
+                s, v = self._idm[a.id]
+                x, y, psi = self.lanes.pose(s, int(p["lane"]))
+                out.append(
+                    self._obj(
+                        a.id,
+                        a.cls,
+                        x,
+                        y,
+                        psi,
+                        (p["length"], _CAR[1], _CAR[2]),
+                        v * math.cos(psi),
+                        v * math.sin(psi),
+                    )
                 )
             elif a.kind == "pedestrian_crossing":
                 st = self._ped[a.id]
@@ -105,6 +127,35 @@ class ActorManager:
                 for _ in self._streams(a):
                     out.extend(self._cross_lane(next(lanes), te))
         return tuple(out)
+
+    def _step_idm(self, dt: float, ego: EgoState, ego_s: float) -> None:
+        """Advance IDM vehicles; leader = nearest object ahead in the same lane (all from the start-of-step state)."""
+        if not self._idm:
+            return
+        objs = [(self.lanes.lane_of(ego.x, ego.y, ego_s), ego_s, ego.vx, _CAR[0])]  # lane, s, v, length
+        for a in self.sc.actors:
+            p = a.params
+            if a.kind == "lead":
+                objs.append((0, *self._lead[a.id][:2], _CAR[0]))
+            elif a.kind == "idm_vehicle":
+                objs.append((int(p["lane"]), *self._idm[a.id], p["length"]))
+            elif a.kind in ("parked", "static_obstacle"):
+                x, y, _, _, _ = self._pose(p["s"], p["lateral"])
+                objs.append((self.lanes.lane_of(x, y, p["s"]), p["s"], 0.0, p["length"]))
+        new = {}
+        for a in self.sc.actors:
+            if a.kind != "idm_vehicle":
+                continue
+            s, v = self._idm[a.id]
+            lane, length = int(a.params["lane"]), a.params["length"]
+            ahead = [o for o in objs if o[0] == lane and o[1] > s]
+            gap = v_l = None
+            if ahead:
+                o = min(ahead, key=lambda o: o[1])
+                gap, v_l = o[1] - s - (o[3] + length) / 2, o[2]
+            prm = IdmParams(v0=a.params["v0"])
+            new[a.id] = list(idm_step(s, v, gap, v_l, dt, prm))
+        self._idm.update(new)
 
     def _cross_lane(self, lane: dict, te: float) -> list[ObjectState]:
         a, v = lane["actor"], lane["actor"].params["speed"]
