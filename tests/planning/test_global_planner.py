@@ -268,7 +268,6 @@ def test_joint_metric_detects_injected_kink():
     assert np.degrees(_joint_error(g, ids, bad)) >= 0.9
 
 
-@pytest.mark.xfail(strict=True, reason="lane-change connector is a chord until A5 provides quintic")
 def test_stitched_lane_change_heading_is_continuous():
     g = _row()
     plan = _plan_to(GlobalPlanner(g), g, 0, 50.0, 2, 600.0)

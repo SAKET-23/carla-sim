@@ -9,12 +9,14 @@ from itertools import islice, pairwise
 import networkx as nx
 import numpy as np
 
+from hybrid_av.planning.frenet import quintic
 from hybrid_av.planning.lane_graph import LaneGraph
 from hybrid_av.planning.route import Route, RouteBuilder
 from hybrid_av.types import LanePlan
 
 _MAX_CANDIDATES = 20  # shortest_simple_paths candidates examined for a feasible plan
 _TURN_RAD = 0.35  # a connector whose heading changes more than this is a turn
+_CONNECTOR_STEP = 0.5  # m, spacing of the points of a lane-change connector
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +46,6 @@ def _stitch(graph, ids, cues, cfg, s_a=0.0, s_b=None):
 
     Returns (Route, spans, conns, ok): route-s span of each segment's piece, (index, s0, s1) per lane change, and
     whether the plan is feasible (every change is a full cfg.min_change_length_m long and the route never runs backwards).
-    shortcut: a lane change is a straight chord (heading kinks of a few degrees); A5's quintic replaces it.
     A run of n changes on one road is laid back to back from the run's entry station, each cfg.min_change_length_m
     long; a run that does not fit before the junction margin (or the goal) makes the plan infeasible.
     """
@@ -56,6 +57,10 @@ def _stitch(graph, ids, cues, cfg, s_a=0.0, s_b=None):
     def at(i, s):
         c = segs[i].center
         return np.array([np.interp(s, arcs[i], c[:, 0]), np.interp(s, arcs[i], c[:, 1])])
+
+    def left(i, s):  # unit left normal of lane i's centre line (zero past its end, where the offset is moot)
+        t = at(i, s + 0.5) - at(i, s - 0.5)
+        return np.array([-t[1], t[0]]) / max(np.hypot(*t), 1e-9)
 
     def add(p, i):
         if xy and np.hypot(*(p - xy[-1])) < 1e-6:
@@ -83,6 +88,19 @@ def _stitch(graph, ids, cues, cfg, s_a=0.0, s_b=None):
             for u in range(i, j):
                 add(at(u, a), u)
                 s0 = acc[0]
+                # quintic lateral offset (zero slope and curvature at both ends) from the source lane's centre line
+                n_end = left(u, a + length)
+                c = quintic(
+                    0.0,
+                    0.0,
+                    0.0,
+                    float((at(u + 1, a + length) - at(u, a + length)) @ n_end),
+                    0.0,
+                    0.0,
+                    length,
+                )
+                for sg in np.linspace(0.0, length, int(np.ceil(length / _CONNECTOR_STEP)) + 1)[1:]:
+                    add(at(u, a + sg) + np.polynomial.polynomial.polyval(sg, c) * left(u, a + sg), u)
                 a += length
                 add(at(u + 1, a), u + 1)
                 spans[u] = (s0, acc[0])
