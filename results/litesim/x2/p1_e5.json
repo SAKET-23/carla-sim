@@ -1,4 +1,5 @@
 {
   "routes": 20,
-  "worst_joint_heading_jump_deg": 0.18294289941269098
+  "worst_joint_heading_error_deg": 0.13961261786194057,
+  "definition": "max |joined heading at s_j -/+ 1 m minus source lane own heading at matching point| over joints"
 }

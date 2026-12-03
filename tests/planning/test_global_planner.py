@@ -9,6 +9,7 @@ import pytest
 
 from hybrid_av.planning.global_planner import GlobalPlanner, GlobalPlannerConfig, stitch_route
 from hybrid_av.planning.lane_graph import LaneGraph
+from hybrid_av.planning.route import RouteBuilder
 from hybrid_av.types import LaneSegment
 
 RESULTS = Path(__file__).resolve().parents[2] / "results" / "litesim" / "x2"
@@ -209,10 +210,20 @@ def _walk(g, rng):
     return ids
 
 
-def _joint_jump(r, s):
-    """Heading jump at a joint: headings 1 m after and before, each extrapolated across the joint with kappa."""
-    psi, kap = r.sample(np.array([s - 1.0, s + 1.0, s]))["psi"], float(r.sample(np.array([s]))["kappa"][0])
-    return abs(_wrapa(psi[1] - kap - (psi[0] + kap)))
+def _heading_at(r, s):
+    return float(r.sample(np.array([s]))["psi"][0])
+
+
+def _joint_error(g, ids, r):
+    """Worst joint value: |joined heading at s_j -/+ 1 m minus the source lane's own heading there|, in rad."""
+    own = [RouteBuilder.from_waypoints(g.segments[i].center, 1.0, 1.0) for i in ids]
+    lens = [_len(g, i) for i in ids]
+    worst = 0.0
+    for k, sj in enumerate(np.cumsum(lens)[:-1]):
+        before = _wrapa(_heading_at(r, sj - 1.0) - _heading_at(own[k], lens[k] - 1.0))
+        after = _wrapa(_heading_at(r, sj + 1.0) - _heading_at(own[k + 1], 1.0))
+        worst = max(worst, abs(before), abs(after))
+    return worst
 
 
 def _wrapa(a):
@@ -228,14 +239,33 @@ def test_stitched_route_spacing_and_heading_continuity():
         assert np.all(np.diff(r.s) <= 1.0 + 1e-9) and np.all(np.diff(r.s) > 0)
         if seed == 0:
             assert any(g.in_junction(s) for s in ids)
-        for j in np.cumsum([_len(g, s) for s in ids])[:-1]:
-            worst = max(worst, _joint_jump(r, float(j)))
-    _save("p1_e5.json", {"routes": 20, "worst_joint_heading_jump_deg": float(np.degrees(worst))})
+        worst = max(worst, _joint_error(g, ids, r))
+    _save(
+        "p1_e5.json",
+        {
+            "routes": 20,
+            "worst_joint_heading_error_deg": float(np.degrees(worst)),
+            "definition": "max |joined heading at s_j -/+ 1 m minus source lane own heading at matching point| over joints",
+        },
+    )
     assert worst < np.radians(0.5)
 
 
 def _len(g, s):
     return float(np.hypot(*np.diff(g.segments[s].center, axis=0).T).sum())
+
+
+def test_joint_metric_detects_injected_kink():
+    g = LaneGraph.synthetic(3, 3, 3, seed=4)
+    ids = _walk(g, np.random.default_rng(0))
+    r = stitch_route(g, ids, ["follow"] * len(ids))
+    k = int(np.searchsorted(r.s, np.cumsum([_len(g, i) for i in ids])[2]))
+    xy = np.stack([r.x, r.y], axis=1)
+    c, a = xy[k], np.radians(1.0)
+    rot = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+    xy[k:] = c + (xy[k:] - c) @ rot.T
+    bad = RouteBuilder.from_waypoints(xy, 1.0, 1.0)
+    assert np.degrees(_joint_error(g, ids, bad)) >= 0.9
 
 
 @pytest.mark.xfail(strict=True, reason="lane-change connector is a chord until A5 provides quintic")
@@ -329,3 +359,16 @@ def test_goal_behind_ego_on_own_segment_is_routed_round_the_block():
     x, y = float(c[-2, 0]), float(c[-2, 1])
     plan = gp.plan(x, y, 0.0, (float(c[1, 0]), float(c[1, 1])))
     assert plan is not None and plan.segments[0] == plan.segments[-1] and len(plan.segments) > 2
+
+
+def test_goal_one_metre_ahead_next_lane_is_reachable_on_grid():
+    g = LaneGraph.synthetic(3, 3, 2, block_m=200.0)
+    gp = GlobalPlanner(g)
+    assert g.segments[g.nearest_segment(130.0, -1.75, 0.0)].lane_id == -1
+    assert g.segments[g.nearest_segment(131.0, -5.25, 0.0)].lane_id == -2
+    plan = gp.plan(130.0, -1.75, 0.0, (131.0, -5.25))  # round the block, no way to change lane in 1 m
+    assert plan is not None and len(plan.segments) > 2
+    r = plan.route
+    steps = np.stack([np.diff(r.x), np.diff(r.y)], axis=1)
+    assert np.all(np.einsum("ij,ij->i", steps[1:], steps[:-1]) > 0), "route steps backwards"
+    assert all(e - s >= gp.cfg.min_change_length_m - 1e-6 for s, e, _ in plan.windows)
