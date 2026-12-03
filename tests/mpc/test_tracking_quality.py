@@ -8,6 +8,8 @@ _SPEC = importlib.util.spec_from_file_location("tune_tracking", ROOT / "scripts/
 tt = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(tt)
 
+# Routes 0-4 are nominal scenarios 0-4 (a proxy, not the carla_routes.yaml routes' curvature profile): this does not
+# speak to G2 issue 4 (CARLA route 3); Task B4 re-measures on real routes.
 pytestmark = pytest.mark.slow  # 10 LiteSim episodes of 30-80 s of sim time
 
 
@@ -22,8 +24,9 @@ def runs():
 
 @pytest.mark.xfail(
     strict=True,
-    reason="heading RMS 2.30/0.45/2.64/0.55/2.75 deg on routes 0-4 vs 1.5 deg bar (routes 0, 2, 4): w_psi and R_delta[0] "
-    "move it by 0.02 deg; it is ~0.18 s x yaw rate, a lead of the reference over the plant, not a weight effect",
+    reason="heading RMS 2.30/0.45/2.64/0.55/2.75 deg on routes 0-4 vs 1.5 deg bar (routes 0, 2, 4): it is the body sideslip "
+    "beta = atan(vy/vx) (metric C2, metrics.md:17), which a car on the line must carry; course error psi+beta vs tangent "
+    "is 0.29/0.48/0.29 deg on routes 0/2/4, so no weight can remove it",
 )
 def test_frenet_config_heading_below_1p5deg_on_all_five_routes_litesim(runs):
     for r in runs["frenet"]:

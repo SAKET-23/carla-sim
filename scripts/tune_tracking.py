@@ -1,7 +1,7 @@
 """MPC tracking quality in LiteSim: heading RMS, cross-track RMSE and steering jerk RMS per route.
 
-Route k is the traffic-free `nominal` scenario of seed k (the same curvature generator as the G2 routes, not CARLA's
-actual routes; Task B4 re-measures those), driven by ConstantAction. Metrics are steady-state (eval/metrics.py).
+Route k is the traffic-free `nominal` scenario of seed k: a proxy, not RouteBuilder routes with the curvature profile
+of carla_routes.yaml routes 0-4, so it does not speak to G2 issue 4 (CARLA route 3); Task B4 re-measures on real routes, driven by ConstantAction. Metrics are steady-state (eval/metrics.py).
 `--sweep` adds the w_psi x R_delta[0] grid on top of --config and picks the setting with the smallest worst-route
 heading RMS whose jerk is not worse than --default's on any route and whose cross-track stays below 0.12 m."""
 
@@ -21,8 +21,9 @@ sys.path.insert(0, str(ROOT / "scripts"))  # make_video
 import make_video
 
 from hybrid_av.config import load_dataclass
-from hybrid_av.eval.metrics import steady_state_metrics
+from hybrid_av.eval.metrics import heading_rmse_deg, steady_state_mask, steady_state_metrics
 from hybrid_av.eval.runner import run_episode
+from hybrid_av.geometry import wrap_angle
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.rl.expert import ConstantAction
@@ -46,9 +47,16 @@ def run_route(job: tuple) -> dict:
     try:
         cfg = load_dataclass(MPCConfig, config, overrides)
         res = run_episode(sim, sc, AutonomyStack(params, lm, cfg, ReferenceConfig()), ConstantAction())
+        route_obj = sim.route()
     finally:
         sim.close()
-    m = steady_state_metrics(res.trace, sc, cfg.dt)
+    tr = res.trace
+    m = steady_state_metrics(tr, sc, cfg.dt)
+    # reported only: heading plus body sideslip against the tangent at the projected s
+    course = wrap_angle(
+        tr["psi"] + np.arctan2(tr["vy"], tr["vx"]) - np.interp(tr["route_s"], route_obj.s, route_obj.psi)
+    )
+    ss = steady_state_mask(tr, sc, cfg.dt)
     if video_dir:
         d = Path(video_dir)
         d.mkdir(parents=True, exist_ok=True)
@@ -72,6 +80,7 @@ def run_route(job: tuple) -> dict:
         "cross_track_rmse": m["cross_track_rmse_ss"],
         "steering_jerk_rms": m["steering_jerk_rms_ss"],
         "fallback_ticks": int((res.trace["mpc_status"] >= 2).sum()),
+        "course_error_deg": heading_rmse_deg(course[ss]) if ss.any() else float("nan"),
         "route_completion": res.route_completion,
     }
 

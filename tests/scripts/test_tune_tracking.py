@@ -14,6 +14,11 @@ def test_tune_tracking_outputs_all_fields(tmp_path):
     tt.main(["--config", "configs/mpc/frenet.yaml", "--routes", "0", "--time-limit", "12", "--out", str(out)])
     r = json.loads(out.read_text())
     assert {"config", "routes"} <= set(r)
-    assert {"route", "heading_rmse_deg", "cross_track_rmse", "steering_jerk_rms", "fallback_ticks"} <= set(
-        r["routes"][0]
-    )
+    assert {
+        "route",
+        "heading_rmse_deg",
+        "cross_track_rmse",
+        "steering_jerk_rms",
+        "fallback_ticks",
+        "course_error_deg",
+    } <= set(r["routes"][0])
