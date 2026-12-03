@@ -70,13 +70,13 @@ class SensorQueues:
     def collect(self, frame: int, timeout: float = 2.0) -> dict[str, Any]:
         deadline = time.monotonic() + timeout
         with self._cv:
-            # a sensor with sensor_tick > dt is not due on every frame; waiting for it would burn the whole timeout
+            # a sensor with sensor_tick > dt is not due on every frame; waiting for it would burn the whole timeout.
+            # A sensor of period p must fire within its first p frames, so seed it as last seen at frame - 1.
+            for i, p in self.period.items():
+                if p > 1:
+                    self._last.setdefault(i, frame - 1)
             due = {
-                i
-                for i in self._q
-                if self.period.get(i, 1) <= 1
-                or i not in self._last
-                or frame - self._last[i] >= self.period[i]
+                i for i in self._q if self.period.get(i, 1) <= 1 or frame - self._last[i] >= self.period[i]
             }
             # ECC-11: camera data can arrive after world.tick() returns, so wait up to `timeout` for every due sensor
             self._cv.wait_for(

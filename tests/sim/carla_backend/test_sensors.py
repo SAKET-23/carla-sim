@@ -103,17 +103,24 @@ def test_collect_waits_only_for_sensors_due_this_frame(fake_carla, monkeypatch):
     rig = Path(__file__).resolve().parents[3] / "configs/sensors/carla_rig_v2.yaml"
     sim = CarlaSim(CarlaSimConfig(sensors=rig, sensor_groups=frozenset({"base", "nav"})))
     try:
-        sim.reset(straight_nominal())
         got = []
-        m0 = sim._queues.missing[
-            "gnss"
-        ]  # the first collect has no history, so a settle tick may count one miss
         t0 = time.monotonic()
+        sim.reset(straight_nominal())
         for _ in range(6):
             sim.step(ActuatorCommand(0.0, 0.0, 0.0))
             got.append(sim.last_sensor_data["gnss"] is not None)
         assert time.monotonic() - t0 < 1.0
         assert got in ([True, False] * 3, [False, True] * 3)
-        assert sim._queues.missing["gnss"] == m0
+        assert sim._queues.missing["gnss"] == 0
     finally:
         sim.close()
+
+
+def test_collect_counts_a_sensor_that_never_fires_once_due():
+    q = SensorQueues(ids=["a", "dead"], period={"dead": 2})
+    q.callback("a")(NS(frame=5))
+    q.collect(5, timeout=0.05)  # seeded: first due at frame 6, not yet
+    assert q.missing["dead"] == 0
+    q.callback("a")(NS(frame=6))
+    q.collect(6, timeout=0.05)
+    assert q.missing["dead"] == 1
