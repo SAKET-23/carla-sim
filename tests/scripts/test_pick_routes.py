@@ -103,3 +103,22 @@ def test_stop_line_near_start_rejected(fake_carla, tmp_path, monkeypatch):
 def test_stop_line_beyond_min_first_stop_accepted(fake_carla, tmp_path, monkeypatch):
     _light_at(monkeypatch, pick.MIN_FIRST_STOP_M + 1.0)
     assert _run(tmp_path, "Town01", 1)[0] == 0
+
+
+def _long_route(fake_carla, monkeypatch):
+    """Every pair plans the same 1500 m route (the fake planner's start must match the spawn point otherwise)."""
+    wps = [fake_carla.Map("m").get_waypoint(fake_carla.Location(i * 10.0, 0, 0)) for i in range(151)]
+    monkeypatch.setattr(pick, "trace_waypoints", lambda *a, **k: wps)
+
+
+def test_pick_routes_length_and_loop(fake_carla, tmp_path, monkeypatch):
+    _long_route(fake_carla, monkeypatch)
+    assert _run(tmp_path, "Town01", 1)[0] != 0  # 1500 m is outside the default 300-800 m
+    rc, doc = _run(tmp_path, "Town01", 2, ["--length-m", "1000,3000"])
+    assert rc == 0 and all(1000 <= r["length_m"] <= 3000 for r in doc["routes"])
+    rc, doc = _run(tmp_path, "Town01", 2, ["--length-m", "1000,3000", "--loop"])
+    assert rc == 0 and len(doc["routes"]) == 2
+    for r in doc["routes"]:
+        assert math.dist(r["start"][:2], r["goal"][:2]) <= 15.0
+    rc, doc = _run(tmp_path, "Town01", 2, ["--length-m", "1600,3000"])  # nothing in range
+    assert rc != 0 and doc["routes"] == []

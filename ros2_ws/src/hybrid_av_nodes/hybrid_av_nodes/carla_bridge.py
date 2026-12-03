@@ -88,6 +88,10 @@ class CarlaBridge(Node):
         self.world_dt = rig_world_dt(self.sensors) if self.sensors else None  # capture mode: 0.005
         self.n_wedges = substeps(CarlaSimConfig(world_dt=self.world_dt))  # world ticks per stack step
         self.routes = p("routes", "").value  # carla_routes.yaml; empty = next to the rig's configs/
+        self.bg_vehicles = int(p("bg_vehicles", 0).value)  # background Traffic Manager traffic (X0 A13)
+        self.bg_walkers = int(p("bg_walkers", 0).value)
+        weather = p("weather", "").value  # traffic.WEATHER preset, or a JSON dict of WeatherParameters fields
+        self.weather = json.loads(weather) if weather.startswith("{") else weather or None
         self.command_timeout = float(p("command_timeout", 1.0).value)
         self.warmup_ticks = int(p("warmup_ticks", 20).value)
         self.max_ticks = int(p("max_ticks", 0).value)
@@ -387,6 +391,9 @@ class CarlaBridge(Node):
                     seed=self.seed,
                     world_dt=self.world_dt,
                     no_rendering=self.no_rendering,
+                    n_bg_vehicles=self.bg_vehicles,
+                    n_bg_walkers=self.bg_walkers,
+                    weather=self.weather,
                 )
             )
             self.driver = B.EpisodeDriver(sim, sc)  # resets the sim (settle ticks, spawn) in this thread

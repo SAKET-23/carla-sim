@@ -1,7 +1,8 @@
 """Pick nominal CARLA start/goal routes (G2 Task 7 Step 2): 300-800 m, no lane change (ECC-13), start/goal >= 50 m apart.
 
 pick_routes.py --towns Town01,Town02,Town03_Opt,Town05 --n 10 --set train --seed 0 --out OUT.yaml
-(then `--towns Town10HD --set town10hd`). Needs a CARLA server (CARLA_PORT honoured). The YAML entries match the
+(then `--towns Town10HD --set town10hd`). `--length-m LO,HI` replaces the 300-800 m window; `--loop` picks a goal
+within 15 m of the start (the planner then drives around a block), for the SLAM loop sequences. Needs a CARLA server (CARLA_PORT honoured). The YAML entries match the
 `{town, start: [x, y, z, yaw_deg], goal: [x, y, z]}` format of configs/scenarios/carla_routes.yaml.
 """
 
@@ -21,6 +22,7 @@ LENGTH_M = (300.0, 800.0)
 MIN_SEPARATION_M = 50.0
 MIN_FIRST_STOP_M = 30.0  # a light's stop line nearer the start is an unavoidable red-light infraction
 MAX_ATTEMPTS = 400  # (start, goal) pairs tried per town
+LOOP_CLOSE_M = 15.0  # --loop: the goal is a spawn point this close to the start
 
 
 def _route_length(wps) -> float:
@@ -28,7 +30,21 @@ def _route_length(wps) -> float:
     return sum(math.dist((a.x, a.y, a.z), (b.x, b.y, b.z)) for a, b in itertools.pairwise(locs))
 
 
-def town_routes(town: str, seed: int):
+def _pairs(pts, loop: bool):
+    """(start, goal) spawn-point pairs: consecutive ones, or with `loop` the nearest other point within LOOP_CLOSE_M."""
+    n = len(pts)
+    if loop:
+        dist = lambda a, b: math.dist((a.location.x, a.location.y), (b.location.x, b.location.y))
+        for s in pts:
+            near = [g for g in pts if g is not s and dist(s, g) <= LOOP_CLOSE_M]
+            if near:
+                yield s, min(near, key=lambda g: dist(s, g))
+        return
+    for k in range(min(MAX_ATTEMPTS, n * (n - 1))):
+        yield pts[k % n], pts[(k % n + 1 + k // n) % n]
+
+
+def town_routes(town: str, seed: int, length_m=LENGTH_M, loop: bool = False):
     """Yield accepted routes for one town, stopping after MAX_ATTEMPTS pairs."""
     from agents.navigation.global_route_planner import GlobalRoutePlanner
 
@@ -37,10 +53,11 @@ def town_routes(town: str, seed: int):
     pts = list(wmap.get_spawn_points())
     random.Random(seed).shuffle(pts)
     planner = GlobalRoutePlanner(wmap, ROUTE_RESOLUTION)
-    n = len(pts)
-    for k in range(min(MAX_ATTEMPTS, n * (n - 1))):
-        s, g = pts[k % n], pts[(k % n + 1 + k // n) % n]
-        if math.dist((s.location.x, s.location.y), (g.location.x, g.location.y)) < MIN_SEPARATION_M:
+    for s, g in itertools.islice(_pairs(pts, loop), MAX_ATTEMPTS):
+        if (
+            not loop
+            and math.dist((s.location.x, s.location.y), (g.location.x, g.location.y)) < MIN_SEPARATION_M
+        ):
             continue
         try:  # the simulator's own checks: lane change, backward waypoints, start snap
             wps = trace_waypoints(
@@ -55,7 +72,7 @@ def town_routes(town: str, seed: int):
         if any(lo.stop_s < MIN_FIRST_STOP_M for lo in route_lights(world, wps)):
             continue
         length = _route_length(wps)
-        if LENGTH_M[0] <= length <= LENGTH_M[1]:
+        if length_m[0] <= length <= length_m[1]:
             r = lambda *v: [round(float(x), 2) for x in v]
             yield {
                 "town": town,
@@ -71,10 +88,12 @@ def main(argv=None) -> int:
     ap.add_argument("--n", type=int, required=True)
     ap.add_argument("--set", dest="set_name", required=True)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--length-m", type=lambda v: tuple(float(x) for x in v.split(",")), default=LENGTH_M)
+    ap.add_argument("--loop", action="store_true")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
 
-    gens = {t: town_routes(t, a.seed) for t in a.towns.split(",")}
+    gens = {t: town_routes(t, a.seed, a.length_m, a.loop) for t in a.towns.split(",")}
     routes = []
     while gens and len(routes) < a.n:  # round-robin; a town drops out when its attempts run out
         for t in list(gens):

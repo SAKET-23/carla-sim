@@ -3,6 +3,7 @@
 import dataclasses
 import logging
 import math
+import random
 from contextlib import ExitStack
 from typing import Any
 
@@ -23,6 +24,7 @@ from hybrid_av.sim.carla_backend.scenario_setup import (
     trace_waypoints,
 )
 from hybrid_av.sim.carla_backend.sensors import SensorQueues, load_rig, spawn_rig
+from hybrid_av.sim.carla_backend.traffic import spawn_background, weather_params
 from hybrid_av.sim.litesim.rules import (
     BlockedMonitor,
     RouteProgress,
@@ -185,7 +187,9 @@ class CarlaSim:
         self._fric = FrictionController(ego, sc.friction_zones, cfg.tire_friction_scale)
         wet = bool(sc.friction_zones)  # visual only, nothing depends on it
         self.world.set_weather(
-            carla.WeatherParameters(wetness=80.0, precipitation_deposits=70.0)
+            weather_params(cfg.weather)
+            if cfg.weather is not None
+            else carla.WeatherParameters(wetness=80.0, precipitation_deposits=70.0)
             if wet
             else carla.WeatherParameters()
         )
@@ -194,6 +198,8 @@ class CarlaSim:
             self.world, self.tm, sc, self._route, np.random.default_rng(sc.seed), s.actors
         )
         self._director.spawn()
+        if cfg.n_bg_vehicles or cfg.n_bg_walkers:  # all in s.actors, so _observe lists them in objects
+            spawn_background(s, random.Random(sc.seed), cfg.n_bg_vehicles, cfg.n_bg_walkers)
         collision = self.world.spawn_actor(
             bp_lib.find("sensor.other.collision"), carla.Transform(), attach_to=ego
         )

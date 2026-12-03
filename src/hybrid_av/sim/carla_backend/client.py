@@ -29,6 +29,11 @@ class CarlaSimConfig:
     timeout: float = 20.0
     no_rendering: bool = False  # world.settings.no_rendering_mode; True for RL with no cameras
     tire_friction_scale: float | None = None  # calibrated k* (calibration.md §3); None = use zone.mu
+    n_bg_vehicles: int = 0  # background Traffic Manager vehicles (X0 A13); appear in Observation.objects
+    n_bg_walkers: int = 0
+    weather: str | dict | None = (
+        None  # traffic.WEATHER preset or WeatherParameters fields; None = scenario default
+    )
 
 
 @dataclass
