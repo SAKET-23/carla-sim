@@ -1,7 +1,7 @@
 import logging
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
@@ -129,6 +129,24 @@ class BicycleMPC:
         self._cost = 0.0
         self._status = "solved"
         self._brake_next = False  # spec mode: yield-row backstop for the next tick
+        self._yield_line: dict[
+            tuple[int, int], float
+        ] = {}  # (track, hypothesis) -> yield s_a of the last tick
+
+    def _hold_yield_lines(self, specs: list[ConstraintSpec], ref: Reference) -> list[ConstraintSpec]:
+        """A yield spec with s_a not ahead of the reference start means the ego is already inside the object's clearance,
+        where the stop line can only be reported as the ego's own position, which rides forward with it and stops
+        resisting. Keep the line the object had on the last tick (or this tick's, if the ego started inside)."""
+        held, out = {}, []
+        for sp in specs:
+            if sp.kind == "yield":
+                key = (sp.track_id, sp.hypothesis)
+                if sp.s_a <= ref.s[0]:
+                    sp = replace(sp, s_a=self._yield_line.get(key, sp.s_a))
+                held[key] = sp.s_a
+            out.append(sp)
+        self._yield_line = held  # a line dies with its spec
+        return out
 
     def _nominal(self, x0: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Previous plan shifted one step (last input repeated), or a zero-input rollout on the first call."""
@@ -205,6 +223,7 @@ class BicycleMPC:
             t_nodes = ego.t + (np.arange(N) + 1) * c.dt
             if specs is None:
                 specs = specs_from_reference(ref, obstacles, t_nodes, c, p.length, p.width)
+            specs = self._hold_yield_lines(list(specs), ref)
             # nodes 0..N of the reference at ego.t + (k + 1) dt; the same predictions and t_rel feed spec_rows and
             # select_specs so that yield_slots indexes the slots spec_rows filled
             from hybrid_av.mpc.corridor import resample_predictions

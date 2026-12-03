@@ -13,7 +13,7 @@ from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.rl.expert import ExpertPolicy
 from hybrid_av.sim.litesim.sim import LiteSim
 from hybrid_av.stack import AutonomyStack
-from hybrid_av.types import ConstraintSpec, EgoState
+from hybrid_av.types import ConstraintSpec, EgoState, ObjectClass, ObjectState
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
 from tests.mpc.helpers import closed_loop, straight_reference
@@ -153,3 +153,27 @@ def test_stopped_car_litesim_50_seeds_spec():
         if not (y < 0.2 and gap >= MIN_GAP):
             bad.append((seed, v_kmh, mu, round(y, 2), round(gap, 1)))
     assert not bad, bad
+
+
+def _inside_clearance_car():
+    """A stopped car whose inflated box already overlaps the ego at x = 7 (centres 3 m apart)."""
+    return ObjectState(1, ObjectClass.CAR, 10.0, 0.0, 0.0, 0.0, *CAR, 0.0, 0.0)
+
+
+def test_yield_stop_position_does_not_advance_with_the_ego_inside_the_clearance():
+    car = _inside_clearance_car()
+    out = _run(
+        SPEC, lambda t: (car,), [3.0, 0, 0, 7.0, 0, 0], steps=40, ref_fn=lambda e: straight_reference(e, 3.0)
+    )
+    bound = np.array(
+        [H[0, 0, 2] for H in out["H"]]
+    )  # the yield row's c on a straight reference with s = x is s_a
+    assert out["x"][:, 3].max() > 7.5 and np.ptp(bound) < 1e-6, (np.ptp(bound), out["x"][:, 3].max())
+
+
+def test_ego_inside_the_clearance_ends_no_deeper_than_it_entered():
+    car = _inside_clearance_car()
+    out = _run(
+        SPEC, lambda t: (car,), [3.0, 0, 0, 7.0, 0, 0], steps=80, ref_fn=lambda e: straight_reference(e, 3.0)
+    )
+    assert out["x"][-1, 3] < 7.2 and abs(out["x"][-1, 0]) < 1.0, out["x"][-1]
