@@ -309,14 +309,19 @@ class FrenetPlanner:
         if self._prev_key is not None:
             cost = np.where([k == self._prev_key for k in keys], cost * (1 - cfg.hysteresis), cost)
         order = np.argsort(cost, kind="stable")[: int(alive.sum())]
-        chosen = None
+        # planning-3 step 4: the previous decision per (track, hypothesis) earns the bonus too (once per candidate);
+        # candidates are decided in cost order until none left can beat the best allowed effective cost
+        chosen, best, dec = None, np.inf, None
         for c in order[:30]:
-            dec = self._decide(world, t, cart, d, s[c, -1], c, lw)
-            if self._allowed(dec, v0, world.mu_est):
-                chosen = c
+            if cost[c] * (1 - cfg.hysteresis) >= best:
                 break
+            dm = self._decide(world, t, cart, d, s[c, -1], c, lw)
+            same = bool(self._prev_dec) and {k: v[0] for k, v in dm[1].items()} == self._prev_dec
+            eff = cost[c] * ((1 - cfg.hysteresis) if same and keys[c] != self._prev_key else 1.0)
+            if eff < best and self._allowed(dm, v0, world.mu_est):
+                chosen, best, dec = int(c), eff, dm
         if chosen is None:
-            chosen = order[0]
+            chosen = int(order[0])
             dec = self._decide(world, t, cart, d, s[chosen, -1], chosen, lw)
         specs, decmap = dec
         self._prev_key, self._prev_dec = keys[chosen], {k: v[0] for k, v in decmap.items()}

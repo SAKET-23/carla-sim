@@ -162,6 +162,21 @@ def test_hysteresis_keeps_previous_choice_within_10pct():
     assert q.last.keys[q.last.chosen][0] == -0.5 and first[0] == 0.5
 
 
+def test_hysteresis_bonus_goes_to_previous_decision_not_only_previous_key():
+    cfg = {"d_offsets": (0.5, -0.5), "v_fracs": (1.0,), "T_set": (3.0,)}
+    p = planner(**cfg)
+    info = {"t_a": 9.0, "t_exit": 0.0, "s_a": 1e9}
+    p._decide = lambda w, t, cart, d, s_end, c, lw: ([], {(1, 0): ("go" if d[c, -1] > 0 else "yield", info)})
+    p.plan(world(y=0.0), man(), 0.0)
+    assert p._prev_dec == {(1, 0): "go"}  # tick 1: symmetric costs, the stable sort picks d = +0.5
+    for y, expect in ((-0.02, 0.5), (-0.4, -0.5)):  # small swap keeps the decision; a gap > 10 % flips it
+        p._prev_dec, p._prev_key = {(1, 0): "go"}, None  # decision memory only
+        p.plan(world(y=y), man(), 0.1)
+        assert p.last.keys[p.last.chosen][0] == expect, y
+        c = np.sort(p.last.cost[np.isfinite(p.last.cost)])
+        assert (c[0] > 0.9 * c[1]) == (expect == 0.5)
+
+
 def test_stop_at_s_stop_ends_within_0p2m_of_point():
     p = planner()
     traj = p.plan(world(x=20.0, v=6.0), man(10.0, s_stop=32.0), 0.0)
