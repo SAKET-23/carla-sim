@@ -432,7 +432,7 @@ requires-dist = [
     { name = "onnx", marker = "extra == 'dev'" },
     { name = "onnx", marker = "extra == 'gpu'" },
     { name = "onnxruntime-gpu", marker = "extra == 'gpu'", specifier = "==1.23.2" },
-    { name = "osqp", specifier = ">=1.0" },
+    { name = "osqp", specifier = ">=1.1.0" },
     { name = "pillow" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pytest", marker = "extra == 'dev'" },

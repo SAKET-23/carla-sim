@@ -17,7 +17,7 @@ from hybrid_av.mpc.constraints import (
 )
 from hybrid_av.mpc.linearize import linearize_horizon
 from hybrid_av.mpc.qp import NX, QPBuilder
-from hybrid_av.types import Control, EgoState, ObjectState
+from hybrid_av.types import ConstraintSpec, Control, Corridor, EgoState, ObjectState, PredictedObject
 from hybrid_av.vehicle.dynamics import rk4_step
 from hybrid_av.vehicle.params import VehicleParams
 
@@ -79,6 +79,7 @@ class MPCConfig:
     terminal_stop: bool = False
     a_comfort: float = 3.0
     spec_prob_min: float = 0.15
+    dual_warm_start: bool = False  # off: measured more OSQP iterations than primal-only (A9, C1-08 set)
     yield_slack_brake: float = 0.3  # m of yield-row slack that requests a planned stop on the next tick
 
 
@@ -120,6 +121,7 @@ class BicycleMPC:
         self._u_applied = np.zeros(2)
         self._plan_x: np.ndarray | None = None  # previous (N+1, 6) prediction
         self._plan_u: np.ndarray | None = None  # previous (N, 2) inputs
+        self._y: np.ndarray | None = None  # duals of the last solved QP; None after a fallback tick
         self._fails = 0
         self._cost = 0.0
         self._status = "solved"
@@ -141,7 +143,7 @@ class BicycleMPC:
         x_bar[0] = x0
         return x_bar, u_bar
 
-    def _solve_qp(self, Pm, q, Acon, l, u, z0):
+    def _solve_qp(self, Pm, q, Acon, l, u, z0, y0=None):
         """Returns the solution vector, or None unless OSQP reports solved / solved inaccurate."""
         c = self.cfg
         if self._prob is None:
@@ -152,7 +154,10 @@ class BicycleMPC:
             )  # fmt: skip
         else:
             self._prob.update(Px=Pm.data, q=q, Ax=Acon.data, l=l, u=u)
-        self._prob.warm_start(x=z0)
+        if y0 is None:
+            self._prob.warm_start(x=z0)
+        else:
+            self._prob.warm_start(x=z0, y=y0)
         cold = (
             c.time_limit > 0 and self._plan_x is None
         )  # no previous plan: the nominal guess is far from the solution
@@ -165,6 +170,7 @@ class BicycleMPC:
             return None
         self._status = "solved" if res.info.status_val == 1 else "solved_inaccurate"
         self._cost = float(res.info.obj_val)
+        self._y_new = np.array(res.y)
         return res.x
 
     def solve(
@@ -174,7 +180,12 @@ class BicycleMPC:
         mu: float,
         obstacles: Sequence[ObjectState] = (),
         brake_request: bool = False,
+        corridor: Corridor | None = None,
+        predictions: Sequence[PredictedObject] = (),
+        specs: Sequence[ConstraintSpec] | None = None,
     ) -> MPCResult:
+        """specs=None: route mode, decisions from specs_from_reference. specs=() (e.g. from stop_trajectory) is an
+        explicit decision with no rows, not "no obstacles known". Both only apply with obstacle_rows == "spec"."""
         t0 = time.perf_counter()
         c, p, qp = self.cfg, self.params, self.qp
         N = c.N
@@ -189,10 +200,16 @@ class BicycleMPC:
         lock_steer = False
         if c.obstacle_rows == "spec":
             t_nodes = ego.t + (np.arange(N) + 1) * c.dt
-            specs = specs_from_reference(ref, obstacles, t_nodes, c, p.length, p.width)
-            H = spec_rows(specs, ref, obstacles, t_nodes[0], t_nodes, p.length, p.width, c)
+            if specs is None:
+                specs = specs_from_reference(ref, obstacles, t_nodes, c, p.length, p.width)
+            # nodes 0..N of the reference at ego.t + (k + 1) dt; the same predictions and t_rel feed spec_rows and
+            # select_specs so that yield_slots indexes the slots spec_rows filled
+            from hybrid_av.mpc.corridor import resample_predictions
+
+            pred = resample_predictions(predictions, ego.t, ego.t + (np.arange(N + 1) + 1) * c.dt)
+            H = spec_rows(specs, ref, obstacles, t_nodes[0], t_nodes, p.length, p.width, c, pred)
             slotted = select_specs(
-                specs, ref, (), c.max_obstacles, c.spec_prob_min, obstacles, t_nodes - t_nodes[0], c.dt
+                specs, ref, pred, c.max_obstacles, c.spec_prob_min, obstacles, t_nodes - t_nodes[0], c.dt
             )
             yield_slots = [j for j, sp in enumerate(slotted) if sp.kind == "yield"]
             # the latch dies with its yield spec
@@ -201,7 +218,14 @@ class BicycleMPC:
             brake_request = brake_request or latched
         else:
             H = obstacle_halfplanes(x_bar, obstacles, p.length, p.width, c, c.dt)
-        Pm, q, Acon, l, u = qp.build(A, B, cc, x0, ref, self._u_applied, fric, H, brake_request)
+        v_cap = np.inf
+        if c.terminal_stop and yield_slots:  # control-1 4.3: can stop before the most restrictive yield row
+            d_n = min(slotted[j].s_a for j in yield_slots) - ref.s[N]
+            a_brk = min(-c.ax_min, fric[2][0])
+            v_cap = max(np.sqrt(2 * c.a_comfort * max(d_n, 0.0)), x0[0] - a_brk * N * c.dt)
+        Pm, q, Acon, l, u = qp.build(
+            A, B, cc, x0, ref, self._u_applied, fric, H, brake_request, corridor, v_cap
+        )
         if lock_steer:
             # A violated yield row can only be eased by braking. Steering would still shave progress at second order
             # and, re-linearised each tick, grows from rounding noise to the stop; so hold delta near zero, unwinding
@@ -212,14 +236,16 @@ class BicycleMPC:
         z0 = np.zeros(qp.n_var)
         z0[: qp.iu0] = x_bar.ravel()
         z0[qp.iu0 : qp.sf0] = u_bar.ravel()
-        z = self._solve_qp(Pm, q, Acon, l, u, z0)
+        y0 = None if self._y is None or not c.dual_warm_start else qp.shift_dual(self._y)
+        z = self._solve_qp(Pm, q, Acon, l, u, z0, y0)
         solve_time = time.perf_counter() - t0
         if z is not None:
             self._fails = 0
             status = self._status
             self._plan_x = z[: qp.iu0].reshape(N + 1, 6)
             self._plan_u = z[qp.iu0 : qp.sf0].reshape(N, 2)
-            sf, so = z[qp.sf0 : qp.so0], z[qp.so0 :]
+            self._y = self._y_new
+            sf, so = z[qp.sf0 : qp.so0], z[qp.so0 : qp.sc0]
             sf_max, so_max, cost = float(sf.max()), float(so.max()), self._cost
             self._brake_next = False  # the planned-stop latch needs a yield row in slack on this very tick
             if yield_slots:
@@ -233,6 +259,7 @@ class BicycleMPC:
             )
             sf_max = so_max = cost = 0.0
             self._brake_next = False
+            self._y = None
             if self._fails <= 2 and self._plan_x is not None:
                 status = "fallback_shift"
                 self._plan_x, self._plan_u = x_bar, u_bar

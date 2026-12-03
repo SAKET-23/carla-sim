@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 import scipy.sparse as sp
 
+from hybrid_av.mpc.cbf import cbf_rows
+
 if TYPE_CHECKING:
     from hybrid_av.mpc.controller import MPCConfig, Reference
     from hybrid_av.vehicle.params import VehicleParams
@@ -21,12 +23,39 @@ class QPBuilder:
         self.iu0 = NX * (N + 1)
         self.sf0 = self.iu0 + NU * N
         self.so0 = self.sf0 + N
-        self.n_var = self.so0 + N * J
-        self.n_con = NX + NX * N + NU * N + N + 2 * N + N * J + N + N * J
+        self.sc0 = self.so0 + N * J  # corridor slacks, (k, side) for k = 1..N
+        self.st0 = self.sc0 + (2 * N if cfg.use_corridor else 0)  # terminal-stop slack
+        self.n_var = self.st0 + (1 if cfg.terminal_stop else 0)
+        self.rc0 = NX + NX * N + NU * N + N + 2 * N + N * J + N + N * J  # first row of the optional blocks
+        self.rt0 = self.rc0 + (4 * N if cfg.use_corridor else 0)  # corridor rows, then their slack >= 0 rows
+        self.rb0 = self.rt0 + (2 if cfg.terminal_stop else 0)  # terminal row and its slack >= 0
+        self.n_con = self.rb0 + ((N - 1) * J if cfg.cbf_gamma > 0 else 0)
         # Pattern: entries are stored even when a value is zero; vals = 1..nnz recovers the COO -> CSC order.
         self._P_perm, self._P_ptr, self._P_idx = self._pattern(self._p_entries(), (self.n_var,) * 2)
-        z = (np.zeros((N, NX, NX)), np.zeros((N, NX, NU)), np.zeros((N, 6)), np.zeros((N, J, 3)))
+        z = (
+            np.zeros((N, NX, NX)),
+            np.zeros((N, NX, NU)),
+            np.zeros((N, 6)),
+            np.zeros((N, J, 3)),
+            np.zeros((N, 2, 2)),
+            np.zeros((N - 1, J, 5)),
+        )
         self._A_perm, self._A_ptr, self._A_idx = self._pattern(self._a_entries(*z), (self.n_con, self.n_var))
+
+    def shift_dual(self, y):
+        """Duals of the previous QP moved one step back, like the primal plan; the last step is repeated."""
+        N, J = self.cfg.N, self.cfg.max_obstacles
+        blocks = [(NX, NX, N), (NX + NX * N, NU, N), (NX + (NX + NU) * N, 1, N)]  # dynamics, inputs, slew
+        r = NX + (NX + NU + 1) * N
+        blocks += [(r, 2, N), (r + 2 * N, J, N), (r + (2 + J) * N, 1, N), (r + (3 + J) * N, J, N)]
+        if self.cfg.use_corridor:
+            blocks += [(self.rc0, 2, N), (self.rc0 + 2 * N, 2, N)]
+        if self.cfg.cbf_gamma > 0:
+            blocks.append((self.rb0, J, N - 1))
+        out = y.copy()
+        for r0, w, n in blocks:
+            out[r0 : r0 + w * (n - 1)] = y[r0 + w : r0 + w * n]
+        return out
 
     @staticmethod
     def _pattern(entries, shape):
@@ -60,7 +89,7 @@ class QPBuilder:
         cols = np.concatenate([cc.ravel(), ur, occ])
         return rows, cols, np.ones(len(rows)) if vals is None else vals
 
-    def _a_entries(self, A, B, coef, H):
+    def _a_entries(self, A, B, coef, H, cn, cb):
         N, J = self.cfg.N, self.cfg.max_obstacles
         ii, jj = (m.ravel() for m in np.meshgrid(range(NX), range(NX), indexing="ij"))
         iB, jB = (m.ravel() for m in np.meshgrid(range(NX), range(NU), indexing="ij"))
@@ -98,9 +127,27 @@ class QPBuilder:
             C.append(self.sf0 + np.arange(N + N * J)),
             V.append(np.ones(N + N * J)),
         )
+        cfg = self.cfg
+        if cfg.use_corridor:  # n_side . p_k - s <= c, rows ordered (k, side); then s >= 0
+            r = self.rc0 + np.arange(2 * N)
+            xk = np.repeat(self._ix(k + 1), 2)
+            R += [r, r, r, self.rc0 + 2 * N + np.arange(2 * N)]
+            C += [xk + 3, xk + 4, self.sc0 + np.arange(2 * N), self.sc0 + np.arange(2 * N)]
+            V += [cn[:, :, 0].ravel(), cn[:, :, 1].ravel(), -np.ones(2 * N), np.ones(2 * N)]
+        if cfg.terminal_stop:  # v_N - s_t <= v_cap; s_t >= 0
+            R += [np.array([self.rt0]), np.array([self.rt0]), np.array([self.rt0 + 1])]
+            C += [np.array([self._ix(N)]), np.array([self.st0]), np.array([self.st0])]
+            V += [np.ones(1), -np.ones(1), np.ones(1)]
+        if cfg.cbf_gamma > 0:  # row (i, j) couples nodes i+1 and i+2 and the slack of node i+2
+            i = np.arange(N - 1)
+            row = (self.rb0 + i[:, None] * J + np.arange(J)).ravel()
+            x1, x2 = np.repeat(self._ix(i + 1), J), np.repeat(self._ix(i + 2), J)
+            R += [row] * 5
+            C += [x2 + 3, x2 + 4, x1 + 3, x1 + 4, self.so0 + ((i + 1)[:, None] * J + np.arange(J)).ravel()]
+            V += [cb[..., c].ravel() for c in range(4)] + [-np.ones((N - 1) * J)]
         return np.concatenate(R), np.concatenate(C), np.concatenate(V)
 
-    def build(self, A, B, c, x0, ref: Reference, u_prev, fric, H, brake_request):
+    def build(self, A, B, c, x0, ref: Reference, u_prev, fric, H, brake_request, corridor=None, v_cap=np.inf):
         cfg = self.cfg
         N, J = cfg.N, cfg.max_obstacles
         coef, off, bound = fric
@@ -149,11 +196,21 @@ class QPBuilder:
         q[: self.iu0] = qx.ravel()
         q[self.iu0 : self.iu0 + NU] = -2 * Rd * u_prev
         q[self.sf0 : self.so0] = cfg.w_slack_friction
-        q[self.so0 :] = cfg.w_slack_obstacle
+        q[self.so0 : self.sc0] = cfg.w_slack_obstacle
+        q[self.sc0 : self.st0] = cfg.w_slack_corridor
+        q[self.st0 :] = cfg.w_slack_obstacle
         Pm = self._csc(Pval, self._P_perm, self._P_ptr, self._P_idx, (self.n_var,) * 2)
         # ---- constraints
+        cn, cc = (
+            np.zeros((N, 2, 2)),
+            np.ones((N, 2)),
+        )  # corridor rows of nodes 1..N; neutral without a corridor
+        if cfg.use_corridor and corridor is not None:
+            cn = np.stack([corridor.n_left[1:], corridor.n_right[1:]], axis=1)
+            cc = np.stack([corridor.c_left[1:], corridor.c_right[1:]], axis=1)
+        cb = cbf_rows(H, cfg.cbf_gamma) if cfg.cbf_gamma > 0 else np.zeros((N - 1, J, 5))
         Acon = self._csc(
-            self._a_entries(A, B, coef, H)[2],
+            self._a_entries(A, B, coef, H, cn, cb)[2],
             self._A_perm,
             self._A_ptr,
             self._A_idx,
@@ -189,4 +246,16 @@ class QPBuilder:
                 np.full(N + N * J, inf),
             ]
         )
+        lx, ux = [], []  # optional blocks, in row order
+        if cfg.use_corridor:
+            lx += [np.full(2 * N, -inf), np.zeros(2 * N)]
+            ux += [cc.ravel(), np.full(2 * N, inf)]
+        if cfg.terminal_stop:
+            lx.append(np.array([-inf, 0.0]))
+            ux.append(np.array([v_cap, inf]))
+        if cfg.cbf_gamma > 0:
+            lx.append(np.full((N - 1) * J, -inf))
+            ux.append(cb[..., 4].ravel())
+        if lx:
+            l, u = np.concatenate([l, *lx]), np.concatenate([u, *ux])
         return Pm, q, Acon, l, u
