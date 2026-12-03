@@ -58,9 +58,8 @@ def _stitch(graph, ids, cues, cfg, s_a=0.0, s_b=None):
         c = segs[i].center
         return np.array([np.interp(s, arcs[i], c[:, 0]), np.interp(s, arcs[i], c[:, 1])])
 
-    def left(
-        i, s
-    ):  # unit left normal of lane i's centre line (np.interp clamps past its end, so the normal is that of the end tangent; the offset is moot there)
+    # unit left normal of lane i's centre line (np.interp clamps past its end, so the normal is that of the end tangent; the offset is moot there)
+    def left(i, s):
         t = at(i, s + 0.5) - at(i, s - 0.5)
         return np.array([-t[1], t[0]]) / max(np.hypot(*t), 1e-9)
 

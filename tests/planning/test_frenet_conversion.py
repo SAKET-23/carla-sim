@@ -77,11 +77,11 @@ def test_signs_left_positive_matches_route_project():
 
 
 def test_derivatives_match_smoothed_finite_differences_of_a_driven_arc():
-    # central differences over h = 0.25 s average out the 0.5 m polyline discretisation of the route; tolerances are
-    # the polyline sagitta kappa_r ds^2 / 4 (heading error ~ kappa_r ds / 2, doubled for slack) over h or h^2
+    # central differences over h = 0.25 s average out the 0.5 m polyline discretisation of the route; the polyline
+    # sagitta is kappa_r * ds**2 / 8, and the bounds g/h (first derivatives) and 2g/h**2 (second) are doubled for slack
     route, k, v0, a, h = ROUTES["arc50"], 1 / 30.0, 6.0, 0.5, 0.25
     ds, kappa_r = 0.5, 1 / 50.0
-    tol1, tol2 = 2 * kappa_r * ds**2 / (4 * h), 2 * kappa_r * ds**2 / (4 * h**2)
+    tol1, tol2 = kappa_r * ds**2 / (4 * h), kappa_r * ds**2 / (2 * h**2)
 
     def state(t):
         sp = (
