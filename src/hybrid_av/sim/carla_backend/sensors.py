@@ -50,8 +50,12 @@ class SensorQueues:
     ids: Sequence[str]
     multi: Sequence[str] = ("imu",)  # ECC-07: 1 or 5 IMU samples per tick, all returned as a list
     missing: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    period: dict[str, int] = field(
+        default_factory=dict
+    )  # frames between deliveries (sensor_tick / dt); absent = 1
 
     def __post_init__(self):
+        self._last: dict[str, int] = {}
         self._q: dict[str, list] = {i: [] for i in self.ids}
         self._cv = threading.Condition()
 
@@ -66,9 +70,17 @@ class SensorQueues:
     def collect(self, frame: int, timeout: float = 2.0) -> dict[str, Any]:
         deadline = time.monotonic() + timeout
         with self._cv:
-            # ECC-11: camera data can arrive after world.tick() returns, so wait up to `timeout` for every sensor
+            # a sensor with sensor_tick > dt is not due on every frame; waiting for it would burn the whole timeout
+            due = {
+                i
+                for i in self._q
+                if self.period.get(i, 1) <= 1
+                or i not in self._last
+                or frame - self._last[i] >= self.period[i]
+            }
+            # ECC-11: camera data can arrive after world.tick() returns, so wait up to `timeout` for every due sensor
             self._cv.wait_for(
-                lambda: all(any(d.frame >= frame for d in q) for q in self._q.values()),
+                lambda: all(any(d.frame >= frame for d in self._q[i]) for i in due),
                 max(deadline - time.monotonic(), 0.0),
             )
             out: dict[str, Any] = {}
@@ -80,7 +92,9 @@ class SensorQueues:
                     out[i] = take or None
                 else:
                     out[i] = hit[-1] if hit else None
-                if not hit:
+                if hit:
+                    self._last[i] = frame
+                elif i in due:
                     self.missing[i] += 1
             return out
 

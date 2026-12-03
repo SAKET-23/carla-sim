@@ -90,3 +90,30 @@ def test_spawn_rig_attaches_converts_mounts_and_delivers_by_frame(fake_carla):
         out = q.collect(frame, timeout=0.05)
         assert out["lidar"].frame == frame and out["radar_front"] is None and q.missing["radar_front"] == 1
         assert math.isclose(sensors["lidar"].get_transform().location.z, 1.9)
+
+
+def test_collect_waits_only_for_sensors_due_this_frame(fake_carla, monkeypatch):
+    import time
+
+    from hybrid_av.sim.carla_backend.sim import CarlaSim
+    from hybrid_av.types import ActuatorCommand
+    from tests.sim.carla_backend.scenarios import straight_nominal
+
+    monkeypatch.setattr(type(fake_carla.FakeWorld()), "sensor_tick_phase", 0)
+    rig = Path(__file__).resolve().parents[3] / "configs/sensors/carla_rig_v2.yaml"
+    sim = CarlaSim(CarlaSimConfig(sensors=rig, sensor_groups=frozenset({"base", "nav"})))
+    try:
+        sim.reset(straight_nominal())
+        got = []
+        m0 = sim._queues.missing[
+            "gnss"
+        ]  # the first collect has no history, so a settle tick may count one miss
+        t0 = time.monotonic()
+        for _ in range(6):
+            sim.step(ActuatorCommand(0.0, 0.0, 0.0))
+            got.append(sim.last_sensor_data["gnss"] is not None)
+        assert time.monotonic() - t0 < 1.0
+        assert got in ([True, False] * 3, [False, True] * 3)
+        assert sim._queues.missing["gnss"] == m0
+    finally:
+        sim.close()

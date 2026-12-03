@@ -200,7 +200,11 @@ class CarlaSim:
         self._queues = None
         if cfg.sensors is not None:
             specs = load_rig(cfg.sensors, cfg.sensor_groups)
-            self._queues = SensorQueues([sp.id for sp in specs])
+            period = {
+                sp.id: max(1, math.ceil(float(sp.attributes.get("sensor_tick", 0)) / cfg.dt - 1e-9))
+                for sp in specs
+            }
+            self._queues = SensorQueues([sp.id for sp in specs], period=period)
             spawn_rig(s, ego, specs, self._queues)
         self._lights = route_lights(self.world, wps)
         self._set_lights(sc)
