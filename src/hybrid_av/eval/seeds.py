@@ -22,13 +22,18 @@ def _json_seeds(obj) -> list[int]:
     elif isinstance(obj, list):
         for v in obj:
             out += _json_seeds(v)
+    elif isinstance(obj, str) and obj[:1] in "[{":  # edit-loop tool results are JSON strings inside JSON
+        try:
+            out += _json_seeds(json.loads(obj))
+        except ValueError:
+            pass
     return out
 
 
 def check_seed_isolation(
     run_dirs: list[Path], limit: int = 100_000, allow: tuple[str, ...] = ()
 ) -> list[str]:
-    """One message per seed >= `limit` found in rows.csv, JSON summaries or configs; dirs named in `allow` are skipped."""
+    """One message per seed >= `limit` found in rows.csv, JSON/JSONL summaries or configs; dirs named in `allow` are skipped."""
     bad: list[str] = []
     for d in map(Path, run_dirs):
         if d.name in allow:
@@ -42,5 +47,11 @@ def check_seed_isolation(
                 found.setdefault(p, set()).update(_json_seeds(json.loads(p.read_text())))
             except ValueError:
                 continue  # not JSON we can read; nothing to check
+        for p in sorted(d.rglob("*.jsonl")):
+            for line in p.read_text().splitlines():
+                try:
+                    found.setdefault(p, set()).update(_json_seeds(json.loads(line)))
+                except ValueError:
+                    continue  # not a JSON line
         bad += [f"{p}: seed {s} >= {limit}" for p, ss in found.items() for s in sorted(ss) if s >= limit]
     return bad

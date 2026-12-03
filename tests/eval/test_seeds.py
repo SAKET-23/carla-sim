@@ -53,3 +53,37 @@ def test_eval_policy_check_seeds_exit_code(tmp_path):
         [sys.executable, "scripts/eval_policy.py", "--check-seeds", str(d)], check=False
     )
     assert run(tmp_path / "g").returncode == 1 and run(tmp_path / "ok").returncode == 0
+
+
+def write_messages(d, seeds):
+    """messages.jsonl in the edit loop's format: run_rollout tool_use input, and its tool_result as a JSON string."""
+    d.mkdir()
+    lines = [
+        {"type": "request", "messages": [{"role": "user", "content": "go"}]},
+        {
+            "type": "response",
+            "content": [{"type": "tool_use", "name": "run_rollout", "input": {"seeds": seeds}}],
+        },
+        {
+            "type": "request",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "content": json.dumps([{"seed": s, "success": True} for s in seeds]),
+                        }
+                    ],
+                }
+            ],
+        },
+    ]
+    (d / "messages.jsonl").write_text("not json\n" + "".join(json.dumps(m) + "\n" for m in lines))
+
+
+def test_check_seed_isolation_scans_edit_loop_messages_jsonl(tmp_path):
+    write_messages(tmp_path / "bad", [100003])
+    assert any("100003" in m and "messages.jsonl" in m for m in check_seed_isolation([tmp_path / "bad"]))
+    write_messages(tmp_path / "ok", list(range(50000, 50010)))
+    assert check_seed_isolation([tmp_path / "ok"]) == []
