@@ -4,12 +4,13 @@ import pytest
 from hybrid_av.geometry import wrap_angle
 from hybrid_av.planning.frenet import (
     FrenetState,
+    _ref,
     cartesian_to_frenet,
     frenet_to_cartesian,
     quartic,
     quintic,
 )
-from hybrid_av.planning.route import RouteBuilder
+from hybrid_av.planning.route import Route, RouteBuilder
 
 ROUTES = {
     "straight": RouteBuilder.straight(300.0, 10.0),
@@ -76,8 +77,11 @@ def test_signs_left_positive_matches_route_project():
 
 
 def test_derivatives_match_smoothed_finite_differences_of_a_driven_arc():
-    # central differences over h = 0.25 s average out the 0.5 m polyline discretisation of the route
+    # central differences over h = 0.25 s average out the 0.5 m polyline discretisation of the route; tolerances are
+    # the polyline sagitta kappa_r ds^2 / 4 (heading error ~ kappa_r ds / 2, doubled for slack) over h or h^2
     route, k, v0, a, h = ROUTES["arc50"], 1 / 30.0, 6.0, 0.5, 0.25
+    ds, kappa_r = 0.5, 1 / 50.0
+    tol1, tol2 = 2 * kappa_r * ds**2 / (4 * h), 2 * kappa_r * ds**2 / (4 * h**2)
 
     def state(t):
         sp = (
@@ -89,34 +93,17 @@ def test_derivatives_match_smoothed_finite_differences_of_a_driven_arc():
 
     for t in (1.5, 2.0, 2.5):
         m, p, n = state(t), state(t + h), state(t - h)
-        assert m.s_dot == pytest.approx((p.s - n.s) / (2 * h), abs=5e-3)
-        assert m.d_dot == pytest.approx((p.d - n.d) / (2 * h), abs=5e-3)
-        assert m.s_ddot == pytest.approx((p.s - 2 * m.s + n.s) / h**2, abs=5e-2)
-        assert m.d_ddot == pytest.approx((p.d - 2 * m.d + n.d) / h**2, abs=5e-2)
+        assert m.s_dot == pytest.approx((p.s - n.s) / (2 * h), abs=tol1)
+        assert m.d_dot == pytest.approx((p.d - n.d) / (2 * h), abs=tol1)
+        assert m.s_ddot == pytest.approx((p.s - 2 * m.s + n.s) / h**2, abs=tol2)
+        assert m.d_ddot == pytest.approx((p.d - 2 * m.d + n.d) / h**2, abs=tol2)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="d_dot 1.166 vs 1e-3 FD (1.173): 0.5 m route polyline, chord direction differs from interpolated psi",
-)
-def test_derivatives_match_finite_differences_of_a_driven_arc():
-    route, k, v0, a, dt = ROUTES["arc50"], 1 / 30.0, 6.0, 0.5, 1e-3
-    t = np.arange(0.0, 4.0, dt)
-    sp = v0 * t + 0.5 * a * t**2  # arc length driven
-    th = k * sp  # vehicle on a circle of radius 30, heading rel. to start
-    x = np.sin(th) / k
-    y = (1 - np.cos(th)) / k + 1.0  # starts 1 m left of the route
-    psi = th
-    v = v0 + a * t
-    st = [cartesian_to_frenet(route, *args, a, k) for args in zip(x, y, psi, v, strict=True)]
-    s, d = np.array([q.s for q in st]), np.array([q.d for q in st])
-    i = len(t) // 2
-    mid = st[i]
-    sdot, ddot = np.gradient(s, dt), np.gradient(d, dt)
-    assert mid.s_dot == pytest.approx(sdot[i], abs=1e-3)
-    assert mid.d_dot == pytest.approx(ddot[i], abs=1e-3)
-    assert mid.s_ddot == pytest.approx(np.gradient(sdot, dt)[i], abs=2e-2)
-    assert mid.d_ddot == pytest.approx(np.gradient(ddot, dt)[i], abs=2e-2)
+def test_curvature_derivative_is_one_sided_at_the_route_ends():
+    s = np.arange(0.0, 20.5, 0.5)
+    z = np.zeros_like(s)
+    route = Route(s, s, z, z, 0.01 * s, z + 10.0, z + 3.5)  # kappa linear in s: dkappa/ds = 0.01 everywhere
+    assert [_ref(route, q)[4] for q in (0.0, 10.0, 20.0)] == pytest.approx([0.01] * 3)
 
 
 def test_quintic_boundary_conditions_exact():

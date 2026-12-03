@@ -27,9 +27,11 @@ class FrenetState:
     d_ddot: float
 
 
-def _ref(route: Route, s: float):
-    r = route.sample(np.array([s - _H, s, s + _H]))
-    return r["x"][1], r["y"][1], r["psi"][1], r["kappa"][1], (r["kappa"][2] - r["kappa"][0]) / (2 * _H)
+def _ref(route: Route, s: float) -> tuple[float, float, float, float, float]:
+    lo, hi = max(s - _H, 0.0), min(s + _H, route.length)  # one-sided (span H) at the route ends
+    # shortcut: psi and d_dot match the 0.5 m polyline only to within kappa*ds/2; switch to a spline reference if A6/A8 need tighter.
+    r = route.sample(np.array([lo, s, hi]))
+    return r["x"][1], r["y"][1], r["psi"][1], r["kappa"][1], (r["kappa"][2] - r["kappa"][0]) / (hi - lo)
 
 
 def _one_minus_kd(kr: float, d: float) -> float:
@@ -38,7 +40,16 @@ def _one_minus_kd(kr: float, d: float) -> float:
     return 1.0 - kr * d
 
 
-def cartesian_to_frenet(route, x, y, psi, v, a, kappa, s_hint=None) -> FrenetState:
+def cartesian_to_frenet(
+    route: Route,
+    x: float,
+    y: float,
+    psi: float,
+    v: float,
+    a: float,
+    kappa: float,
+    s_hint: float | None = None,
+) -> FrenetState:
     """Frenet state of a vehicle at (x, y) heading psi, speed v, tangential acceleration a, path curvature kappa."""
     s = route.project(x, y, s_hint).s
     for _ in range(8):  # foot point of the normal field used by frenet_to_cartesian (not of the polyline)
