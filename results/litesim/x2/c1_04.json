@@ -9,7 +9,7 @@
    "collision": false,
    "min_gap": 0.340000269506362,
    "slack_max": 0.6600105636481997,
-   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_04_infeasible_none.mp4"
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_04_plant_infeasible_none.mp4"
   },
   {
    "variant": "keep",
@@ -18,7 +18,7 @@
    "collision": false,
    "min_gap": 0.3400005166824722,
    "slack_max": 0.660008997714542,
-   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_04_infeasible_keep.mp4"
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_04_plant_infeasible_keep.mp4"
   },
   {
    "variant": "replace",
@@ -27,7 +27,7 @@
    "collision": false,
    "min_gap": 0.34000027563387514,
    "slack_max": 0.21143748531070625,
-   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_04_infeasible_replace.mp4"
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_04_plant_infeasible_replace.mp4"
   }
  ],
  "cut_in": [

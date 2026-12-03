@@ -225,7 +225,10 @@ class BicycleMPC:
         if c.terminal_stop and yield_slots:  # control-1 4.3: can stop before the most restrictive yield row
             d_n = min(slotted[j].s_a for j in yield_slots) - ref.s[N]
             a_brk = min(-c.ax_min, fric[2][0])
-            v_cap = max(np.sqrt(2 * c.a_comfort * max(d_n, 0.0)), x0[0] - a_brk * N * c.dt)
+            v_brk = x0[0] - a_brk * N * c.dt
+            v_cap = max(np.sqrt(2 * c.a_comfort * max(d_n, 0.0)), v_brk)
+            # the cap is a full-braking plan: steering would ease the brake in the plant (vy*r is linearised), so lock it
+            lock_steer = lock_steer or v_cap == v_brk
         Pm, q, Acon, l, u = qp.build(
             A, B, cc, x0, ref, self._u_applied, fric, H, brake_request, corridor, v_cap
         )

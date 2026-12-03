@@ -45,14 +45,15 @@ def frenet_cfg(**kw) -> MPCConfig:
     return load_dataclass(MPCConfig, ROOT / "configs/mpc/frenet.yaml", kw)
 
 
-def _video(name: str, trace: dict, metrics: dict, video_dir: Path | None) -> str | None:
+def _video(name: str, trace: dict, metrics: dict | None, video_dir: Path | None) -> str | None:
     """trace.npz + metrics.json (for the outcome label) in <video_dir>/<name>/, video in <video_dir>/<name>.mp4."""
     if video_dir is None:
         return None
     d = video_dir / name
     d.mkdir(parents=True, exist_ok=True)
     np.savez(d / "trace.npz", **trace)
-    (d / "metrics.json").write_text(json.dumps(metrics))
+    if metrics is not None:  # no metrics.json: the video shows no outcome label
+        (d / "metrics.json").write_text(json.dumps(metrics))
     out = video_dir / f"{name}.mp4"
     make_video.main(["--litesim", str(d / "trace.npz"), "--out", str(out), "--last-png", str(d / "last.png")])
     return str(out)
@@ -79,14 +80,26 @@ def _overlap(x, car: ObjectState) -> bool:
     return obb_overlap((x[3], x[4], x[5], P.length, P.width), (car.x, car.y, car.yaw, car.length, car.width))
 
 
-def _plant_metrics(collided: bool) -> dict:
-    return {"infractions": {"collision_vehicle": int(collided)}, "route_completion": 0.0}
+def _plant_metrics(collided: bool) -> dict | None:
+    """Unit plant: no route, so only a collision is an outcome worth labelling."""
+    return {"infractions": {"collision_vehicle": 1}, "route_completion": 1.0} if collided else None
 
 
 def _episode(cfg: MPCConfig, sc: Scenario):
     lm, sim = LongitudinalMap(), LiteSim(P, LongitudinalMap())
+    stack = AutonomyStack(P, lm, cfg, ReferenceConfig())
+    features = stack.features
+
+    def oracle_mu(
+        obs,
+    ):  # the estimator needs lateral excitation: on a straight stop it stays at its prior of 1.0
+        f = features(obs)
+        f.mu_est = sc.base_mu
+        return f
+
+    stack.features = oracle_mu
     try:
-        return run_episode(sim, sc, AutonomyStack(P, lm, cfg, ReferenceConfig()), ExpertPolicy())
+        return run_episode(sim, sc, stack, ExpertPolicy())
     finally:
         sim.close()
 
@@ -141,7 +154,7 @@ def c1_02(quick: bool, video_dir: Path | None) -> dict:
     grid = [(3.0, 0.05)] if quick else [(t, y) for t in (2.5, 3.0, 3.5) for y in (0.05, -0.05)]
     cases = [(s, mu) for s in (False, True) for mu in (1.0, 0.35)][: 1 if quick else 4]
     crossing = [
-        _crossing(cfg, t, 4.0, y, mu, s, f"c1_02_cross_{'scr' if s else 'ref'}_mu{mu}_t{t}_y{y}", video_dir)
+        _crossing(cfg, t, 4.0, y, mu, s, f"c1_02_plant_cross_{'scr' if s else 'ref'}_mu{mu}_t{t}_y{y}", video_dir)
         for s, mu in cases for t, y in grid
     ]  # fmt: skip
     runs = [(30, 1.0)] if quick else [(v, mu) for v in (30, 50, 70) for mu in (1.0, 0.35)]
@@ -194,7 +207,8 @@ def c1_03(quick: bool, video_dir: Path | None) -> dict:
             )
         if not quick:
             sup += [
-                _parked_ref_run(cfg, mu, f"c1_03_ctl_term{int(term)}_mu{mu}", video_dir) for mu in (1.0, 0.35)
+                _parked_ref_run(cfg, mu, f"c1_03_plant_ctl_term{int(term)}_mu{mu}", video_dir)
+                for mu in (1.0, 0.35)
             ]
 
     def gap_ok(term):
@@ -248,7 +262,7 @@ def _infeasible(cfg, name, video_dir) -> dict:
         "first_step_ax": float(abs(u[20, 1] - u[19, 1])), "collision": bool(collided),
         "min_gap": float(car.x - CAR[0] / 2 - (out["x"][:, 3].max() + P.length / 2)),
         "slack_max": float(max(r.slack_obstacle_max for r in out["results"])),
-        "video": _video(f"c1_04_infeasible_{name}", _plant_trace(out, obs_fn), _plant_metrics(collided), video_dir),
+        "video": _video(f"c1_04_plant_infeasible_{name}", _plant_trace(out, obs_fn), _plant_metrics(collided), video_dir),
     }  # fmt: skip
 
 

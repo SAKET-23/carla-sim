@@ -48,3 +48,24 @@ def test_replace_solves_from_an_infeasible_start():
     spec = ConstraintSpec(1, 0, "yield", -0.5, 0.0, 1.0)  # ego CG 0.5 m past the row
     r = mpc.solve(ego, straight_reference(ego, 2.0), 1.0, specs=[spec])
     assert r.status in ("solved", "solved_inaccurate") and r.control.ax < 0.0
+
+
+def test_terminal_stop_keeps_steering_locked_and_stops_before_the_parked_car():
+    # 70 km/h, reference ignores a parked car 60 m ahead: only the rows can stop it. Steering used to ease the
+    # brake below the planned stop (the linearised vy*r term), so the ego stopped inside the car.
+    from hybrid_av.types import ObjectClass, ObjectState
+    from tests.mpc.swerve_cases import CAR, closed_loop_obs
+
+    car = ObjectState(1, ObjectClass.CAR, 60.0, 0.0, 0.0, 0.0, *CAR, 0.0, 0.0)
+    cfg = dataclasses.replace(BASE, use_corridor=True, terminal_stop=True)
+    v = 70 / 3.6
+    out = closed_loop_obs(
+        BicycleMPC(P, cfg),
+        lambda e: straight_reference(e, v),
+        lambda t: (car,),
+        np.array([v, 0, 0, 0, 0, 0]),
+        500,
+    )
+    yield_line = 60.0 - CAR[0] / 2 - P.length / 2 - cfg.obstacle_margin
+    assert out["x"][-1, 3] <= yield_line and out["x"][-1, 0] < 0.1
+    assert np.abs(out["x"][:, 4]).max() < 0.1  # was 0.85 m

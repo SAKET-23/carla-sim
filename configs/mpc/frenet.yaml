@@ -25,9 +25,11 @@ cold_start_time_factor: 4.0
 obstacle_rows: spec
 w_slack_corridor: 10000.0
 use_corridor: true
-# A9b decisions (results/litesim/x2/c1_0{3,4}.json). Both kept off, not decided on: C1-03's 3 m gap bar is unreachable behind the
-# expert's 2 m standoff, so it cannot show the terminal bound is needed; C1-04's bar is met by keep and replace only because
-# every variant saturates ax_min on the first step (no separation), and the CBF variants cost 3x-6x more OSQP fallbacks at TTC 1.5.
+# A9b decisions (results/litesim/x2/c1_0{3,4}.json). Both kept off, not decided on: C1-03 as stated cannot separate the variants
+# (the 3 m gap bar is unreachable behind the expert's 2 m standoff). A controller-level run with a reference that ignores a parked
+# car shows the terminal bound stops the ego where plain rows do not (after the steering-lock fix), so enabling it is likely right,
+# but the orchestrator decides. C1-04's bar is met by keep and replace only because every variant saturates ax_min on the first
+# step, and the CBF variants cost 3x-6x more OSQP fallbacks at TTC 1.5.
 cbf_gamma: 0.0
 cbf_mode: keep
 terminal_stop: false
