@@ -35,7 +35,7 @@ class SeqEditor:
         return self.plans.pop(0)
 
 
-def eval_fn(p):
+def eval_fn(p, ood_only=False):
     fixed = float(p.fc1.bias[2]) == 0.5
     return EvalSummary(
         0.9 if fixed else 0.1,

@@ -63,3 +63,4 @@ class WeightSpaceConfig:
     )
     notes_path: str | None = None  # seeds the editor notes from a previous run's notes.md
     backend: str = "litesim"
+    servers: tuple[int, ...] = ()  # CARLA RPC ports (backend carla); empty for LiteSim

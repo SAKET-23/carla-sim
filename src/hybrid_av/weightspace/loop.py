@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from hybrid_av.eval.runner import POLICY_PERIOD
 from hybrid_av.policy.io import policy_hash, save_policy
 from hybrid_av.policy.network import CompactPolicy
 from hybrid_av.weightspace.apply import EditDiff, apply_edit_plan
@@ -35,6 +36,12 @@ def _write(path: Path, obj) -> None:
     path.write_text(json.dumps(obj, indent=1, default=str))
 
 
+def b_edit(summary: dict) -> int:
+    """Edit budget in policy steps (gates and rollouts of every attempt; env_steps counts sim steps)."""
+    e = summary["env_steps"]
+    return (e["gates"] + e["rollouts"]) // POLICY_PERIOD
+
+
 def run_edit_loop(
     bundle_path: Path,
     editor: Editor,
@@ -49,10 +56,11 @@ def run_edit_loop(
     raw_eval = eval_fn or make_eval_fn(bundle.scenario, cfg, default_stack_factory)
     evaluated: dict[str, EvalSummary] = {}  # the base policy is evaluated once per loop
 
-    def cached_eval(p: CompactPolicy) -> EvalSummary:
+    def cached_eval(p: CompactPolicy, ood_only: bool = False) -> EvalSummary:
         key = policy_hash(p)
-        if key not in evaluated:
-            evaluated[key] = raw_eval(p)
+        cur = evaluated.get(key)
+        if cur is None or (not ood_only and not len(cur.nominal_scores)):  # a full summary replaces OOD-only
+            evaluated[key] = raw_eval(p, ood_only=True) if ood_only else raw_eval(p)
         return evaluated[key]
 
     states = np.concatenate([bundle.Z_fail, bundle.Z_nom])
@@ -101,10 +109,8 @@ def run_edit_loop(
             continue
         edited, edit_diff = apply_edit_plan(base, plan)
         behav = behavioural_gates(edited, base, cached_eval, cfg)
-        if cfg.gate_short_circuit and not behav[0].passed:
-            behav = behav[:1]  # rejected by the OOD gate; retention is not reported
-        gates += behav
-        summary = cached_eval(edited).to_feedback()
+        gates += behav  # one gate only when short-circuited by the OOD gate
+        summary = evaluated[policy_hash(edited)].to_feedback()
         attempts.append(Attempt(i, plan, gates, summary))
         log(i, plan, gates, summary)
         if all(g.passed for g in gates):
@@ -114,6 +120,10 @@ def run_edit_loop(
             _write(out / "edit_plan.json", plan.model_dump())
             break
 
+    env_steps = {
+        "gates": sum(s.env_steps for s in evaluated.values()),
+        "rollouts": getattr(editor, "rollout_steps", 0),
+    }
     _write(
         out / "summary.json",
         {
@@ -122,10 +132,7 @@ def run_edit_loop(
             "iterations": len(attempts),
             "usage": dict(editor.usage),
             "compactions": getattr(editor, "compactions", 0),
-            "env_steps": {
-                "gates": sum(s.env_steps for s in evaluated.values()),
-                "rollouts": getattr(editor, "rollout_steps", 0),
-            },
+            "env_steps": {**env_steps, "policy_steps": b_edit({"env_steps": env_steps})},
             "diff": asdict(diff) if diff else None,
             "final_policy_hash": final_hash,
             "base_policy_hash": base_hash,
