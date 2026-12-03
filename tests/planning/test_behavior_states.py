@@ -120,6 +120,16 @@ def test_route_lane_change_picks_window_of_next_segment():
     assert (m.state, m.target_lane, m.s_deadline) == ("LANE_CHANGE_L", LANE[0], 80.0)
 
 
+def test_merge_cue_is_lane_change_with_reason_merge():
+    plan = LanePlan(LC_PLAN.segments, LC_PLAN.route, ("merge", "follow"), LC_PLAN.goal, LC_PLAN.windows)
+    p = bp()
+    m = step(p, world(**dict(on_plan(5.0), plan=plan)))
+    assert (m.state, m.target_lane, m.s_deadline) == ("LANE_CHANGE_L", LANE[0], LC_PLAN.windows[0][1])
+    assert p._d["reason"] == "merge"
+    f = obj(1, 90.0, YK[0], vx=15.0)  # gap blocked
+    assert step(bp(), world(**dict(on_plan(5.0), plan=plan), preds=[f])).state == "LANE_FOLLOW"
+
+
 def test_lane_change_completes_when_lateral_error_small():
     p = bp()
     assert step(p, world(**on_plan(5.0)), 0.0).state == "LANE_CHANGE_L"

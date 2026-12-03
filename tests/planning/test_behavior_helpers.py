@@ -59,9 +59,13 @@ def test_ttc_inf_when_opening():
 
 
 def test_rss_b_scales_with_mu_hat():
-    dry, wet = rss_gap_required(15.0, 5.0), rss_gap_required(15.0, 5.0, mu_hat=0.35)
+    mu, bmin, bmax = (
+        0.35,
+        0.7 * 0.35 * G,
+        0.35 * G,
+    )  # b_min cautious (0.7 mu g), b_max the lead's true limit (mu g)
+    dry, wet = rss_gap_required(15.0, 5.0), rss_gap_required(15.0, 5.0, mu_hat=mu)
     assert wet > dry  # follower of a slower car
-    assert wet == rss_gap_required(
-        15.0, 5.0, b_min=0.7 * 0.35 * G, b_max=0.7 * 0.35 * G
-    )  # b capped at 0.7 mu g < mu g
+    assert wet == rss_gap_required(15.0, 5.0, b_min=bmin, b_max=bmax)
+    assert bmin <= 0.7 * mu * G and bmax == mu * G
     assert rss_gap_required(15.0, 5.0, mu_hat=1.0) == rss_gap_required(15.0, 5.0)

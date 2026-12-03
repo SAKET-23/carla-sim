@@ -92,8 +92,8 @@ class BehaviorConfig:
 def rss_gap_required(
     v_rear, v_front, t_react=1.0, a_accel_max=2.0, b_min=3.0, b_max=6.0, mu_hat=1.0
 ) -> float:
-    """RSS longitudinal safe distance (Shalev-Shwartz 2017, Lemma 2); b_min, b_max are capped at 0.7 * mu_hat * g (the MRM margin)."""
-    b_min, b_max = min(b_min, 0.7 * mu_hat * G), min(b_max, 0.7 * mu_hat * G)
+    """RSS longitudinal safe distance (Shalev-Shwartz 2017, Lemma 2); b_min is capped at 0.7 * mu_hat * g (cautious), b_max at mu_hat * g (the lead's physical limit)."""
+    b_min, b_max = min(b_min, 0.7 * mu_hat * G), min(b_max, mu_hat * G)
     vr = v_rear + t_react * a_accel_max
     return max(
         0.0,
@@ -480,7 +480,7 @@ class BehaviorPlanner:
         if (
             c.idx is not None
             and c.idx + 1 < len(plan.segments)
-            and plan.cues[c.idx].startswith("lane_change")
+            and (plan.cues[c.idx].startswith("lane_change") or plan.cues[c.idx] == "merge")
         ):
             t_seg = plan.segments[
                 c.idx + 1
@@ -490,14 +490,16 @@ class BehaviorPlanner:
             if (
                 win is not None and abs(pt.project(ego.x, ego.y).lateral) >= cfg.done_lat
             ):  # not already in the new lane
-                tgt, reason, deadline = t_seg, "route", win[1]
+                tgt, reason, deadline = t_seg, "merge" if plan.cues[c.idx] == "merge" else "route", win[1]
         elif (
             not self.replan_needed
             and self._slow_since is not None
             and c.t - self._slow_since >= cfg.slow_lead_s
         ):  # stale plan until replan
             tgt, reason = next((t for _, t in self._legal(c) if self._lane_gap_ok(c, t)), None), "speed"
-        if tgt is None or not self._lane_gap_ok(c, tgt):
+        if tgt is None or (
+            reason != "speed" and not self._lane_gap_ok(c, tgt)
+        ):  # speed: checked in the search
             return None
         kind = self.graph.graph[c.w.lane][tgt]["kind"]
         state = "LANE_CHANGE_" + kind.split("_")[-1][0].upper()
