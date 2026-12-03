@@ -3,7 +3,7 @@ import logging
 
 import numpy as np
 
-from hybrid_av.mpc.constraints import spec_rows
+from hybrid_av.mpc.constraints import select_specs, spec_rows
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.mpc.corridor import resample_predictions
 from hybrid_av.types import ConstraintSpec, EgoState, Hypothesis, ObjectClass, ObjectState, PredictedObject
@@ -68,3 +68,27 @@ def test_unused_rows_are_neutral_with_8_slots():
     H = spec_rows([_keep(1)], REF, [_car(1, 6.0, 3.0)], NODES[1], NODES[1:], P.length, P.width, cfg8)
     assert H.shape == (N, 8, 3)
     assert np.allclose(H[:, 1:], [0.0, 0.0, 1.0]) and np.any(H[:, 0, :2])
+
+
+def _yield_slots(specs, objs, preds):
+    sel = select_specs(
+        specs, REF, preds, CFG.max_obstacles, CFG.spec_prob_min, objs, NODES[1:] - NODES[1], CFG.dt
+    )
+    return [j for j, sp in enumerate(sel) if sp.kind == "yield"]
+
+
+def test_yield_slots_follow_dropped_and_ranked_specs():
+    y = ConstraintSpec(9, 0, "yield", 5.0, 0.0, 1.0)
+    t = np.array([np.cos(REF.psi[1]), np.sin(REF.psi[1])])
+    row = [t[0], t[1], t @ np.array([REF.x[1], REF.y[1]]) + 5.0 - REF.s[1]]
+    # (a) a keep spec below spec_prob_min before the yield: the yield moves to slot 0
+    objs = [_car(1, 6.0, 3.0)]
+    preds = resample_predictions([_pred(1, 6.0, 3.0, prob=0.10)], NODES[0], NODES)
+    specs = [_keep(1), y]
+    slots = _yield_slots(specs, objs, preds)
+    assert slots == [0] and np.allclose(_rows(specs, objs, preds)[0, slots[0]], row)
+    # (b) the third keep spec (J = 2) is dropped for clearance; the yield (no object: clearance 0) keeps its slot
+    objs = [_car(1, 6.0, 12.0), _car(2, 6.0, 9.0)]
+    specs = [_keep(1), _keep(2), y]
+    slots = _yield_slots(specs, objs, ())
+    assert slots == [1] and np.allclose(_rows(specs, objs)[0, slots[0]], row)

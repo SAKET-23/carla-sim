@@ -161,7 +161,7 @@ def specs_from_reference(
     return specs
 
 
-def _spec_object(sp, i, by_id, pred, cfg, t_rel, k):
+def _spec_object(sp, i, by_id, pred, dt, t_rel, k):
     """(centre (2,), yaw, length, width, radius) of the object a spec refers to at row i (ref node k), or None.
     A predicted hypothesis wins over the constant-velocity track."""
     r = pred.get(sp.track_id)
@@ -171,19 +171,45 @@ def _spec_object(sp, i, by_id, pred, cfg, t_rel, k):
     o = by_id.get(sp.track_id)
     if o is None:
         return None
-    tau = t_rel[i] + cfg.dt
+    tau = t_rel[i] + dt
     return np.array([o.x + o.vx * tau, o.y + o.vy * tau]), o.yaw, o.length, o.width, 0.0
 
 
-def _clearance(sp, ref, by_id, pred, cfg, t_rel) -> float:
+def _clearance(sp, ref, by_id, pred, dt, t_rel) -> float:
     """Smallest ego-reference to object centre distance over the spec's window; 0 (most critical) if the object is unknown."""
     d = [
         np.hypot(*(o[0] - [ref.x[i + 1], ref.y[i + 1]]))
         for i in range(len(t_rel))
         if sp.t_from - 1e-9 <= t_rel[i] <= sp.t_to + 1e-9
-        and (o := _spec_object(sp, i, by_id, pred, cfg, t_rel, i + 1)) is not None
+        and (o := _spec_object(sp, i, by_id, pred, dt, t_rel, i + 1)) is not None
     ]
     return min(d) if d else 0.0
+
+
+def select_specs(
+    specs, ref, predictions, J, spec_prob_min, objects=(), t_rel=None, dt=0.05
+) -> list[ConstraintSpec]:
+    """The specs that get a slot, in slot order (slot j holds the j-th result). A hypothesis under spec_prob_min
+    is dropped; with more than J left, the J with the smallest clearance are kept (ties: earlier t_from), in their
+    given order, and the number dropped is logged. Clearance is the centre distance between the reference and the
+    object over the spec's window: it ignores footprint and kind. spec_rows and the controller's yield_slots both
+    read this, so they cannot disagree about which slot holds which spec."""
+    by_id = {o.id: o for o in objects}
+    pred = {r.track_id: r for r in predictions}
+    kept = [
+        sp
+        for sp in specs
+        if not (
+            (r := pred.get(sp.track_id)) is not None
+            and sp.hypothesis < len(r.prob)
+            and r.prob[sp.hypothesis] < spec_prob_min
+        )
+    ]
+    if len(kept) > J:
+        rank = sorted(kept, key=lambda sp: (_clearance(sp, ref, by_id, pred, dt, t_rel), sp.t_from))[:J]
+        log.info("spec_rows: dropped %d of %d specs for lack of slots", len(kept) - J, len(kept))
+        kept = [sp for sp in kept if any(sp is r for r in rank)]
+    return kept
 
 
 def spec_rows(
@@ -207,19 +233,7 @@ def spec_rows(
     by_id = {o.id: o for o in objects}
     pred = {r.track_id: r for r in predictions}
     t_rel = t_nodes - t0
-    kept = [
-        sp
-        for sp in specs
-        if not (
-            (r := pred.get(sp.track_id)) is not None
-            and sp.hypothesis < len(r.prob)
-            and r.prob[sp.hypothesis] < cfg.spec_prob_min
-        )
-    ]
-    if len(kept) > J:
-        rank = sorted(kept, key=lambda sp: (_clearance(sp, ref, by_id, pred, cfg, t_rel), sp.t_from))[:J]
-        log.info("spec_rows: dropped %d of %d specs for lack of slots", len(kept) - J, len(kept))
-        kept = [sp for sp in kept if any(sp is r for r in rank)]
+    kept = select_specs(specs, ref, predictions, J, cfg.spec_prob_min, objects, t_rel, cfg.dt)
     for j, sp in enumerate(kept):
         for i in range(N):
             if not (sp.t_from - 1e-9 <= t_rel[i] <= sp.t_to + 1e-9):
@@ -229,7 +243,7 @@ def spec_rows(
             if sp.kind == "yield":
                 H[i, j] = [t[0], t[1], t @ np.array([ref.x[k], ref.y[k]]) + sp.s_a - ref.s[k]]
                 continue
-            o = _spec_object(sp, i, by_id, pred, cfg, t_rel, k)
+            o = _spec_object(sp, i, by_id, pred, cfg.dt, t_rel, k)
             if o is not None:
                 p, yaw, length, width, radius = o
                 n = np.array([-t[1], t[0]])

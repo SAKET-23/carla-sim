@@ -54,7 +54,7 @@ def test_short_trajectory_extended_and_flagged():
     ref, flag = reference_from_trajectory(tr, 10.0 + 3.8 + 0.05 * np.arange(11))
     assert flag
     assert abs(ref.x[-1] - (tr.x[-1] + 10.0 * 0.3)) < 1e-9 and ref.kappa[-1] == 0.0 and ref.v[-1] == 10.0
-    assert abs(ref.s[-1] - (ref.s[0] + 10.0 * 0.5)) < 0.3  # s keeps growing at constant speed
+    assert abs(ref.s[-1] - (tr.x[-1] - tr.x[0] + 10.0 * 0.3)) < 1e-9  # s keeps growing at constant speed
 
 
 def test_stale_trajectory_flagged():

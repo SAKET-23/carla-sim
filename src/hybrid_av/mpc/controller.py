@@ -8,7 +8,13 @@ import numpy as np
 import osqp
 
 from hybrid_av.geometry import unwrap_near
-from hybrid_av.mpc.constraints import friction_rows, obstacle_halfplanes, spec_rows, specs_from_reference
+from hybrid_av.mpc.constraints import (
+    friction_rows,
+    obstacle_halfplanes,
+    select_specs,
+    spec_rows,
+    specs_from_reference,
+)
 from hybrid_av.mpc.linearize import linearize_horizon
 from hybrid_av.mpc.qp import NX, QPBuilder
 from hybrid_av.types import Control, EgoState, ObjectState
@@ -185,7 +191,10 @@ class BicycleMPC:
             t_nodes = ego.t + (np.arange(N) + 1) * c.dt
             specs = specs_from_reference(ref, obstacles, t_nodes, c, p.length, p.width)
             H = spec_rows(specs, ref, obstacles, t_nodes[0], t_nodes, p.length, p.width, c)
-            yield_slots = [j for j, sp in enumerate(specs[: c.max_obstacles]) if sp.kind == "yield"]
+            slotted = select_specs(
+                specs, ref, (), c.max_obstacles, c.spec_prob_min, obstacles, t_nodes - t_nodes[0], c.dt
+            )
+            yield_slots = [j for j, sp in enumerate(slotted) if sp.kind == "yield"]
             # the latch dies with its yield spec
             latched = self._brake_next and bool(yield_slots)
             lock_steer = latched or _yield_unavoidable(H, yield_slots, x0, min(-c.ax_min, fric[2][0]), c.dt)
