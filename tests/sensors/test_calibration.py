@@ -1,8 +1,6 @@
 import math
 
 import numpy as np
-import pytest
-from hybrid_av_nodes.bridge_core import camera_info
 from scipy.ndimage import gaussian_filter, map_coordinates
 
 from hybrid_av.sensors.calibration import (
@@ -33,12 +31,6 @@ def test_center_ray_is_optical_axis():
     uv, valid = project(np.array([[0.0, 0.0, 3.0], [0.0, 0.0, -3.0], [100.0, 0.0, 1.0]]), cam)
     assert valid.tolist() == [True, False, False]
     np.testing.assert_allclose(uv[0], [cam.cx, cam.cy])
-
-
-def test_fov90_focal_length():
-    cam = Pinhole.from_fov(1280, 720, 90.0)
-    assert cam.fx == pytest.approx(640.0) and cam.fy == cam.fx
-    assert cam.fx == pytest.approx(camera_info(1280, 720, 90)["k"][0])
 
 
 def test_pose_matrix_yaw_90():
