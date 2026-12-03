@@ -2,7 +2,7 @@ import dataclasses
 
 import numpy as np
 
-from hybrid_av.eval.runner import run_episode
+from hybrid_av.eval.runner import course_error, run_episode
 from hybrid_av.geometry import obb_overlap
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
@@ -153,3 +153,14 @@ def test_actor_columns_one_per_distinct_car():
             (i, n) for i, lane in enumerate(m._cross) for _, n in lane["spawns"]
         }  # (lane, spawn #) = one car
     assert _actor_columns(frames)["actors_xy"].shape[1] == len({o.id for f in frames for o in f}) == len(cars)
+
+
+def test_course_error_is_zero_on_a_curve_with_sideslip_while_body_heading_is_not():
+    from types import SimpleNamespace
+
+    s = np.linspace(0.0, 100.0, 201)
+    route = SimpleNamespace(s=s, psi=s / 50.0)  # constant-radius left curve, R = 50 m
+    beta = 0.05  # sideslip: direction of travel is the tangent, body points beta to the right
+    ego = SimpleNamespace(psi=40.0 / 50.0 - beta, vx=10.0 * np.cos(beta), vy=10.0 * np.sin(beta))
+    assert abs(course_error(ego, route, 40.0)) < 1e-9
+    assert abs(ego.psi - 40.0 / 50.0) > 0.04

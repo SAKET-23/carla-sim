@@ -56,6 +56,13 @@ class EpisodeResult:
     trace: dict[str, np.ndarray]
 
 
+def course_error(ego, route, route_s: float) -> float:
+    """Direction of travel (psi + atan2(vy, vx)) minus the route tangent at the projected s, wrapped."""
+    # below 0.5 m/s atan2(vy, vx) is meaningless: fall back to body heading
+    beta = np.arctan2(ego.vy, ego.vx) if np.hypot(ego.vx, ego.vy) >= 0.5 else 0.0
+    return wrap_angle(ego.psi + beta - np.interp(route_s, route.s, route.psi))
+
+
 def _ttc_min(feats, vx: float) -> float:
     """Lead TTC, and cross TTC only when the ego reaches the conflict point with the vehicle (metrics.md §8)."""
     ttc, cross = feats.raw[I_LEAD_TTC], feats.raw[I_CROSS_VEH_TTC]
@@ -122,7 +129,7 @@ def run_episode(
             "alpha_v": action.alpha_v, "delta_y": action.delta_y, "brake_flag": action.brake,
             "mu_true": obs.friction_true, "mu_est": feats.mu_est,
             "cross_track": feats.lateral - action.delta_y,
-            "heading_err": wrap_angle(ego.psi - out.reference.psi[0]),
+            "heading_err": course_error(ego, route, feats.route_s),
             "route_s": feats.route_s, "mpc_status": _STATUS[out.mpc.status],
             "solve_ms": out.mpc.solve_time * 1e3,
             "slack_f": out.mpc.slack_friction_max, "slack_o": out.mpc.slack_obstacle_max,
