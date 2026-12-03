@@ -4,7 +4,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import rclpy
+
+rclpy = pytest.importorskip("rclpy")
+
 from hybrid_av_nodes.carla_bridge import CarlaBridge
 from hybrid_av_nodes.fake_sensors import FakeRigData
 from hybrid_av_nodes.tracker_node import TrackerNode
