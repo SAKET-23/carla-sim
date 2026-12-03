@@ -164,3 +164,11 @@ def test_cross_traffic_ids_unique_across_lanes_and_stable():
     first = run()
     assert len({i for ids in first for i in ids}) > max(len(ids) for ids in first)  # cars come and go
     assert run() == first  # same seed, same ids
+
+
+def test_static_obstacle_is_stationary_at_lateral_offset():
+    a = ScriptedActor(
+        5, ObjectClass.CAR, "static_obstacle", {"s": 50, "lateral": 3.5, "length": 4.5, "width": 1.9}
+    )
+    o = _mgr((a,)).step(0.0, 0.05, EGO, 0.0)[0]
+    assert (o.x, o.y, o.vx, o.vy) == (50.0, 3.5, 0.0, 0.0)

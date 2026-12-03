@@ -215,6 +215,8 @@ def render_litesim_frame(
             [size / 2 - r * k, size / 2 - r * k, size / 2 + r * k, size / 2 + r * k], outline=(50, 50, 58)
         )
         d.text((size / 2 + 4, size / 2 - r * k), f"{r} m", fill=(90, 90, 100), font=small)
+    for edge in trace.get("lane_edges_xy", ()):
+        d.line([tuple(p) for p in px(edge)], fill=(120, 120, 130), width=max(1, size // 360))
     if "route_xy" in trace:
         d.line([tuple(p) for p in px(trace["route_xy"])], fill=(80, 140, 255), width=max(2, size // 180))
     past = np.column_stack([trace["x"][: i + 1], trace["y"][: i + 1]])

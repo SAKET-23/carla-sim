@@ -9,7 +9,9 @@ import sys
 import threading
 import time
 import traceback
+from contextlib import contextmanager
 from dataclasses import asdict
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -28,9 +30,10 @@ from hybrid_av.scenarios import make_scenario
 from hybrid_av.sensors.depth import decode_carla_depth
 from hybrid_av.sensors.lidar_fields import LIDAR_DTYPE, assemble_sweep
 from hybrid_av.sim.carla_backend import convert as CC
-from hybrid_av.sim.carla_backend.client import CarlaSimConfig
+from hybrid_av.sim.carla_backend.client import CarlaSimConfig, substeps
 from hybrid_av.sim.carla_backend.routes import carla_scenario
 from hybrid_av.sim.carla_backend.sensors import load_rig as load_specs
+from hybrid_av.sim.carla_backend.sensors import rig_world_dt
 from hybrid_av.sim.carla_backend.sim import CarlaSim
 from hybrid_av_nodes import bridge_core as B
 from hybrid_av_nodes import convert as C
@@ -52,6 +55,10 @@ _SEMANTIC_RAW = np.dtype(  # CARLA-docs record of sensor.lidar.ray_cast_semantic
     [("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("cos", "<f4"), ("index", "<u4"), ("tag", "<u4")]
 )
 _SEMANTIC_OUT = np.dtype([("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("tag", "<u4"), ("index", "<u4")])
+
+
+def p50_p99(ms: list[float]) -> dict[str, float]:
+    return {"p50": float(np.percentile(ms, 50)), "p99": float(np.percentile(ms, 99))} if ms else {}
 
 
 def _bgra(d) -> np.ndarray:
@@ -78,6 +85,8 @@ class CarlaBridge(Node):
             g for g in p("groups", "").value.split(",") if g
         ]  # rig groups, comma-separated; empty = enabled sensors
         self.groups = frozenset(groups) if groups else None
+        self.world_dt = rig_world_dt(self.sensors) if self.sensors else None  # capture mode: 0.005
+        self.n_wedges = substeps(CarlaSimConfig(world_dt=self.world_dt))  # world ticks per stack step
         self.routes = p("routes", "").value  # carla_routes.yaml; empty = next to the rig's configs/
         self.command_timeout = float(p("command_timeout", 1.0).value)
         self.warmup_ticks = int(p("warmup_ticks", 20).value)
@@ -145,6 +154,7 @@ class CarlaBridge(Node):
         )
         self.gnss_pub = mk(NavSatFix, "/carla/ego/gnss", sensor) if "gnss" in specs else None
         self.skipped: dict[str, int] = {}
+        self.publish_by_sensor_ms: dict[str, list[float]] = {}  # convert + publish, per sensor per tick
         self.driver = None
         self.stats = None
         self.failed = False
@@ -190,62 +200,105 @@ class CarlaBridge(Node):
         tf.transform.translation.x, tf.transform.translation.y = ego.x, ego.y
         C.fill_quat_from_yaw(tf.transform.rotation, ego.psi)
         self.tf.sendTransform(tf)
-        self._publish_sensors(sim.last_sensor_data, stamp.clock, t)
+        self._publish_sensors(sim.last_sensor_data, stamp.clock, t, sim.last_frame)
 
-    def _publish_sensors(self, data: dict, stamp, t: float) -> None:
+    @contextmanager
+    def _timed(self, sid: str):
+        t0 = time.perf_counter()
+        yield
+        self.publish_by_sensor_ms.setdefault(sid, []).append((time.perf_counter() - t0) * 1e3)
+
+    def _publish_sensors(self, data: dict, stamp, t: float, sim_frame: int) -> None:
         for sid, datum in data.items():
             if datum is None:  # a missing sensor is skipped for this tick and counted
                 self.skipped[sid] = self.skipped.get(sid, 0) + 1
         if (d := data.get("camera_front")) is not None:
-            rgb = B.image_bgra_to_rgb(d.raw_data, d.width, d.height)
-            self.image_pub.publish(self._image(rgb, "rgb8", stamp))
-            self.info_pub.publish(self._info(stamp))
+            with self._timed("camera_front"):
+                rgb = B.image_bgra_to_rgb(d.raw_data, d.width, d.height)
+                self.image_pub.publish(self._image(rgb, "rgb8", stamp))
+                self.info_pub.publish(self._info(stamp))
         if (d := data.get("camera_front_semantic")) is not None:
-            self.sem_pub.publish(self._image(B.semantic_tags(d.raw_data, d.width, d.height), "mono8", stamp))
-        if (d := data.get("lidar")) is not None:
-            pts = CC.lidar_to_lib(np.frombuffer(d.raw_data, np.float32))
-            counts = [d.get_point_count(c) for c in range(d.channels)]
-            _, pts, ring, tm = assemble_sweep([(t, pts, counts)])  # driving mode: one wedge, time = 0
+            with self._timed("camera_front_semantic"):
+                self.sem_pub.publish(
+                    self._image(B.semantic_tags(d.raw_data, d.width, d.height), "mono8", stamp)
+                )
+        if (
+            wedges := self._wedges("lidar", data, t, sim_frame)
+        ) is not None:  # driving mode: one wedge, time = 0
+            lidar_t0 = time.perf_counter()
+            parts = [
+                (
+                    ts,
+                    CC.lidar_to_lib(np.frombuffer(w.raw_data, np.float32)),
+                    [w.get_point_count(c) for c in range(w.channels)],
+                )
+                for ts, w in wedges
+            ]
+            t0, pts, ring, tm = assemble_sweep(parts)
             rec = np.empty(len(pts), LIDAR_DTYPE)
             rec["x"], rec["y"], rec["z"], rec["intensity"] = pts.T
             rec["ring"], rec["time"] = ring, tm
             msg = PointCloud2()
             msg.header.stamp, msg.header.frame_id = stamp, "lidar_top"
+            if t0 != t:  # capture mode: the sweep carries its first wedge's stamp
+                C.fill_stamp(msg.header.stamp, t0)
             C.fill_pointcloud2_structured(msg, rec, PointField)
             self.lidar_pub.publish(msg)
+            self.publish_by_sensor_ms.setdefault("lidar", []).append((time.perf_counter() - lidar_t0) * 1e3)
         for sid, (pub, info_pub, enc, frame, ci) in self.v2_images.items():
             if (d := data.get(sid)) is not None:
-                pub.publish(self._image(_V2_CONVERT[enc](d), enc, stamp, frame))
-                if info_pub is not None:
-                    info_pub.publish(self._info(stamp, ci, frame))
-        if self.sem_lidar_pub is not None and (d := data.get("lidar_semantic")) is not None:
-            raw = np.frombuffer(d.raw_data, _SEMANTIC_RAW)
+                with self._timed(sid):
+                    pub.publish(self._image(_V2_CONVERT[enc](d), enc, stamp, frame))
+                    if info_pub is not None:
+                        info_pub.publish(self._info(stamp, ci, frame))
+        if (
+            self.sem_lidar_pub is not None
+            and (wedges := self._wedges("lidar_semantic", data, t, sim_frame)) is not None
+        ):
+            sem_t0 = time.perf_counter()
+            raw = np.frombuffer(b"".join(w.raw_data for _, w in wedges), _SEMANTIC_RAW)
             rec = np.empty(len(raw), _SEMANTIC_OUT)
             rec["x"], rec["y"], rec["z"] = raw["x"], -raw["y"], raw["z"]  # ECC-08: y -> -y
             rec["tag"], rec["index"] = raw["tag"], raw["index"]
             msg = PointCloud2()
             msg.header.stamp, msg.header.frame_id = stamp, "lidar_top"
+            if wedges[0][0] != t:
+                C.fill_stamp(msg.header.stamp, wedges[0][0])
             C.fill_pointcloud2_structured(msg, rec, PointField)
             self.sem_lidar_pub.publish(msg)
-        if self.gnss_pub is not None and (d := data.get("gnss")) is not None:
-            msg = NavSatFix()
-            msg.header.stamp, msg.header.frame_id = stamp, "gnss"
-            msg.status.status, msg.status.service = NavSatStatus.STATUS_FIX, NavSatStatus.SERVICE_GPS
-            msg.latitude, msg.longitude, msg.altitude = (
-                float(d.latitude),
-                float(d.longitude),
-                float(d.altitude),
+            self.publish_by_sensor_ms.setdefault("lidar_semantic", []).append(
+                (time.perf_counter() - sem_t0) * 1e3
             )
-            self.gnss_pub.publish(msg)
+        if self.gnss_pub is not None and (d := data.get("gnss")) is not None:
+            with self._timed("gnss"):
+                msg = NavSatFix()
+                msg.header.stamp, msg.header.frame_id = stamp, "gnss"
+                msg.status.status, msg.status.service = NavSatStatus.STATUS_FIX, NavSatStatus.SERVICE_GPS
+                msg.latitude, msg.longitude, msg.altitude = (
+                    float(d.latitude),
+                    float(d.longitude),
+                    float(d.altitude),
+                )
+                self.gnss_pub.publish(msg)
         for side, pub in self.radar_pubs.items():
             if (d := data.get(f"radar_{side}")) is not None and side in self.radars:
-                dets = CC.radar_to_lib(np.frombuffer(d.raw_data, np.float32), side)
-                msg = PointCloud2()
-                msg.header.stamp, msg.header.frame_id = stamp, "base_link"  # x, y, z are in base_link
-                C.fill_pointcloud2(msg, B.radar_points(dets, self.radars[side]), _RADAR_FIELDS, PointField)
-                pub.publish(msg)
+                with self._timed(f"radar_{side}"):
+                    dets = CC.radar_to_lib(np.frombuffer(d.raw_data, np.float32), side)
+                    msg = PointCloud2()
+                    msg.header.stamp, msg.header.frame_id = stamp, "base_link"  # x, y, z are in base_link
+                    C.fill_pointcloud2(
+                        msg, B.radar_points(dets, self.radars[side]), _RADAR_FIELDS, PointField
+                    )
+                    pub.publish(msg)
         if samples := data.get("imu"):  # ECC-07: one message per sample, stamps interpolated
-            for sample, ts in zip(samples, B.imu_stamps(t, len(samples))):
+            imu_t0 = time.perf_counter()
+            # capture mode (200 Hz): each sample's own frame, anchored on the sim frame; driving mode: interpolated
+            stamps = (
+                [t - (sim_frame - x.frame) * self.world_dt for x in samples]
+                if self.n_wedges > 1
+                else B.imu_stamps(t, len(samples))
+            )
+            for sample, ts in zip(samples, stamps):
                 a, g = CC.imu_to_lib(sample.accelerometer, sample.gyroscope)
                 msg = Imu()
                 C.fill_stamp(msg.header.stamp, ts)
@@ -256,6 +309,20 @@ class CarlaBridge(Node):
                 )
                 msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z = map(float, g)
                 self.imu_pub.publish(msg)
+            self.publish_by_sensor_ms.setdefault("imu", []).append((time.perf_counter() - imu_t0) * 1e3)
+
+    def _wedges(self, sid: str, data: dict, t: float, sim_frame: int) -> list[tuple[float, object]] | None:
+        """(stamp, datum) per LiDAR wedge; None when the sensor has no datum or, in capture mode, the wedge set is
+        incomplete (wrong count or frames not consecutive): publishing it would give a wrong angular span (counted)."""
+        d = data.get(sid)
+        if d is None or not isinstance(d, list):
+            return None if d is None else [(t, d)]
+        if len(d) != self.n_wedges or any(b.frame - a.frame != 1 for a, b in pairwise(d)):
+            self.skipped[sid] = self.skipped.get(sid, 0) + 1
+            return None
+        return [
+            (t - (sim_frame - w.frame) * self.world_dt, w) for w in d
+        ]  # sim-frame anchored: a gap stays a gap
 
     @staticmethod
     def _image(arr: np.ndarray, encoding: str, stamp, frame: str = "camera_front_optical") -> Image:
@@ -318,6 +385,7 @@ class CarlaBridge(Node):
                     sensors=Path(self.sensors) if self.sensors else None,
                     sensor_groups=self.groups,
                     seed=self.seed,
+                    world_dt=self.world_dt,
                     no_rendering=self.no_rendering,
                 )
             )
@@ -342,6 +410,10 @@ class CarlaBridge(Node):
     def _write_result(self) -> None:
         summary = self.driver.summary(self.scenario_name, self.seed) | {
             "tick_stats": asdict(self.stats),
+            "phase_summary": {
+                "phases": {k: p50_p99(getattr(self.stats, f"{k}_ms")) for k in ("step", "publish", "wait")},
+                "publish_by_sensor": {k: p50_p99(v) for k, v in self.publish_by_sensor_ms.items()},
+            },
             "skipped_sensor_frames": self.skipped,
         }
         self.get_logger().info(f"episode end: {summary}")

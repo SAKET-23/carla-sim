@@ -1,7 +1,10 @@
+import json
+import statistics
 import threading
 import time
+from dataclasses import asdict
 
-from hybrid_av_nodes.tick_loop import CommandMailbox, TickLoop
+from hybrid_av_nodes.tick_loop import CommandMailbox, TickLoop, TickStats
 
 from hybrid_av.types import ActuatorCommand
 
@@ -43,3 +46,34 @@ def test_late_command_counted_after_warmup():
 def test_max_ticks():
     loop, _ = make(100, responder=lambda mb, s: mb.put(s, ActuatorCommand(0, 0, 0)))
     assert loop.run(max_ticks=5).ticks == 5
+
+
+def _busy(seconds):  # time.sleep overshoots by ~1.5 ms on macOS
+    end = time.perf_counter() + seconds
+    while time.perf_counter() < end:
+        pass
+
+
+def test_tick_loop_records_phases():
+    mb, t = CommandMailbox(), [0.0]
+
+    def step(cmd):
+        _busy(0.003)
+        t[0] += 0.05
+        return t[0], t[0] > 0.5
+
+    def publish(stamp):
+        _busy(0.002)
+        mb.put(stamp, ActuatorCommand(0, 0, 0))  # command ready at once
+
+    stats = TickLoop(step, publish, mb, warmup_ticks=0).run()
+    assert len(stats.step_ms) == len(stats.publish_ms) == len(stats.wait_ms) == stats.ticks
+    assert abs(statistics.median(stats.step_ms) - 3) < 1
+    assert abs(statistics.median(stats.publish_ms) - 2) < 1
+    assert statistics.median(stats.wait_ms) < 1
+
+
+def test_tick_stats_asdict_serialises():
+    d = asdict(TickStats())
+    assert d["step_ms"] == d["publish_ms"] == d["wait_ms"] == []
+    json.dumps(asdict(make(3, lambda mb, s: mb.put(s, ActuatorCommand(0, 0, 0)))[0].run()))

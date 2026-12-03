@@ -280,3 +280,14 @@ def test_outcome_colour_green_when_done_red_otherwise():
     assert count("ROUTE DONE", (80, 220, 100)) > 0 and count("ROUTE DONE", (255, 80, 80)) == 0
     for text in ("COLLISION", "DEADLOCK", "TIMEOUT", "BLOCKED", "ROUTE INCOMPLETE"):
         assert count(text, (255, 80, 80)) > 0 and count(text, (80, 220, 100)) == 0
+
+
+def test_lane_edges_drawn_when_in_trace():
+    tr = _lite_trace()
+    plain = np.asarray(mv.render_litesim_frame(tr, 5)).astype(int)
+    xs = np.linspace(-20, 80, 100)
+    tr["lane_edges_xy"] = np.stack(
+        [np.column_stack([xs, np.full(100, y)]) for y in (-5.25, -1.75, 1.75, 5.25)]
+    )
+    got = np.asarray(mv.render_litesim_frame(tr, 5)).astype(int)
+    assert (np.abs(got - plain).sum(axis=2) > 0).sum() > 500

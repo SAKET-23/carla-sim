@@ -85,9 +85,14 @@ def timeout(t: float, limit: float) -> bool:
     return t >= limit
 
 
-def off_road_lateral(lateral: float, lane_width: float, vehicle_width: float) -> bool:
-    """The whole car is outside its lane (the lateral half of the off-road rule)."""
-    return abs(lateral) > (lane_width + vehicle_width) / 2
+def off_road_lateral(
+    lateral: float, lane_width: float, vehicle_width: float, n_left: int = 0, n_right: int = 0
+) -> bool:
+    """The whole car is outside the road: n_left/n_right extra lanes widen it (the lateral half of the rule)."""
+    return (
+        lateral > (n_left + 0.5) * lane_width + vehicle_width / 2
+        or lateral < -(n_right + 0.5) * lane_width - vehicle_width / 2
+    )
 
 
 def route_completed(progress_s: float, route_length: float) -> bool:
@@ -112,7 +117,7 @@ def surface_roughness(sc: Scenario, route_s: float) -> float:
 class RuleChecker:
     def __init__(self, scenario: Scenario, route: Route, params: VehicleParams) -> None:
         self.sc, self.route, self.p = scenario, route, params
-        self._parked = {a.id for a in scenario.actors if a.kind == "parked"}
+        self._parked = {a.id for a in scenario.actors if a.kind in ("parked", "static_obstacle")}
         self.reset()
 
     def reset(self) -> None:
@@ -159,7 +164,7 @@ class RuleChecker:
             collision=self._collision(ego, objects),
             red_light_violation=red_violation,
             stop_sign_violation=stop_violation,
-            off_road=off_road_lateral(lateral, lw, self.p.width),
+            off_road=off_road_lateral(lateral, lw, self.p.width, *self.sc.lanes),
             route_s=route_s,
             route_completed=route_completed(route_s, self.route.length),
             route_deviation=deviation(lateral),

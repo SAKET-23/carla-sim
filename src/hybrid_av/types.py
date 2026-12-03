@@ -46,7 +46,7 @@ class ObjectState:
     cls: ObjectClass
     x: float  # world frame centre, m
     y: float
-    z: float
+    z: float  # box centre (world frame), m
     yaw: float  # world frame, rad
     length: float
     width: float
