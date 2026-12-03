@@ -124,3 +124,23 @@ def test_collect_counts_a_sensor_that_never_fires_once_due():
     q.callback("a")(NS(frame=6))
     q.collect(6, timeout=0.05)
     assert q.missing["dead"] == 1
+
+
+def test_collect_window_accepts_slow_sensor():
+    q = SensorQueues(ids=["cam"])
+    q.callback("cam")(NS(frame=93))
+    out = q.collect(100, timeout=0.05, window=10)  # 7 frames old, inside (90, 100]
+    assert out["cam"].frame == 93 and q.missing["cam"] == 0
+    q.callback("cam")(NS(frame=93))
+    assert q.collect(100, timeout=0.05)["cam"] is None and q.missing["cam"] == 1
+
+
+def test_collect_window_multi_sensor_waits_for_the_last_frame():
+    import threading
+
+    q = SensorQueues(ids=["lidar"], multi=("lidar",))
+    for f in range(91, 100):
+        q.callback("lidar")(NS(frame=f))
+    threading.Timer(0.05, lambda: q.callback("lidar")(NS(frame=100))).start()
+    out = q.collect(100, timeout=2.0, window=10)
+    assert [x.frame for x in out["lidar"]] == list(range(91, 101))

@@ -10,6 +10,7 @@ import threading
 import time
 import traceback
 from dataclasses import asdict
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -28,9 +29,10 @@ from hybrid_av.scenarios import make_scenario
 from hybrid_av.sensors.depth import decode_carla_depth
 from hybrid_av.sensors.lidar_fields import LIDAR_DTYPE, assemble_sweep
 from hybrid_av.sim.carla_backend import convert as CC
-from hybrid_av.sim.carla_backend.client import CarlaSimConfig
+from hybrid_av.sim.carla_backend.client import CarlaSimConfig, substeps
 from hybrid_av.sim.carla_backend.routes import carla_scenario
 from hybrid_av.sim.carla_backend.sensors import load_rig as load_specs
+from hybrid_av.sim.carla_backend.sensors import rig_world_dt
 from hybrid_av.sim.carla_backend.sim import CarlaSim
 from hybrid_av_nodes import bridge_core as B
 from hybrid_av_nodes import convert as C
@@ -78,6 +80,8 @@ class CarlaBridge(Node):
             g for g in p("groups", "").value.split(",") if g
         ]  # rig groups, comma-separated; empty = enabled sensors
         self.groups = frozenset(groups) if groups else None
+        self.world_dt = rig_world_dt(self.sensors) if self.sensors else None  # capture mode: 0.005
+        self.n_wedges = substeps(CarlaSimConfig(world_dt=self.world_dt))  # world ticks per stack step
         self.routes = p("routes", "").value  # carla_routes.yaml; empty = next to the rig's configs/
         self.command_timeout = float(p("command_timeout", 1.0).value)
         self.warmup_ticks = int(p("warmup_ticks", 20).value)
@@ -202,15 +206,23 @@ class CarlaBridge(Node):
             self.info_pub.publish(self._info(stamp))
         if (d := data.get("camera_front_semantic")) is not None:
             self.sem_pub.publish(self._image(B.semantic_tags(d.raw_data, d.width, d.height), "mono8", stamp))
-        if (d := data.get("lidar")) is not None:
-            pts = CC.lidar_to_lib(np.frombuffer(d.raw_data, np.float32))
-            counts = [d.get_point_count(c) for c in range(d.channels)]
-            _, pts, ring, tm = assemble_sweep([(t, pts, counts)])  # driving mode: one wedge, time = 0
+        if (wedges := self._wedges("lidar", data, t)) is not None:  # driving mode: one wedge, time = 0
+            parts = [
+                (
+                    ts,
+                    CC.lidar_to_lib(np.frombuffer(w.raw_data, np.float32)),
+                    [w.get_point_count(c) for c in range(w.channels)],
+                )
+                for ts, w in wedges
+            ]
+            t0, pts, ring, tm = assemble_sweep(parts)
             rec = np.empty(len(pts), LIDAR_DTYPE)
             rec["x"], rec["y"], rec["z"], rec["intensity"] = pts.T
             rec["ring"], rec["time"] = ring, tm
             msg = PointCloud2()
             msg.header.stamp, msg.header.frame_id = stamp, "lidar_top"
+            if t0 != t:  # capture mode: the sweep carries its first wedge's stamp
+                C.fill_stamp(msg.header.stamp, t0)
             C.fill_pointcloud2_structured(msg, rec, PointField)
             self.lidar_pub.publish(msg)
         for sid, (pub, info_pub, enc, frame, ci) in self.v2_images.items():
@@ -218,13 +230,15 @@ class CarlaBridge(Node):
                 pub.publish(self._image(_V2_CONVERT[enc](d), enc, stamp, frame))
                 if info_pub is not None:
                     info_pub.publish(self._info(stamp, ci, frame))
-        if self.sem_lidar_pub is not None and (d := data.get("lidar_semantic")) is not None:
-            raw = np.frombuffer(d.raw_data, _SEMANTIC_RAW)
+        if self.sem_lidar_pub is not None and (wedges := self._wedges("lidar_semantic", data, t)) is not None:
+            raw = np.frombuffer(b"".join(w.raw_data for _, w in wedges), _SEMANTIC_RAW)
             rec = np.empty(len(raw), _SEMANTIC_OUT)
             rec["x"], rec["y"], rec["z"] = raw["x"], -raw["y"], raw["z"]  # ECC-08: y -> -y
             rec["tag"], rec["index"] = raw["tag"], raw["index"]
             msg = PointCloud2()
             msg.header.stamp, msg.header.frame_id = stamp, "lidar_top"
+            if wedges[0][0] != t:
+                C.fill_stamp(msg.header.stamp, wedges[0][0])
             C.fill_pointcloud2_structured(msg, rec, PointField)
             self.sem_lidar_pub.publish(msg)
         if self.gnss_pub is not None and (d := data.get("gnss")) is not None:
@@ -245,7 +259,13 @@ class CarlaBridge(Node):
                 C.fill_pointcloud2(msg, B.radar_points(dets, self.radars[side]), _RADAR_FIELDS, PointField)
                 pub.publish(msg)
         if samples := data.get("imu"):  # ECC-07: one message per sample, stamps interpolated
-            for sample, ts in zip(samples, B.imu_stamps(t, len(samples))):
+            # capture mode (200 Hz): each sample's own timestamp; driving mode: interpolated
+            stamps = (
+                [t - (samples[-1].timestamp - x.timestamp) for x in samples]
+                if self.n_wedges > 1
+                else B.imu_stamps(t, len(samples))
+            )
+            for sample, ts in zip(samples, stamps):
                 a, g = CC.imu_to_lib(sample.accelerometer, sample.gyroscope)
                 msg = Imu()
                 C.fill_stamp(msg.header.stamp, ts)
@@ -256,6 +276,17 @@ class CarlaBridge(Node):
                 )
                 msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z = map(float, g)
                 self.imu_pub.publish(msg)
+
+    def _wedges(self, sid: str, data: dict, t: float) -> list[tuple[float, object]] | None:
+        """(stamp, datum) per LiDAR wedge; None when the sensor has no datum or, in capture mode, the wedge set is
+        incomplete (wrong count or frames not consecutive): publishing it would give a wrong angular span (counted)."""
+        d = data.get(sid)
+        if d is None or not isinstance(d, list):
+            return None if d is None else [(t, d)]
+        if len(d) != self.n_wedges or any(b.frame - a.frame != 1 for a, b in pairwise(d)):
+            self.skipped[sid] = self.skipped.get(sid, 0) + 1
+            return None
+        return [(t - (d[-1].timestamp - w.timestamp), w) for w in d]
 
     @staticmethod
     def _image(arr: np.ndarray, encoding: str, stamp, frame: str = "camera_front_optical") -> Image:
@@ -318,6 +349,7 @@ class CarlaBridge(Node):
                     sensors=Path(self.sensors) if self.sensors else None,
                     sensor_groups=self.groups,
                     seed=self.seed,
+                    world_dt=self.world_dt,
                     no_rendering=self.no_rendering,
                 )
             )

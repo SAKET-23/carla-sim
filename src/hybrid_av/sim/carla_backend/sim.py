@@ -12,7 +12,7 @@ from hybrid_av.geometry import unwrap_near, wrap_angle
 from hybrid_av.planning.route import Route
 from hybrid_av.sim.base import Scenario, StepInfo
 from hybrid_av.sim.carla_backend import convert
-from hybrid_av.sim.carla_backend.client import CarlaSimConfig, carla_session, destroy_actors
+from hybrid_av.sim.carla_backend.client import CarlaSimConfig, carla_session, destroy_actors, substeps
 from hybrid_av.sim.carla_backend.scenario_setup import (
     ActorDirector,
     FrictionController,
@@ -40,6 +40,7 @@ from hybrid_av.types import ActuatorCommand, Observation, TrafficContext
 from hybrid_av.types import TrafficLightState as LibLight
 
 _TIME_SLACK = 30.0  # s, nominal.yaml time_slack
+_CAPTURE_MULTI = ("imu", "lidar", "lidar_semantic")  # one datum per world tick, all kept
 
 log = logging.getLogger(__name__)
 _SETTLE_TICKS = 10  # ECC-03: enough for the spawned ego to rest on the road
@@ -63,6 +64,7 @@ def _collision_kind(type_id: str) -> str:
 class CarlaSim:
     def __init__(self, cfg: CarlaSimConfig) -> None:
         self.cfg, self.dt = cfg, cfg.dt
+        self._n = substeps(cfg)  # world ticks per step; > 1 is capture mode
         self._stack: ExitStack | None = None
         self._session = None
         self.last_sensor_data: dict[str, Any] = {}
@@ -201,11 +203,13 @@ class CarlaSim:
         self._queues = None
         if cfg.sensors is not None:
             specs = load_rig(cfg.sensors, cfg.sensor_groups)
+            wdt = cfg.world_dt or cfg.dt  # periods count world frames, which is what collect() is given
             period = {
-                sp.id: max(1, math.ceil(float(sp.attributes.get("sensor_tick", 0)) / cfg.dt - 1e-9))
+                sp.id: max(1, math.ceil(float(sp.attributes.get("sensor_tick", 0)) / wdt - 1e-9))
                 for sp in specs
             }
-            self._queues = SensorQueues([sp.id for sp in specs], period=period)
+            multi = _CAPTURE_MULTI if self._n > 1 else ("imu",)
+            self._queues = SensorQueues([sp.id for sp in specs], multi=multi, period=period)
             spawn_rig(s, ego, specs, self._queues)
         self._lights = route_lights(self.world, wps)
         self._set_lights(sc)
@@ -269,12 +273,13 @@ class CarlaSim:
         self._events.append((event.frame, getattr(other, "id", 0), getattr(other, "type_id", "")))
 
     def _tick(self) -> None:
-        self.world.tick()
+        for _ in range(self._n):
+            self.world.tick()
         snap = self.world.get_snapshot()
         self.last_frame, self._elapsed = snap.frame, snap.timestamp.elapsed_seconds
         if self._queues is not None:
             # ECC-07/11: data matched on this frame; a late or missing sensor gives None and a counter
-            self.last_sensor_data = self._queues.collect(self.last_frame, _SENSOR_TIMEOUT)
+            self.last_sensor_data = self._queues.collect(self.last_frame, _SENSOR_TIMEOUT, self._n)
         self._fric.verify()  # a friction change made last step must now read back
 
     def _unwrap(self, psi: float) -> float:
