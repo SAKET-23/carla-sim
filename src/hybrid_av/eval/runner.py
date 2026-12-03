@@ -101,7 +101,7 @@ def run_episode(
         raise NotImplementedError("activation recording needs the Phase 3 CompactPolicy")
     obs = sim.reset(scenario)
     route = sim.route()
-    stack.reset(route)
+    stack.reset(route, scenario.lanes)
     inf = dict.fromkeys(INFRACTION_KEYS, 0)
     rows: dict[str, list] = {}
     action = None

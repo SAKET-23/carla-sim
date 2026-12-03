@@ -14,6 +14,9 @@ import numpy as np
 from hybrid_av.geometry import wrap_angle
 from hybrid_av.planning.route import Route
 
+_V_HEADING = (
+    0.5  # m/s: below this the velocity direction is blended out of the heading (atan2 of ~0 / ~0 is noise)
+)
 _H = 1.0  # m, step of the central difference for the route curvature derivative
 
 
@@ -142,7 +145,8 @@ def frenet_to_cartesian_arrays(route: Route, s, s_dot, s_ddot, d, d_dot, d_ddot)
     out = {
         "x": rx - d * np.sin(th),
         "y": ry + d * np.cos(th),
-        "psi": th + np.arctan2(vn, vt),
+        "psi": th
+        + np.arctan2(vn, vt) * np.clip(v / _V_HEADING, 0.0, 1.0),  # route heading at a crawl, not noise
         "v": v,
         "kappa": kappa,
         "a": a,

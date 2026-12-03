@@ -107,3 +107,45 @@ def test_standstill_hold_zeroes_throttle(monkeypatch):
     assert moving.throttle > 0.0  # above the hold speed the MPC output is untouched
     no_req = st.act(_obs_on(r, s=10.0, vx=0.2), PolicyAction(1.0, 0.0, 0.0)).command
     assert no_req.throttle > 0.0  # no stop request, no hold
+
+
+def test_default_planner_is_route_and_unknown_planner_is_rejected():
+    import pytest
+
+    assert _stack(RouteBuilder.straight(100, 13.89)).planner == "route"
+    with pytest.raises(ValueError):
+        AutonomyStack(VehicleParams(), LongitudinalMap(), MPCConfig(), ReferenceConfig(), planner="lattice")
+
+
+def test_route_mode_output_is_bit_identical_to_legacy():
+    """Commands recorded from the stack before the planner modes existed (tests/fixtures/stack_route_commands.json:
+    ExpertPolicy in LiteSim, 300 ticks each); the observations depend on the commands, so one differing bit shows up."""
+    import json
+    from pathlib import Path
+
+    from hybrid_av.rl.expert import ExpertPolicy
+    from hybrid_av.scenarios import make_scenario
+    from hybrid_av.sim.litesim.sim import LiteSim
+
+    want = json.loads((Path(__file__).parent / "fixtures/stack_route_commands.json").read_text())
+    params, lm = VehicleParams(), LongitudinalMap()
+    for name, cmds in want.items():
+        family, seed = (
+            name.rsplit("_", 1) if name.startswith("nominal") else ("cross_red", name.rsplit("_", 1)[1])
+        )
+        sim, st, src = (
+            LiteSim(params, lm),
+            AutonomyStack(params, lm, MPCConfig(), ReferenceConfig()),
+            ExpertPolicy(),
+        )
+        obs = sim.reset(make_scenario(family, int(seed)))
+        st.reset(sim.route())
+        got = []
+        for k in range(len(cmds)):
+            f = st.features(obs)
+            if k % 2 == 0:
+                a = src(f.z, f)
+            out = st.act(obs, a, f)
+            got.append([out.command.steer, out.command.throttle, out.command.brake])
+            obs, _ = sim.step(out.command)
+        assert got == cmds, name

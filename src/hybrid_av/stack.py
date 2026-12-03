@@ -1,19 +1,32 @@
 """features -> reference -> MPC -> actuator command (Plan/02-system-design/interfaces.md section 8)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Literal
 
 import numpy as np
 
 from hybrid_av.features.extractor import BUMPER_EXTRA, FeatureExtractor, FeatureFrame
 from hybrid_av.mpc.controller import BicycleMPC, MPCConfig, MPCResult, Reference
+from hybrid_av.mpc.corridor import corridor_from_trajectory, reference_from_trajectory
+from hybrid_av.planning.behavior import BehaviorConfig, BehaviorPlanner
+from hybrid_av.planning.lane_graph import LaneGraph
+from hybrid_av.planning.lattice import FrenetPlanner, LatticeConfig
 from hybrid_av.planning.reference import ReferenceConfig, ReferenceGenerator
-from hybrid_av.planning.route import Route
+from hybrid_av.planning.route import Route, RouteBuilder
+from hybrid_av.planning.world_model import WorldModel
+from hybrid_av.sim.litesim.lanes import LaneSet
 from hybrid_av.types import (
     ActuatorCommand,
     Control,
+    Hypothesis,
+    LanePlan,
+    LaneSegment,
+    LocalTrajectory,
     ObjectState,
     Observation,
+    OddStatus,
     PolicyAction,
+    PredictedObject,
     TrafficLightState,
 )
 from hybrid_av.vehicle.actuation import LongitudinalMap, control_to_actuator
@@ -23,6 +36,14 @@ _CORRIDOR_AHEAD = 80.0  # m
 _CORRIDOR_MARGIN = 0.5  # m added to the ego half-width
 HOLD_SPEED = 0.5  # m/s: below this a stop request holds the car (about one MPC step of braking from here)
 HOLD_BRAKE = 0.5  # brake held at standstill
+_EXTEND_M = 150.0  # straight continuation past the route end so the lattice never plans off the route
+_PRED_RANGE = 100.0  # m, ground-truth objects farther than this get no constant-velocity prediction
+_T31 = np.arange(31) * 0.1
+_STOP_LEAD_M = 10.0  # m beyond the comfortable braking distance at which a stop point reaches the lattice
+_RESET_M, _RESET_V = (
+    1.5,
+    3.0,
+)  # m, m/s: planning restarts from the measured state beyond this distance from the plan
 
 
 @dataclass
@@ -33,19 +54,93 @@ class StackOutput:
     features: FeatureFrame
     mpc: MPCResult
     reference: Reference
+    trajectory: LocalTrajectory | None = (
+        None  # frenet mode: the (possibly 0.05 s old) trajectory the reference reads
+    )
+
+
+def _extend(route: Route, length: float) -> Route:
+    """The route plus a straight continuation along its last heading (spacing 0.5 m)."""
+    ds = 0.5 * np.arange(1, int(length / 0.5) + 1)
+    n = len(ds)
+    ext = lambda a, v: np.concatenate([a, np.full(n, v)])
+    x = np.concatenate([route.x, route.x[-1] + ds * np.cos(route.psi[-1])])
+    y = np.concatenate([route.y, route.y[-1] + ds * np.sin(route.psi[-1])])
+    return Route(
+        np.concatenate([route.s, route.s[-1] + ds]), x, y, ext(route.psi, route.psi[-1]), ext(route.kappa, 0.0),
+        ext(route.speed_limit, route.speed_limit[-1]), ext(route.lane_width, route.lane_width[-1]),
+    )  # fmt: skip
+
+
+def _cv_predictions(objects: tuple[ObjectState, ...], ego) -> tuple[PredictedObject, ...]:
+    """One constant-velocity hypothesis (prob 1) per ground-truth object. shortcut: PredictedObject has no stamp, so
+    solve reads ego.t; fine while they are built from this tick's objects, X3 must carry the header stamp."""
+    return tuple(
+        PredictedObject(
+            o.id, o.cls, (o.length, o.width, o.height),
+            (Hypothesis(1.0, o.x + o.vx * _T31, o.y + o.vy * _T31, np.full(31, o.yaw), np.zeros(31)),),
+        )
+        for o in objects
+        if np.hypot(o.x - ego.x, o.y - ego.y) <= _PRED_RANGE
+    )  # fmt: skip
+
+
+def _lane_frames(route: Route, lanes: tuple[int, int]) -> tuple[dict[int, Route], LaneGraph | None]:
+    """Routes (the planning frames) per lane id, and the lane graph when there is more than one lane. Lane id = k + n_right
+    for LaneSet index k (0 = the scenario route, +k left)."""
+    ext = _extend(route, _EXTEND_M)
+    if lanes == (0, 0):
+        return {0: ext}, None
+    n_left, n_right = lanes
+    ls, segs, routes = LaneSet(ext, n_left, n_right), {}, {}
+    for k in range(-n_right, n_left + 1):
+        i = k + n_right
+        idx = np.unique(np.append(np.arange(0, len(ext.s), 4), len(ext.s) - 1))  # 2 m spacing
+        center = np.array([ls.pose(float(ext.s[j]), k)[:2] for j in idx])
+        lim, lw = float(ext.speed_limit[0]), ext.lane_width[idx]
+        segs[i] = LaneSegment(i, 0, -k, center, lw, lim, "driving", k < n_left, k > -n_right)
+        routes[i] = ext if k == 0 else RouteBuilder.from_waypoints(center, lim, lw)
+    import networkx as nx
+
+    g = nx.DiGraph()
+    g.add_nodes_from(segs)
+    for i in segs:
+        for j, kind in ((i + 1, "lane_change_left"), (i - 1, "lane_change_right")):
+            if j in segs:
+                g.add_edge(i, j, kind=kind, length=0.0, cost=0.0)
+    return routes, LaneGraph(segs, g)
 
 
 class AutonomyStack:
+    plan_every = 2  # frenet mode: planner period in control ticks (2 = 10 Hz at the 20 Hz MPC)
+
     def __init__(
-        self, params: VehicleParams, lm: LongitudinalMap, mpc_cfg: MPCConfig, ref_cfg: ReferenceConfig
+        self,
+        params: VehicleParams,
+        lm: LongitudinalMap,
+        mpc_cfg: MPCConfig,
+        ref_cfg: ReferenceConfig,
+        planner: Literal["route", "frenet"] = "route",
+        lattice_cfg: LatticeConfig | None = None,
+        behavior_cfg: BehaviorConfig | None = None,
     ):
         self.params, self.lm, self.mpc_cfg, self.ref_cfg = params, lm, mpc_cfg, ref_cfg
+        if planner not in ("route", "frenet"):
+            raise ValueError(f"planner must be 'route' or 'frenet', got {planner!r}")
+        self.planner = planner
+        self.lattice_cfg, self.behavior_cfg = lattice_cfg or LatticeConfig(), behavior_cfg or BehaviorConfig()
         self.ref_gen = ReferenceGenerator(ref_cfg, mpc_cfg)
         self.mpc = BicycleMPC(params, mpc_cfg)
         self.last_control = Control(0.0, 0.0)
 
-    def reset(self, route: Route) -> None:
+    def reset(self, route: Route, lanes: tuple[int, int] = (0, 0)) -> None:
         self.route = route
+        if self.planner == "frenet":
+            self._routes, graph = _lane_frames(route, lanes)
+            self._graph, self._k, self.traj = graph, 0, None
+            self._frame = graph.nearest_segment(route.x[0], route.y[0], route.psi[0]) if graph else 0
+            self.lattice = FrenetPlanner(self.params, self.lattice_cfg)
+            self.behavior = BehaviorPlanner(self.behavior_cfg, graph)
         if hasattr(self, "extractor"):
             self.extractor.reset(route)
         else:
@@ -60,6 +155,8 @@ class AutonomyStack:
         self, obs: Observation, action: PolicyAction, features: FeatureFrame | None = None
     ) -> StackOutput:
         feats = features or self.features(obs)
+        if self.planner == "frenet":
+            return self._act_frenet(obs, action, feats)
         ego, ctx, dt = obs.ego, obs.context, self.mpc_cfg.dt
         stop_s = feats.stop_s
         if ctx.light_state == TrafficLightState.YELLOW and ctx.dist_to_stop_line < ego.vx**2 / (
@@ -77,6 +174,9 @@ class AutonomyStack:
             obstacles=self._obstacles(obs, feats.route_s, action.delta_y),
             brake_request=bool(action.brake >= 0.5),
         )
+        return self._finish(ego, action, feats, res, ref)
+
+    def _finish(self, ego, action, feats, res, ref, traj=None) -> StackOutput:
         command = control_to_actuator(res.control, ego.vx, self.params, self.lm)
         if (
             action.brake >= 0.5 and ego.vx < HOLD_SPEED
@@ -84,7 +184,95 @@ class AutonomyStack:
             command = ActuatorCommand(command.steer, 0.0, max(command.brake, HOLD_BRAKE))
         self.last_control = res.control
         self.extractor.lateral_target = action.delta_y
-        return StackOutput(command, res.control, action, feats, res, ref)
+        return StackOutput(command, res.control, action, feats, res, ref, traj)
+
+    # -- frenet mode ---------------------------------------------------------------------------------------------
+
+    def _act_frenet(self, obs: Observation, action: PolicyAction, feats: FeatureFrame) -> StackOutput:
+        ego, c = obs.ego, self.mpc_cfg
+        preds = _cv_predictions(obs.objects, ego)  # every tick, so the stamp solve assumes (ego.t) is exact
+        if self._k % self.plan_every == 0 or self.traj is None:  # planner at 10 Hz, MPC at 20 Hz
+            self.traj = self._plan(obs, action, feats, preds)
+        self._k += 1
+        traj = self.traj
+        t_nodes = (
+            ego.t + (np.arange(c.N + 1) + 1) * c.dt
+        )  # node 0 is the delay-compensated state, as in solve
+        ref, _ = reference_from_trajectory(
+            traj, t_nodes
+        )  # shortcut: stale/short flag unused, the fallback chain is X6
+        corridor = corridor_from_trajectory(traj, t_nodes) if c.use_corridor else None
+        if traj.status == "ok":
+            specs, obstacles = traj.specs, ()  # the plan's decisions; () means "no conflicts"
+        else:  # stop_trajectory carries specs=() whatever is around: decide from the reference, as route mode does
+            specs, obstacles = None, self._obstacles(obs, feats.route_s, 0.0)
+        res = self.mpc.solve(
+            ego, ref, feats.mu_est, obstacles=obstacles, brake_request=bool(action.brake >= 0.5),
+            corridor=corridor, predictions=preds, specs=specs,
+        )  # fmt: skip
+        return self._finish(ego, action, feats, res, ref, traj)
+
+    def _plan_start(self, ego):
+        """Plan from where the previous trajectory says the ego is now, not from the measured state: the MPC lags the
+        plan and replanning from the lagged state makes the pair weave (observed: 1.5 m, 3 s period). Falls back to
+        the measured state when there is no usable previous plan or the ego is more than _RESET_M / _RESET_V off it.
+        shortcut: fixed thresholds, no recovery blending; revisit if the reset fires in the benchmarks."""
+        prev = self.traj
+        if prev is None or prev.status != "ok" or not 0.0 <= ego.t - prev.t0 <= 0.5 or ego.vx < HOLD_SPEED:
+            return (
+                ego  # below HOLD_SPEED a reference ahead of the ego makes the MPC creep and lock the steering
+            )
+        tq = ego.t - prev.t0
+        ip = lambda f: float(np.interp(tq, prev.t, f))
+        x, y, psi, v = ip(prev.x), ip(prev.y), float(np.interp(tq, prev.t, np.unwrap(prev.psi))), ip(prev.v)
+        if np.hypot(x - ego.x, y - ego.y) > _RESET_M or abs(v - ego.vx) > _RESET_V:
+            return ego
+        return replace(ego, x=x, y=y, psi=psi, vx=v, vy=0.0, r=v * ip(prev.kappa), ax=ip(prev.a))
+
+    def _curve_cap(self, route: Route, obs: Observation, mu: float) -> float:
+        """Speed now from which the comfort lateral acceleration holds on the curves ahead at comfort deceleration: the
+        route-mode reference's rule 1 (same a_lat_max, same mu), so both modes slow for curves alike."""
+        c, v = self.ref_cfg, obs.ego.vx
+        a_lat = min(c.a_lat_max, self.mpc_cfg.friction_margin * max(mu, 0.0) * 9.81)
+        g = np.arange(0.0, v**2 / (2 * c.a_lon_comfort) + 11.0, 1.0)
+        s0 = route.project(obs.ego.x, obs.ego.y).s
+        kappa = np.maximum(np.abs(route.sample(s0 + g)["kappa"]), 1e-4)
+        return float(np.sqrt(np.min(a_lat / kappa + 2 * c.a_lon_comfort * g)))
+
+    def _plan(self, obs, action, feats, preds) -> LocalTrajectory:
+        ego, tr = obs.ego, obs.context
+        rb = self._routes[self._frame]
+        goal = (float(rb.x[-1]), float(rb.y[-1]))
+        lane = self._graph.nearest_segment(ego.x, ego.y, ego.psi) if self._graph else 0
+        odd = OddStatus(True, (), feats.mu_est, 0.0)
+        plan = lambda r, i: LanePlan((i,), r, ("follow",), goal, ())
+        world = WorldModel(ego, plan(rb, self._frame), lane, (), preds, None, tr, feats.mu_est, odd)
+        m = self.behavior.step(world, ego.t)
+        rt = self._routes[m.target_lane]
+        s_stop = m.s_stop
+        if (
+            s_stop is not None
+        ):  # behaviour s is in the frame it saw; the lattice plans in the target lane's frame
+            if rt is not rb:
+                p = rb.sample(np.array([s_stop]))
+                s_stop = rt.project(float(p["x"][0]), float(p["y"][0])).s
+            s_stop = max(s_stop - self.ref_cfg.stop_buffer, rt.project(ego.x, ego.y).s)
+        v_target = min(m.v_target * action.alpha_v, self._curve_cap(rt, obs, feats.mu_est))
+        if s_stop is not None:
+            ac, d = self.ref_cfg.a_lon_comfort, s_stop - rt.project(ego.x, ego.y).s
+            # the speed that still stops at comfort deceleration (the route-mode reference does the same). A limit-speed
+            # target and a far stop point put a constant of 100+ into every candidate's cost, which turns the lattice's
+            # 10 % hysteresis into a lateral dodge: hand the point over only inside braking distance + _STOP_LEAD_M
+            v_target = min(v_target, float(np.sqrt(2 * ac * d)))
+            s_stop = s_stop if d <= ego.vx**2 / (2 * ac) + _STOP_LEAD_M else None
+        m = replace(m, v_target=v_target, s_stop=s_stop)
+        self._frame = m.target_lane
+        ego = self._plan_start(ego)
+        world = replace(world, ego=ego, plan=plan(rt, m.target_lane))
+        if action.brake >= 0.5:
+            return self.lattice.stop_trajectory(world, ego.t)
+        half = rt.lane_width[0] / 2 - self.lattice_cfg.corridor_margin
+        return self.lattice.plan(world, m, ego.t, d_pref=float(np.clip(action.delta_y, -half, half)))
 
     def _obstacles(self, obs: Observation, route_s: float, delta_y: float) -> list[ObjectState]:
         """Objects whose constant-velocity path enters the ego corridor within the horizon, nearest first."""

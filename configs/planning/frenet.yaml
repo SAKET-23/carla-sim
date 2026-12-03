@@ -1,0 +1,10 @@
+# LatticeConfig for `planner: frenet` (X2 A11); every other field keeps the LatticeConfig default.
+corridor_margin: 0.2  # P3-E8 decision goes here
+# P3-E3/P3-E4 finding: with the default w_obj 0.2 the proximity cost pushes the ego 0.5-0.6 m sideways while a crossing car
+# passes ahead of the stop line (cross_red seed 43: 0.62 m against the 0.2 m bar). Obstacles are handled by the overlap
+# rejection and the per-object decisions (specs), so the proximity term is off.
+w_obj: 0.0
+# Also found in P3-E3: with the default w_d 0.3 the cost is nearly flat in the end offset (candidates within 0.002 of each
+# other), so the lattice drifts 0.2 m off the lane centre at random (cross_red seed 19: 0.21 m). Lane keeping is preferred.
+# Both weights were chosen after seeing the failing cross_red development seeds, not on held-out seeds.
+w_d: 3.0

@@ -109,6 +109,7 @@ class MPCResult:
     slack_friction_max: float
     slack_obstacle_max: float
     cost: float
+    slack_corridor_max: float = 0.0  # 0.0 without corridor rows and on fallbacks
 
 
 def _point_at(ref: Reference, s: float) -> np.ndarray:
@@ -291,6 +292,7 @@ class BicycleMPC:
             self._y = self._y_new
             sf, so = z[qp.sf0 : qp.so0], z[qp.so0 : qp.sc0]
             sf_max, so_max, cost = float(sf.max()), float(so.max()), self._cost
+            sc_max = float(z[qp.sc0 : qp.st0].max()) if c.use_corridor else 0.0
             self._brake_next = False  # the planned-stop latch needs a yield row in slack on this very tick
             if yield_slots:
                 y_slack = float(so.reshape(N, -1)[:, yield_slots].max())
@@ -301,7 +303,7 @@ class BicycleMPC:
             self._fails += (
                 1  # a failure before any plan exists goes straight to fallback_brake (nothing to shift)
             )
-            sf_max = so_max = cost = 0.0
+            sf_max = so_max = cost = sc_max = 0.0
             self._brake_next = False
             self._y = None
             if self._fails <= 2 and self._plan_x is not None:
@@ -316,4 +318,4 @@ class BicycleMPC:
                     self._plan_x[k + 1] = rk4_step(self._plan_x[k], u_hold, p, c.dt)
         control = Control(delta=float(self._plan_u[0, 0]), ax=float(self._plan_u[0, 1]))
         self._u_applied = self._plan_u[0].copy()
-        return MPCResult(control, status, solve_time, self._plan_x.copy(), sf_max, so_max, cost)
+        return MPCResult(control, status, solve_time, self._plan_x.copy(), sf_max, so_max, cost, sc_max)

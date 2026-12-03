@@ -134,7 +134,13 @@ class FrenetPlanner:
         lw = world.plan.route.sample(s)["lane_width"]
         ext = lw if maneuver.allow_leave_lane else 0.0
         half = lw / 2 - self.cfg.corridor_margin
-        return half + ext, -half - ext  # left, right bound of the CG offset
+        left, right = half + ext, -half - ext  # left, right bound of the CG offset
+        if maneuver.target_lane != world.lane:
+            # lane change: plan.route is the target lane's frame and the corridor also covers the lane being left
+            e = world.ego
+            d0 = world.plan.route.project(e.x, e.y).lateral
+            left, right = np.maximum(left, d0 + half), np.minimum(right, d0 - half)
+        return left, right
 
     def _hyps(self, world: WorldModel, K: int):
         ki = np.minimum(np.arange(K), 30)
@@ -221,7 +227,7 @@ class FrenetPlanner:
         m = Maneuver("stop", 0, 0.0, None)
         return self._trajectory(world, m, t0, t, cart, np.full_like(t, st.d), "stop", np.inf, ())
 
-    def plan(self, world: WorldModel, maneuver: Maneuver, t0: float) -> LocalTrajectory:
+    def plan(self, world: WorldModel, maneuver: Maneuver, t0: float, d_pref: float = 0.0) -> LocalTrajectory:
         cfg, route, ego, P = self.cfg, world.plan.route, world.ego, self.params
         K = round(cfg.horizon_s / cfg.dt) + 1
         t = np.arange(K) * cfg.dt
@@ -293,7 +299,7 @@ class FrenetPlanner:
         cost = (
             cfg.w_jerk * ((s3**2 + d3**2).sum(1) * cfg.dt)
             + cfg.w_time * (latT + lonT) / 2
-            + cfg.w_d * latD**2
+            + cfg.w_d * (latD - d_pref) ** 2  # d_pref: the policy's delta_y, the cost centre
             + cfg.w_v * (cart["v"][:, -1] - maneuver.v_target) ** 2
             + cfg.w_cost * cm_cost
             + cfg.w_obj * prox

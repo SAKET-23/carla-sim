@@ -1,0 +1,202 @@
+{
+ "experiment": "P3-E4",
+ "note": "LiteSim, ExpertPolicy, development seeds 0-49 per case; D = route mode, legacy rows, w_slack_obstacle 1e7; R = route mode as published. Cases not run: crossing car accelerating after go, lead braking at 6 m/s2 (no scenario family before A12).",
+ "variants": {
+  "A": {
+   "cross_red": {
+    "lateral_lt_0p2_no_collision": "50/50",
+    "max_lateral": 0.010383405847462474,
+    "collisions": 0,
+    "bar": "50/50: lateral < 0.2 m and no collision",
+    "outcome": "PASSED"
+   },
+   "stopped_car": {
+    "gap_ge_3m_lateral_lt_0p2": "0/50",
+    "min_gap_m": 2.591688651497293,
+    "max_lateral": 5.029781708990034e-08,
+    "collisions": 0,
+    "bar": "stop >= 3 m behind, lateral < 0.2 m",
+    "outcome": "FAILED"
+   },
+   "slack_steer_ticks_all_cases": {
+    "value": 0,
+    "bar": 0,
+    "outcome": "PASSED",
+    "note": "proxy: ticks with obstacle slack > 0.3 m and |delta| > 0.05 rad (corridor slack is not in the episode trace)"
+   },
+   "nominal": {
+    "cross_track_rmse_mean": 0.02562889584964464,
+    "route_R_cross_track_rmse_mean": 0.013086991208637535,
+    "ratio": 1.958348977321031,
+    "driving_score_mean": 97.00386526356337,
+    "route_R_driving_score_mean": 100.0,
+    "collisions": 0,
+    "bar": "cross-track RMSE not worse than 10 % vs legacy",
+    "outcome": "FAILED"
+   },
+   "solve_p99_ms_max_5_nominal_seeds_single_process": {
+    "value": 6.223340535070748,
+    "p50_median": 4.393708077259362,
+    "bar": 10.0,
+    "outcome": "PASSED"
+   },
+   "peak_decel_mean": {
+    "cross_red": 2.7399413183746955,
+    "stopped_car": 1.4981787871176109,
+    "nominal": 2.245718553757851
+   },
+   "mpc_fallbacks": {
+    "cross_red": 0,
+    "stopped_car": 0,
+    "nominal": 0
+   }
+  },
+  "B": {
+   "cross_red": {
+    "lateral_lt_0p2_no_collision": "50/50",
+    "max_lateral": 0.010390623679301299,
+    "collisions": 0,
+    "bar": "50/50: lateral < 0.2 m and no collision",
+    "outcome": "PASSED"
+   },
+   "stopped_car": {
+    "gap_ge_3m_lateral_lt_0p2": "0/50",
+    "min_gap_m": 2.591688651497293,
+    "max_lateral": 5.029649076106909e-08,
+    "collisions": 0,
+    "bar": "stop >= 3 m behind, lateral < 0.2 m",
+    "outcome": "FAILED"
+   },
+   "slack_steer_ticks_all_cases": {
+    "value": 0,
+    "bar": 0,
+    "outcome": "PASSED",
+    "note": "proxy: ticks with obstacle slack > 0.3 m and |delta| > 0.05 rad (corridor slack is not in the episode trace)"
+   },
+   "nominal": {
+    "cross_track_rmse_mean": 0.026956645235530874,
+    "route_R_cross_track_rmse_mean": 0.013086991208637535,
+    "ratio": 2.0598046415542206,
+    "driving_score_mean": 95.64466450790762,
+    "route_R_driving_score_mean": 100.0,
+    "collisions": 0,
+    "bar": "cross-track RMSE not worse than 10 % vs legacy",
+    "outcome": "FAILED"
+   },
+   "solve_p99_ms_max_5_nominal_seeds_single_process": {
+    "value": 5.595082282088697,
+    "p50_median": 4.497812478803098,
+    "bar": 10.0,
+    "outcome": "PASSED"
+   },
+   "peak_decel_mean": {
+    "cross_red": 2.7418150330917483,
+    "stopped_car": 1.4981787871176109,
+    "nominal": 2.243488646527072
+   },
+   "mpc_fallbacks": {
+    "cross_red": 0,
+    "stopped_car": 0,
+    "nominal": 0
+   }
+  },
+  "C": {
+   "cross_red": {
+    "lateral_lt_0p2_no_collision": "50/50",
+    "max_lateral": 0.010552079347981908,
+    "collisions": 0,
+    "bar": "50/50: lateral < 0.2 m and no collision",
+    "outcome": "PASSED"
+   },
+   "stopped_car": {
+    "gap_ge_3m_lateral_lt_0p2": "0/50",
+    "min_gap_m": 2.62352107090296,
+    "max_lateral": 5.133802500340254e-08,
+    "collisions": 0,
+    "bar": "stop >= 3 m behind, lateral < 0.2 m",
+    "outcome": "FAILED"
+   },
+   "slack_steer_ticks_all_cases": {
+    "value": 0,
+    "bar": 0,
+    "outcome": "PASSED",
+    "note": "proxy: ticks with obstacle slack > 0.3 m and |delta| > 0.05 rad (corridor slack is not in the episode trace)"
+   },
+   "nominal": {
+    "cross_track_rmse_mean": 0.028982958483069324,
+    "route_R_cross_track_rmse_mean": 0.013086991208637535,
+    "ratio": 2.2146387982548887,
+    "driving_score_mean": 96.24616131900471,
+    "route_R_driving_score_mean": 100.0,
+    "collisions": 0,
+    "bar": "cross-track RMSE not worse than 10 % vs legacy",
+    "outcome": "FAILED"
+   },
+   "solve_p99_ms_max_5_nominal_seeds_single_process": {
+    "value": 6.915312522323798,
+    "p50_median": 4.5968545018695295,
+    "bar": 10.0,
+    "outcome": "PASSED"
+   },
+   "peak_decel_mean": {
+    "cross_red": 2.6469869685969893,
+    "stopped_car": 1.491755687345113,
+    "nominal": 2.23500171238815
+   },
+   "mpc_fallbacks": {
+    "cross_red": 0,
+    "stopped_car": 0,
+    "nominal": 0
+   }
+  },
+  "D": {
+   "cross_red": {
+    "lateral_lt_0p2_no_collision": "50/50",
+    "max_lateral": 0.00019872116682560813,
+    "collisions": 0,
+    "bar": "50/50: lateral < 0.2 m and no collision",
+    "outcome": "PASSED"
+   },
+   "stopped_car": {
+    "gap_ge_3m_lateral_lt_0p2": "0/50",
+    "min_gap_m": 1.7141846924444692,
+    "max_lateral": 6.830285505675067e-21,
+    "collisions": 0,
+    "bar": "stop >= 3 m behind, lateral < 0.2 m",
+    "outcome": "FAILED"
+   },
+   "slack_steer_ticks_all_cases": {
+    "value": 13,
+    "bar": 0,
+    "outcome": "FAILED",
+    "note": "proxy: ticks with obstacle slack > 0.3 m and |delta| > 0.05 rad (corridor slack is not in the episode trace)"
+   },
+   "nominal": {
+    "cross_track_rmse_mean": 0.07246704246046828,
+    "route_R_cross_track_rmse_mean": 0.013086991208637535,
+    "ratio": 5.537334082767578,
+    "driving_score_mean": 97.92880435164496,
+    "route_R_driving_score_mean": 100.0,
+    "collisions": 1,
+    "bar": "cross-track RMSE not worse than 10 % vs legacy",
+    "outcome": "FAILED"
+   },
+   "solve_p99_ms_max_5_nominal_seeds_single_process": {
+    "value": 8.073639527428899,
+    "p50_median": 4.329749965108931,
+    "bar": 10.0,
+    "outcome": "PASSED"
+   },
+   "peak_decel_mean": {
+    "cross_red": 2.286015808951122,
+    "stopped_car": 2.4039372363705254,
+    "nominal": 3.899473394274749
+   },
+   "mpc_fallbacks": {
+    "cross_red": 0,
+    "stopped_car": 3,
+    "nominal": 1
+   }
+  }
+ }
+}
