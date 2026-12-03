@@ -196,7 +196,7 @@ class CarlaBridge(Node):
         self.tf.sendTransform(tf)
         self._publish_sensors(sim.last_sensor_data, stamp.clock, t, sim.last_frame)
 
-    def _publish_sensors(self, data: dict, stamp, t: float, sim_frame: int = 0) -> None:
+    def _publish_sensors(self, data: dict, stamp, t: float, sim_frame: int) -> None:
         for sid, datum in data.items():
             if datum is None:  # a missing sensor is skipped for this tick and counted
                 self.skipped[sid] = self.skipped.get(sid, 0) + 1

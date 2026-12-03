@@ -120,6 +120,15 @@ def test_missing_imu_sample_leaves_a_gap_not_a_repeat(node, idx):
     assert np.isclose(d, 2 * WDT, atol=1e-6).sum() == 1 and np.isclose(d, WDT, atol=1e-6).sum() == 27
 
 
+def test_late_imu_sample_keeps_stamps_strictly_spaced(node):
+    """A tick-1 sample delivered with tick 2 (11 samples there) still gets its own frame's stamp."""
+    fake = FakeRigData(CAPTURE, n_lidar_points=64)
+    seq = [(capture_data(fake, 0.05 * (k + 1), 100 + N * k), 0.05 * (k + 1)) for k in range(3)]
+    seq[1][0]["imu"].insert(0, seq[0][0]["imu"].pop())
+    ts = np.array([sec(m.header.stamp) for m in publish(node, seq)["/carla/ego/imu"]])
+    assert len(ts) == 30 and np.allclose(np.diff(ts), WDT, atol=1e-6)  # every step 0.005: no repeat, no gap
+
+
 def test_sweep_stamp_is_first_wedge_frame_time(node):
     fake = FakeRigData(CAPTURE, n_lidar_points=64)
     got = publish(node, [(capture_data(fake, 1.0), 1.0)])

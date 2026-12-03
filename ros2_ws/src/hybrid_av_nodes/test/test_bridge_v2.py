@@ -57,7 +57,7 @@ def publish_frames(node, rig: str, groups=None, n: int = 2) -> dict[str, list]:
         p.publish = lambda m, t=p.topic_name: got.setdefault(t, []).append(m)
     fake = FakeRigData(rig, n_lidar_points=2000, groups=groups)
     for k in range(n):
-        node._publish_sensors(fake.frame(k, 0.05 * k), node.get_clock().now().to_msg(), 0.05 * k)
+        node._publish_sensors(fake.frame(k, 0.05 * k), node.get_clock().now().to_msg(), 0.05 * k, k)
     return got
 
 
