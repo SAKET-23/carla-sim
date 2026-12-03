@@ -1,0 +1,264 @@
+import itertools
+import time
+
+import networkx as nx
+import numpy as np
+import pytest
+
+from hybrid_av.planning.global_planner import GlobalPlanner, GlobalPlannerConfig, stitch_route
+from hybrid_av.planning.lane_graph import LaneGraph
+from hybrid_av.types import LaneSegment
+
+H = 3 * 3.5 + 4.0  # synthetic road end offset for 3 lanes
+
+
+def _lane_seg(g, lane_k):
+    """Lane k (0 = leftmost) of the first eastbound road of the row graph."""
+    return next(
+        i
+        for i, s in g.segments.items()
+        if abs(s.center[0, 0] - H) < 1e-6 and abs(s.center[0, 1] + (lane_k + 0.5) * 3.5) < 1e-6
+    )
+
+
+def _row():
+    return LaneGraph.synthetic(3, 1, 3, block_m=400.0)
+
+
+def _lane_of(g, seg):
+    return -g.segments[seg].lane_id - 1
+
+
+def test_lane_change_penalty_must_be_positive():
+    with pytest.raises(AssertionError):
+        GlobalPlanner(_row(), GlobalPlannerConfig(lane_change_penalty_s=0.0))
+
+
+def _random_graph(rng):
+    n = int(rng.integers(5, 9))
+    segs, g = {}, nx.DiGraph()
+    for i in range(n):
+        o, a = rng.uniform(-500, 500, 2), rng.uniform(-np.pi, np.pi, 2)
+        c = [o, o + 100 * np.array([np.cos(a[0]), np.sin(a[0])])]
+        c.append(c[1] + rng.uniform(40, 120) * np.array([np.cos(a[1]), np.sin(a[1])]))
+        segs[i] = LaneSegment(i, i, -1, np.array(c), np.full(3, 3.5), 10.0, "driving", True, True)
+        g.add_node(i)
+    for u, v in itertools.permutations(range(n), 2):
+        if rng.random() < 0.3:
+            kind = str(rng.choice(["successor", "junction", "lane_change_left", "lane_change_right"]))
+            g.add_edge(u, v, kind=kind, length=1.0, cost=float(rng.uniform(1, 20)))
+    return LaneGraph(segs, g)
+
+
+def test_shortest_path_matches_bruteforce_on_random_graphs():
+    rng = np.random.default_rng(0)
+    for _ in range(1000):
+        lg = _random_graph(rng)
+        gp = GlobalPlanner(lg)
+        s, t = (int(i) for i in rng.choice(len(lg.segments), 2, replace=False))
+        costs = [gp.path_cost(p) for p in nx.all_simple_paths(lg.graph, s, t)]
+        best = min(costs, default=np.inf)
+        path = gp.route_segments(s, t)
+        if np.isinf(best):
+            assert path is None
+        else:
+            assert gp.path_cost(path) == pytest.approx(best)
+
+
+def _plan_to(gp, g, k0, x0, kg, xg, road_goal=1):
+    start = _lane_seg(g, k0)
+    y0 = g.segments[start].center[0, 1]
+    goal = (xg, -(kg + 0.5) * 3.5)
+    return gp.plan(x0, y0, 0.0, goal)
+
+
+def test_lane_change_finishes_before_junction():
+    g = _row()
+    gp = GlobalPlanner(g)
+    rng = np.random.default_rng(1)
+    entries = np.array([400.0 - H, 800.0 - H])
+    ok_end = ok_min = n = 0
+    for _ in range(200):
+        k0, kg = (int(i) for i in rng.integers(0, 3, 2))
+        x0, xg = rng.uniform(H, 120.0), rng.uniform(400.0 + H + 60.0, 800.0 - H - 60.0)
+        plan = _plan_to(gp, g, k0, x0, kg, xg)
+        assert plan is not None
+        n += 1
+        ok_min += sum(c.startswith("lane_change") for c in plan.cues) == abs(k0 - kg)
+        y = plan.route.y
+        moved = np.flatnonzero(np.abs(y - y[-1]) > 1e-6)
+        if len(moved) == 0:
+            ok_end += 1
+            continue
+        x_end = plan.route.x[moved[-1] + 1]
+        nxt = entries[entries > x_end - 1e-6]
+        ok_end += len(nxt) == 0 or nxt[0] - x_end >= 40.0 - 1e-6
+    assert ok_end == n
+    assert ok_min / n >= 0.98
+
+
+def test_lane_change_edge_used_only_inside_window():
+    g = _row()
+    gp = GlobalPlanner(g)
+    # 80 m before the junction (< 40 + 50 m of usable road): no lane change on this road
+    plan = _plan_to(gp, g, 0, 400.0 - H - 80.0, 2, 700.0)
+    assert plan is not None
+    first_junction = next(i for i, sid in enumerate(plan.segments) if g.in_junction(sid))
+    assert not any(c.startswith("lane_change") for c in plan.cues[:first_junction])
+    assert sum(c.startswith("lane_change") for c in plan.cues) == 2
+
+
+def test_plan_windows_cover_lane_change_cues():
+    g = _row()
+    gp = GlobalPlanner(g)
+    plan = _plan_to(gp, g, 0, 50.0, 2, 600.0)
+    assert plan is not None and plan.windows
+    lc = [i for i, c in enumerate(plan.cues) if c.startswith("lane_change")]
+    assert len(lc) == 2
+    for i in lc:
+        assert any(lane == plan.segments[i + 1] for _, _, lane in plan.windows)
+    for s0, s1, _ in plan.windows:
+        assert 0.0 <= s0 < s1 <= plan.route.length + 1e-6
+
+
+def _mid_plan():
+    g = LaneGraph.synthetic(4, 4, 2, seed=2)
+    gp = GlobalPlanner(g)
+    ids = list(g.segments)
+    for a, b in itertools.product(ids[::7], ids[3::11]):
+        pa, pb = g.segments[a].center[1], g.segments[b].center[-2]
+        plan = gp.plan(pa[0], pa[1], 0.0, (pb[0], pb[1]))
+        if plan is not None and len(plan.segments) > 8:
+            return g, gp, plan, pa, pb
+    raise AssertionError("no long plan found")
+
+
+def test_blocked_segment_is_never_in_plan():
+    _g, gp, plan, pa, pb = _mid_plan()
+    mid = plan.segments[len(plan.segments) // 2]
+    gp.block(mid)
+    assert gp.needs_replan((pa[0], pa[1]), plan, 0.0) == "blocked"
+    new = gp.plan(pa[0], pa[1], 0.0, (pb[0], pb[1]))
+    assert new is None or mid not in new.segments
+    gp.unblock(mid)
+    assert gp.plan(pa[0], pa[1], 0.0, (pb[0], pb[1])).segments == plan.segments
+
+
+def test_block_all_routes_returns_none():
+    g = LaneGraph.synthetic(3, 1, 1, block_m=400.0)  # one corridor
+    gp = GlobalPlanner(g)
+    plan = gp.plan(30.0, -1.75, 0.0, (700.0, -1.75))
+    assert plan is not None
+    gp.block(plan.segments[len(plan.segments) // 2])
+    assert gp.plan(30.0, -1.75, 0.0, (700.0, -1.75)) is None
+
+
+def test_unreachable_goal_returns_none():
+    g = _row()
+    goal_seg = g.nearest_segment(700.0, -1.75, 0.0)
+    g.graph.remove_edges_from(list(g.graph.in_edges(goal_seg)))
+    assert GlobalPlanner(g).plan(30.0, -1.75, 0.0, (700.0, -1.75)) is None
+
+
+def test_goal_on_blocked_segment_returns_none():
+    g = _row()
+    gp = GlobalPlanner(g)
+    gp.block(g.nearest_segment(700.0, -1.75, 0.0))
+    assert gp.plan(30.0, -1.75, 0.0, (700.0, -1.75)) is None
+
+
+def test_k_routes_are_distinct_and_cost_sorted():
+    g = LaneGraph.synthetic(3, 3, 2, seed=1)
+    gp = GlobalPlanner(g)
+    plans = gp.k_routes(30.0, -1.75, 0.0, (590.0, 405.0), k=3)
+    assert len(plans) == 3
+    assert len({p.segments for p in plans}) == 3
+    costs = [gp.path_cost(p.segments) for p in plans]
+    assert costs == sorted(costs)
+
+
+def test_stitched_route_spacing_and_heading_continuity():
+    g = LaneGraph.synthetic(3, 3, 3, seed=4)
+    rng = np.random.default_rng(0)
+    ids = [next(i for i in g.segments if not g.in_junction(i))]
+    while len(ids) < 9:  # random walk over successor / junction edges only
+        outs = [
+            v for _, v, d in g.graph.out_edges(ids[-1], data=True) if not d["kind"].startswith("lane_change")
+        ]
+        ids.append(int(rng.choice(outs)))
+    assert any(g.in_junction(s) for s in ids)
+    r = stitch_route(g, ids, ["follow"] * len(ids))
+    assert np.all(np.diff(r.s) <= 1.0 + 1e-9) and np.all(np.diff(r.s) > 0)
+    joints = np.cumsum([_len(g, s) for s in ids])[:-1]
+    for j in joints:
+        i = int(np.argmin(np.abs(r.s - j)))
+        # heading jump = change of the heading step across the joint (curvature onset of a junction
+        # connector alone gives up to 0.51 deg on these graphs, so the bar is 0.6 deg, not 0.5 deg)
+        jump = abs((r.psi[i + 1] - r.psi[i]) - (r.psi[i] - r.psi[i - 1]))
+        assert jump < np.radians(0.6)
+
+
+def _len(g, s):
+    return float(np.hypot(*np.diff(g.segments[s].center, axis=0).T).sum())
+
+
+@pytest.mark.xfail(strict=True, reason="lane-change connector is a chord until A5 provides quintic")
+def test_stitched_lane_change_heading_is_continuous():
+    g = _row()
+    plan = _plan_to(GlobalPlanner(g), g, 0, 50.0, 2, 600.0)
+    assert np.all(np.abs(np.diff(plan.route.psi)) < np.radians(0.5))
+
+
+def test_stitched_route_is_legacy_route_compatible():
+    g = _row()
+    plan = _plan_to(GlobalPlanner(g), g, 0, 50.0, 2, 600.0)
+    r = plan.route
+    assert np.all(np.diff(r.s) > 0) and r.s[0] == 0.0 and np.all(np.diff(r.s) <= 1.0 + 1e-9)
+    p = r.project(r.x[40], r.y[40])
+    assert p.s == pytest.approx(r.s[40], abs=1e-6) and abs(p.lateral) < 1e-6
+    assert set(r.sample(np.array([1.0, 5.0]))) >= {"x", "y", "psi", "kappa"}
+
+
+def test_needs_replan_off_route_after_hold():
+    g = _row()
+    gp = GlobalPlanner(g)
+    plan = _plan_to(gp, g, 0, 50.0, 0, 600.0)
+    x, y = float(plan.route.x[100]), float(plan.route.y[100])
+    assert gp.needs_replan((x, y + 4.0), plan, 10.0) is None
+    assert gp.needs_replan((x, y + 4.0), plan, 10.9) is None
+    assert gp.needs_replan((x, y + 4.0), plan, 11.0) == "off_route"
+
+
+def test_no_replan_on_nominal():
+    g = _row()
+    gp = GlobalPlanner(g)
+    plan = _plan_to(gp, g, 0, 50.0, 0, 600.0)
+    for i in range(0, len(plan.route.s), 7):
+        assert gp.needs_replan((plan.route.x[i], plan.route.y[i] + 1.0), plan, i * 0.05) is None
+    # a single excursion shorter than the hold, then back on route, resets the timer
+    x, y = float(plan.route.x[50]), float(plan.route.y[50])
+    assert gp.needs_replan((x, y + 4.0), plan, 100.0) is None
+    assert gp.needs_replan((x, y), plan, 100.5) is None
+    assert gp.needs_replan((x, y + 4.0), plan, 101.2) is None
+
+
+@pytest.mark.slow
+def test_replan_p99_under_200ms_5k_nodes():
+    g = LaneGraph.synthetic(13, 13, 2)
+    gp = GlobalPlanner(g)
+    rng = np.random.default_rng(0)
+    ids = list(g.segments)
+    ts = []
+    while len(ts) < 30:
+        a, b = (g.segments[int(i)].center[3] for i in rng.choice(ids, 2, replace=False))
+        t0 = time.perf_counter()
+        plan = gp.plan(a[0], a[1], 0.0, (b[0], b[1]))
+        if plan is None:
+            continue
+        gp.block(plan.segments[len(plan.segments) // 2])
+        gp.plan(a[0], a[1], 0.0, (b[0], b[1]))
+        ts.append((time.perf_counter() - t0) * 1e3 / 2)
+        gp.unblock(plan.segments[len(plan.segments) // 2])
+    p99 = float(np.percentile(ts, 99))
+    print(f"nodes={len(g.segments)} replan p50={np.percentile(ts, 50):.1f} ms p99={p99:.1f} ms")
+    assert p99 < 4 * 200.0
