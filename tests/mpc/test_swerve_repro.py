@@ -1,16 +1,14 @@
 """Reproduction of the G2 crossing-car swerve with legacy rows (control-1 C1-01).
 
-RESULT (step 2, before the fix): the defect does NOT reproduce as step 1 specifies it. With the straight warm
-start and the start at x = -9 m, none of the 18 swept cases exceeds max |y| = 0.03 m (slack_obstacle_max 0). The
-feedback mechanism itself is confirmed by test_legacy_normal_follows_previous_plan_side. Extra evidence (start at
-x = -7 m, i.e. the stop is too late for a comfortable reference, logged in runs/_swerve_repro.json under start_x -7):
-max |y| up to 0.6 m (0.9 m with a -0.3 m lateral offset), but with slack 0 at that tick, so the plan's
-"slack > 0 at the largest |y|" criterion is not met either. The fix proceeds as pure regression tests.
+RESULT: it reproduces once the car crosses after the ego has passed the 4.35 m clearance point (t_cross 2.5-3.5 s,
+130 ticks, start x = -9 m, 6 m/s, stop at x = 0): legacy rows reach full lock (|delta| 0.70 rad), e.g. t_cross 3,
+x_path 3, y0 -0.05 m: slack 0.25 m, 0.42 m lateral. The earlier sweep (t_cross <= 2.0 s, 60 ticks) lets the car pass
+before the ego reaches the clearance, so it never swerved. Spec rows keep |delta| < 0.02 rad on every tick with a yield row in slack
+(outside slack the ego may trim a 0.05 m start offset).
 """
 
+import dataclasses
 import itertools
-import json
-from pathlib import Path
 
 import numpy as np
 
@@ -20,46 +18,45 @@ from hybrid_av.vehicle.params import VehicleParams
 from tests.mpc.swerve_cases import closed_loop_obs, crossing_car, decel_reference
 
 P, CFG = VehicleParams(), MPCConfig()
-OUT = Path(__file__).parents[2] / "runs" / "_swerve_repro.json"  # runs/ is gitignored
 
 
-def _sweep():
-    rows = []
-    for start_x, t_cross, x_path in itertools.product(
-        (-9.0, -7.0), (0.6, 0.8, 1.0, 1.2, 1.5, 2.0), (3.0, 4.0, 5.0)
-    ):
-        out = closed_loop_obs(
-            BicycleMPC(P, CFG),
-            decel_reference,
-            crossing_car(t_cross, x_path),
-            np.array([6.0, 0, 0, start_x, 0, 0]),
-            60,
-        )
-        y = out["x"][1:, 4]
-        so = np.array([r.slack_obstacle_max for r in out["results"]])
-        ang = [
-            float(np.degrees(np.arctan2(h[0, 0, 0], h[0, 0, 1]))) if np.any(h[0, 0, :2]) else None
-            for h in out["H"]
-        ]
-        k = int(np.argmax(np.abs(y)))
-        rows.append(
-            {
-                "start_x": start_x, "t_cross": t_cross, "x_path": x_path, "max_abs_y": float(np.abs(y).max()),
-                "slack_at_max_y": float(so[min(k, len(so) - 1)]), "max_abs_delta": float(np.abs(out["u"][:, 0]).max()),
-                "normal_angle_deg_slot0_node1": ang,
-            }
-        )  # fmt: skip
-    return rows
+def _run(mode, t_cross, x_path, y0, steps=130):
+    mpc = BicycleMPC(P, dataclasses.replace(CFG, obstacle_rows=mode))
+    out = closed_loop_obs(
+        mpc, decel_reference, crossing_car(t_cross, x_path), np.array([6.0, 0, 0, -9.0, y0, 0]), steps
+    )
+    so = np.array([r.slack_obstacle_max for r in out["results"]])
+    cmd = np.array([r.control.delta for r in out["results"]])
+    in_slack = so > 1e-3
+    return (
+        np.abs(cmd).max(),
+        so.max(),
+        np.abs(out["x"][:, 4] - y0).max(),
+        np.abs(cmd[in_slack]).max(initial=0.0),
+        in_slack.sum(),
+    )
 
 
-def test_legacy_normal_angle_log_written():
-    rows = _sweep()
-    OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(json.dumps(rows, indent=1))
-    assert len(rows) == 36
-    for r in rows:
-        assert {"max_abs_y", "slack_at_max_y", "max_abs_delta", "normal_angle_deg_slot0_node1"} <= set(r)
-        assert len(r["normal_angle_deg_slot0_node1"]) == 60
+def test_legacy_rows_swerve_in_crossing_case():
+    # the car crosses 2.5-3.5 s in, after the ego has passed the 4.35 m clearance point: the row is in slack and the
+    # plan-side normal steers to full lock (G2 route 8 signature: |delta| 0.70 rad, held while stopped)
+    delta, slack, dy, _, _ = _run("legacy", 3.0, 3.0, -0.05)
+    assert delta > 0.69 and slack > 0.1 and dy > 0.3, (delta, slack, dy)
+
+
+def test_spec_rows_lock_steering_while_the_yield_row_is_in_slack():
+    n_slack = 0
+    for t_cross, x_path, y0 in itertools.product((2.5, 3.0, 3.5), (3.0, 3.5, 4.0), (0.05, -0.05)):
+        _, slack, _, delta_in_slack, n = _run("spec", t_cross, x_path, y0)
+        n_slack += n
+        assert delta_in_slack < 0.02, (
+            t_cross,
+            x_path,
+            y0,
+            delta_in_slack,
+            slack,
+        )  # steering locked while in slack
+    assert n_slack > 0  # the sweep does put the yield row in slack
 
 
 def test_legacy_normal_follows_previous_plan_side():

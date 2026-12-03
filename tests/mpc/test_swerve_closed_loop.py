@@ -1,4 +1,6 @@
 import dataclasses
+import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,7 +13,7 @@ from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.rl.expert import ExpertPolicy
 from hybrid_av.sim.litesim.sim import LiteSim
 from hybrid_av.stack import AutonomyStack
-from hybrid_av.types import ConstraintSpec
+from hybrid_av.types import ConstraintSpec, EgoState
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
 from tests.mpc.helpers import closed_loop, straight_reference
@@ -119,18 +121,27 @@ def test_standstill_ego_yield_row_holds_position():
 
 
 def test_legacy_closed_loop_unchanged():
+    # states stored from the legacy path at 80dc3e6 (every 5th of 100 ticks), before any spec-row change
     x0 = np.array([10.0, 0, 0, 0, 0.3, 0])
-    a = closed_loop(BicycleMPC(P, CFG), lambda e: straight_reference(e, 10.0), x0, 100)
-    b = closed_loop(
-        BicycleMPC(P, dataclasses.replace(CFG, obstacle_rows="legacy")),
-        lambda e: straight_reference(e, 10.0),
-        x0,
-        100,
+    want = np.array(
+        json.loads((Path(__file__).parents[1] / "fixtures" / "mpc_legacy_closed_loop.json").read_text())
     )
-    assert np.array_equal(a["x"], b["x"])
+    for cfg in (CFG, dataclasses.replace(CFG, obstacle_rows="legacy")):
+        a = closed_loop(BicycleMPC(P, cfg), lambda e: straight_reference(e, 10.0), x0, 100)
+        assert np.allclose(a["x"][::5], want, atol=1e-9, rtol=0)
     # spec mode without objects is the same QP as legacy without objects
     c = closed_loop(BicycleMPC(P, SPEC), lambda e: straight_reference(e, 10.0), x0, 100)
-    assert np.allclose(a["x"], c["x"], atol=1e-9)
+    assert np.allclose(c["x"][::5], want, atol=1e-9, rtol=0)
+
+
+def test_yield_latch_and_steering_lock_clear_when_the_spec_is_gone(forced_yield, monkeypatch):
+    mpc = BicycleMPC(P, SPEC)
+    out = closed_loop_obs(mpc, _straight, lambda t: (), np.array([8.0, 0, 0, 0, 0, 0]), 1)
+    assert out["results"][0].slack_obstacle_max > SPEC.yield_slack_brake and mpc._brake_next
+    monkeypatch.setattr(controller, "specs_from_reference", lambda *a: [])  # the yield spec disappears
+    ego = EgoState(0.05, 0.0, 1.0, 0.0, 8.0, 0.0, 0.0)  # 1 m off the line: a free tick steers back
+    res = mpc.solve(ego, _straight(ego), mu=1.0)
+    assert mpc._brake_next is False and abs(res.control.delta) > 0.02 and res.control.ax > CFG.ax_min + 1.0
 
 
 @pytest.mark.slow

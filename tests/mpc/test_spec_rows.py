@@ -77,8 +77,8 @@ def test_specs_from_reference_crossing_car_is_yield():
 
 def test_specs_from_reference_adjacent_parked_car_is_keep():
     ref = straight_reference(EGO, 6.0)
-    left = specs_from_reference(ref, [_car(1, 20.0, 3.5, 0.0, 0.0, 0.0)], T_NODES, CFG, P.length, P.width)
-    right = specs_from_reference(ref, [_car(2, 20.0, -3.5, 0.0, 0.0, 0.0)], T_NODES, CFG, P.length, P.width)
+    left = specs_from_reference(ref, [_car(1, 4.0, 3.5, 0.0, 0.0, 0.0)], T_NODES, CFG, P.length, P.width)
+    right = specs_from_reference(ref, [_car(2, 4.0, -3.5, 0.0, 0.0, 0.0)], T_NODES, CFG, P.length, P.width)
     assert [s.kind for s in left] == ["keep_right"] and [s.kind for s in right] == ["keep_left"]
 
 
@@ -107,3 +107,25 @@ def test_legacy_qp_bit_identical():
         P_, A, q, l, u, ctl = capture(case)
         assert qp_hash(P_, A, q, l, u) == want["hash"]
         assert np.allclose(ctl, want["control"], atol=1e-6)
+
+
+def test_distant_object_gets_no_keep_spec_and_no_steering_row():
+    ref = straight_reference(EGO, 6.0)  # 6 m of reference
+    for x in (30.0, 45.0, 60.0):
+        car = _car(1, x, 3.5, 0.0, 0.0, 0.0)  # beside the lane, but far past the end of the reference
+        assert specs_from_reference(ref, [car], T_NODES, CFG, P.length, P.width) == []
+        assert np.all(
+            _rows(specs_from_reference(ref, [car], T_NODES, CFG, P.length, P.width), ref, [car]) == [0, 0, 1]
+        )
+
+
+def test_lead_car_beyond_a_bend_gets_no_phantom_yield():
+    ref = circle_reference(
+        EGO, 12.0, 6.0
+    )  # ends heading ~ +14 deg; the tangent extension misses a car round the bend
+    th = np.arctan2(ref.x[-1], 12.0 - ref.y[-1])
+    for d in (40.0, 54.0):
+        car = _car(
+            1, ref.x[-1] + d * np.cos(th), ref.y[-1] + d * np.sin(th), th, 0.0, 0.0
+        )  # on the tangent line
+        assert specs_from_reference(ref, [car], T_NODES, CFG, P.length, P.width) == []
