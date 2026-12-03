@@ -76,6 +76,9 @@ class MPCConfig:
     w_slack_corridor: float = 1e4
     use_corridor: bool = False
     cbf_gamma: float = 0.0
+    cbf_mode: Literal["keep", "replace"] = (
+        "keep"  # replace: CBF rows instead of the plain object rows (needs cbf_gamma > 0)
+    )
     terminal_stop: bool = False
     a_comfort: float = 3.0
     spec_prob_min: float = 0.15

@@ -216,6 +216,14 @@ class QPBuilder:
             self._A_idx,
             (self.n_con, self.n_var),
         )
+        h_u = H[:, :, 2]
+        if cfg.cbf_gamma > 0 and cfg.cbf_mode == "replace":
+            # h_1 >= (1 - gamma) h_0 with h_0 read from row 1 at the start position; nodes >= 2 are chained by the CBF rows
+            g, a1 = cfg.cbf_gamma, H[0]
+            used = (a1[:, 0] != 0.0) | (a1[:, 1] != 0.0)
+            h_u = h_u.copy()
+            h_u[0] = np.where(used, g * a1[:, 2] + (1 - g) * (a1[:, :2] @ x0[3:5]), a1[:, 2])
+            h_u[1:] = np.where((cb[..., :2] != 0.0).any(-1), np.inf, h_u[1:])  # active CBF rows only
         ax_b = bound[0]
         lo = np.tile([-cfg.delta_max, max(cfg.ax_min, -ax_b)], N)
         hi = np.tile([cfg.delta_max, min(cfg.ax_max, ax_b)], N)
@@ -242,7 +250,7 @@ class QPBuilder:
                 hi,
                 slew_u,
                 np.column_stack([bound - off, np.full(N, inf)]).ravel(),
-                H[:, :, 2].ravel(),
+                h_u.ravel(),
                 np.full(N + N * J, inf),
             ]
         )
