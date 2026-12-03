@@ -1,5 +1,7 @@
 import itertools
+import json
 import time
+from pathlib import Path
 
 import networkx as nx
 import numpy as np
@@ -8,6 +10,15 @@ import pytest
 from hybrid_av.planning.global_planner import GlobalPlanner, GlobalPlannerConfig, stitch_route
 from hybrid_av.planning.lane_graph import LaneGraph
 from hybrid_av.types import LaneSegment
+
+RESULTS = Path(__file__).resolve().parents[2] / "results" / "litesim" / "x2"
+
+
+def _save(name, data):
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    (RESULTS / name).write_text(json.dumps(data, indent=2) + "\n")
+    print(name, data)
+
 
 H = 3 * 3.5 + 4.0  # synthetic road end offset for 3 lanes
 
@@ -78,6 +89,7 @@ def test_lane_change_finishes_before_junction():
     rng = np.random.default_rng(1)
     entries = np.array([400.0 - H, 800.0 - H])
     ok_end = ok_min = n = 0
+    needed = {}
     for _ in range(200):
         k0, kg = (int(i) for i in rng.integers(0, 3, 2))
         x0, xg = rng.uniform(H, 120.0), rng.uniform(400.0 + H + 60.0, 800.0 - H - 60.0)
@@ -85,6 +97,7 @@ def test_lane_change_finishes_before_junction():
         assert plan is not None
         n += 1
         ok_min += sum(c.startswith("lane_change") for c in plan.cues) == abs(k0 - kg)
+        needed[abs(k0 - kg)] = needed.get(abs(k0 - kg), 0) + 1
         y = plan.route.y
         moved = np.flatnonzero(np.abs(y - y[-1]) > 1e-6)
         if len(moved) == 0:
@@ -93,6 +106,15 @@ def test_lane_change_finishes_before_junction():
         x_end = plan.route.x[moved[-1] + 1]
         nxt = entries[entries > x_end - 1e-6]
         ok_end += len(nxt) == 0 or nxt[0] - x_end >= 40.0 - 1e-6
+    _save(
+        "p1_e3.json",
+        {
+            "n": n,
+            "margin_ok_frac": ok_end / n,
+            "minimal_changes_frac": ok_min / n,
+            "routes_by_changes_needed": needed,
+        },
+    )
     assert ok_end == n
     assert ok_min / n >= 0.98
 
@@ -177,25 +199,39 @@ def test_k_routes_are_distinct_and_cost_sorted():
     assert costs == sorted(costs)
 
 
-def test_stitched_route_spacing_and_heading_continuity():
-    g = LaneGraph.synthetic(3, 3, 3, seed=4)
-    rng = np.random.default_rng(0)
+def _walk(g, rng):
     ids = [next(i for i in g.segments if not g.in_junction(i))]
     while len(ids) < 9:  # random walk over successor / junction edges only
         outs = [
             v for _, v, d in g.graph.out_edges(ids[-1], data=True) if not d["kind"].startswith("lane_change")
         ]
         ids.append(int(rng.choice(outs)))
-    assert any(g.in_junction(s) for s in ids)
-    r = stitch_route(g, ids, ["follow"] * len(ids))
-    assert np.all(np.diff(r.s) <= 1.0 + 1e-9) and np.all(np.diff(r.s) > 0)
-    joints = np.cumsum([_len(g, s) for s in ids])[:-1]
-    for j in joints:
-        i = int(np.argmin(np.abs(r.s - j)))
-        # heading jump = change of the heading step across the joint (curvature onset of a junction
-        # connector alone gives up to 0.51 deg on these graphs, so the bar is 0.6 deg, not 0.5 deg)
-        jump = abs((r.psi[i + 1] - r.psi[i]) - (r.psi[i] - r.psi[i - 1]))
-        assert jump < np.radians(0.6)
+    return ids
+
+
+def _joint_jump(r, s):
+    """Heading jump at a joint: headings 1 m after and before, each extrapolated across the joint with kappa."""
+    psi, kap = r.sample(np.array([s - 1.0, s + 1.0, s]))["psi"], float(r.sample(np.array([s]))["kappa"][0])
+    return abs(_wrapa(psi[1] - kap - (psi[0] + kap)))
+
+
+def _wrapa(a):
+    return (a + np.pi) % (2 * np.pi) - np.pi
+
+
+def test_stitched_route_spacing_and_heading_continuity():
+    g = LaneGraph.synthetic(3, 3, 3, seed=4)
+    worst = 0.0
+    for seed in range(20):  # the committed walk (seed 0) plus 19 seeded random routes
+        ids = _walk(g, np.random.default_rng(seed))
+        r = stitch_route(g, ids, ["follow"] * len(ids))
+        assert np.all(np.diff(r.s) <= 1.0 + 1e-9) and np.all(np.diff(r.s) > 0)
+        if seed == 0:
+            assert any(g.in_junction(s) for s in ids)
+        for j in np.cumsum([_len(g, s) for s in ids])[:-1]:
+            worst = max(worst, _joint_jump(r, float(j)))
+    _save("p1_e5.json", {"routes": 20, "worst_joint_heading_jump_deg": float(np.degrees(worst))})
+    assert worst < np.radians(0.5)
 
 
 def _len(g, s):
@@ -260,5 +296,36 @@ def test_replan_p99_under_200ms_5k_nodes():
         ts.append((time.perf_counter() - t0) * 1e3 / 2)
         gp.unblock(plan.segments[len(plan.segments) // 2])
     p99 = float(np.percentile(ts, 99))
+    _save("p1_e4.json", {"nodes": len(g.segments), "p50_ms": float(np.percentile(ts, 50)), "p99_ms": p99})
     print(f"nodes={len(g.segments)} replan p50={np.percentile(ts, 50):.1f} ms p99={p99:.1f} ms")
     assert p99 < 4 * 200.0
+
+
+def _check_plan(plan):
+    """No step backwards along x (eastbound row) and every lane change at most a 4.5 deg chord (>= 50 m long)."""
+    if plan is None:
+        return
+    r = plan.route
+    assert np.all(np.diff(r.x) > -1e-9), "route runs backwards"
+    ang = np.degrees(np.arctan2(np.abs(np.diff(r.y)), np.abs(np.diff(r.x))))
+    assert ang.max() < 4.5, f"chord angle {ang.max():.1f} deg"
+
+
+@pytest.mark.parametrize(
+    "k0,x0,kg,xg",
+    [(0, 250.0, 1, 240.0), (0, 250.0, 2, 245.0), (0, 250.0, 1, 251.0), (0, 295.0, 2, 300.0)],
+    ids=["a_goal_behind", "b_goal_behind_two", "c_goal_1m_ahead", "d_two_changes_no_room"],
+)
+def test_infeasible_lane_changes_and_backward_routes_are_rejected(k0, x0, kg, xg):
+    g = _row()
+    _check_plan(_plan_to(GlobalPlanner(g), g, k0, x0, kg, xg))
+
+
+def test_goal_behind_ego_on_own_segment_is_routed_round_the_block():
+    g = LaneGraph.synthetic(2, 2, 1, block_m=200.0)
+    gp = GlobalPlanner(g)
+    start = g.nearest_segment(130.0, -1.75, 0.0)
+    c = g.segments[start].center
+    x, y = float(c[-2, 0]), float(c[-2, 1])
+    plan = gp.plan(x, y, 0.0, (float(c[1, 0]), float(c[1, 1])))
+    assert plan is not None and plan.segments[0] == plan.segments[-1] and len(plan.segments) > 2

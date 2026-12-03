@@ -13,6 +13,7 @@ from hybrid_av.planning.lane_graph import LaneGraph
 from hybrid_av.planning.route import Route, RouteBuilder
 from hybrid_av.types import LanePlan
 
+_MAX_CANDIDATES = 20  # shortest_simple_paths candidates examined for a feasible plan
 _TURN_RAD = 0.35  # a connector whose heading changes more than this is a turn
 
 
@@ -41,15 +42,16 @@ def _junction_out(graph: LaneGraph, seg_id: int) -> bool:
 def _stitch(graph, ids, cues, cfg, s_a=0.0, s_b=None):
     """Centre line through `ids` from arc `s_a` on the first to `s_b` on the last segment.
 
-    Returns (Route, spans, conns): route-s span of each segment's piece, and (index, s0, s1) per lane change.
+    Returns (Route, spans, conns, ok): route-s span of each segment's piece, (index, s0, s1) per lane change, and
+    whether the plan is feasible (every change is a full cfg.min_change_length_m long and the route never runs backwards).
     shortcut: a lane change is a straight chord (heading kinks of a few degrees); A5's quintic replaces it.
     A run of n changes on one road is laid back to back from the run's entry station, each cfg.min_change_length_m
-    long (shortened to fit before the junction margin).
+    long; a run that does not fit before the junction margin (or the goal) makes the plan infeasible.
     """
     segs = [graph.segments[i] for i in ids]
     arcs = [_arc(s.center) for s in segs]
     n = len(ids)
-    xy, lim, wid, spans, conns, acc = [], [], [], [None] * n, [], [0.0]
+    xy, lim, wid, spans, conns, acc, ok = [], [], [], [None] * n, [], [0.0], True
 
     def at(i, s):
         c = segs[i].center
@@ -76,7 +78,8 @@ def _stitch(graph, ids, cues, cfg, s_a=0.0, s_b=None):
                 if j == n - 1
                 else arcs[j][-1] - (cfg.finish_before_junction_m if _junction_out(graph, ids[j]) else 0.0)
             )
-            length = min(cfg.min_change_length_m, max(limit - a, 0.0) / (j - i))
+            length = cfg.min_change_length_m
+            ok &= a + (j - i) * length <= limit + 1e-6
             for u in range(i, j):
                 add(at(u, a), u)
                 s0 = acc[0]
@@ -89,11 +92,12 @@ def _stitch(graph, ids, cues, cfg, s_a=0.0, s_b=None):
         c, ar = segs[j].center, arcs[j]
         for k in np.flatnonzero((ar > a) & (ar < b)):
             add(c[k], j)
+        ok &= b >= a - 1e-6
         add(at(j, b), j)
         spans[j] = (rs, acc[0])
         i, a = j + 1, 0.0
     xy = np.array(xy)
-    return RouteBuilder.from_waypoints(xy, np.array(lim), np.array(wid)), spans, conns
+    return RouteBuilder.from_waypoints(xy, np.array(lim), np.array(wid)), spans, conns, ok
 
 
 def stitch_route(graph: LaneGraph, seg_ids: Sequence[int], cues: Sequence[str]) -> Route:
@@ -181,19 +185,32 @@ class GlobalPlanner:
         if gs in self._blocked:
             return []
         ego, s_goal = (start, self._s_on(start, x, y)), self._s_on(gs, *goal)
-        if start == gs:  # shortcut: a goal behind the ego on its own segment is not routed through a loop
-            paths = [[start]] if s_goal > ego[1] + 1.0 else []
+        if start == gs and s_goal > ego[1] + 1.0:
+            cands = iter([[start]])
+        elif (
+            start == gs
+        ):  # goal behind the ego: in front of the best route from a successor round to the goal
+            G, loops = g.graph, []
+            for _, v, d in G.out_edges(start, data=True):
+                if not d["kind"].startswith("lane_change"):
+                    try:
+                        loops.append([start, *nx.dijkstra_path(G, v, gs, weight=self._weight())])
+                    except nx.NetworkXNoPath:
+                        pass
+            cands = iter(sorted(loops, key=self.path_cost))
         else:
-            try:
-                paths = list(
-                    islice(nx.shortest_simple_paths(g.graph, start, gs, weight=self._weight(ego)), k)
-                    if k > 1
-                    else [nx.dijkstra_path(g.graph, start, gs, weight=self._weight(ego))]
-                )
-            except nx.NetworkXNoPath:
-                paths = []
-        plans = (self._lane_plan(p, ego[1], s_goal, goal) for p in paths)
-        return [p for p in plans if p is not None]
+            cands = nx.shortest_simple_paths(g.graph, start, gs, weight=self._weight(ego))
+        out = []
+        try:
+            for p in islice(cands, _MAX_CANDIDATES):  # the first k feasible of the best candidates
+                plan = self._lane_plan(p, ego[1], s_goal, goal)
+                if plan is not None:
+                    out.append(plan)
+                if len(out) == k:
+                    break
+        except nx.NetworkXNoPath:
+            pass
+        return out
 
     def _cues(self, path: list[int]) -> list[str]:
         G, out = self.graph.graph, []
@@ -209,8 +226,8 @@ class GlobalPlanner:
 
     def _lane_plan(self, path, s_a, s_b, goal) -> LanePlan | None:
         cues = self._cues(path)
-        route, spans, conns = _stitch(self.graph, path, cues, self.cfg, s_a, s_b)
-        if len(route.s) < 2 or route.length < 1e-3:
+        route, spans, conns, ok = _stitch(self.graph, path, cues, self.cfg, s_a, s_b)
+        if not ok or len(route.s) < 2 or route.length < 1e-3:
             return None
         return LanePlan(
             tuple(path),
