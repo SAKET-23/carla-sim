@@ -21,25 +21,24 @@ def lidar2d(
 ) -> tuple[np.ndarray, np.ndarray]:
     """((N,4) x y z intensity in the sensor frame, (N,) int object ids).
 
-    A ray hits the nearest oriented box whose z-range [z, z + height] (z = base, as LiteSim sets it)
-    overlaps the slab. Hit z is the slab centre minus mount_z; intensity is 1.
+    A ray hits the nearest oriented box whose z-range [z - height/2, z + height/2] (z = box centre,
+    world frame, as everywhere else in the repo) overlaps the slab. Hit z is the slab centre minus mount_z; intensity is 1.
     """
     if noise_std > 0.0 and rng is None:
         raise ValueError("noise_std > 0 needs an explicit rng (the sim RNG is never used implicitly)")
     ang = np.linspace(-np.pi, np.pi, n_rays, endpoint=False)
     dirs = np.stack([np.cos(ang), np.sin(ang)], axis=1)  # sensor frame
     pts, ids = [], []
+    c, s = np.cos(ego.psi), np.sin(ego.psi)
     for z0, z1 in slabs:
         rng_hit = np.full(n_rays, np.inf)
         hit_id = np.full(n_rays, -1, dtype=np.int64)
         for o in objects:
-            if o.z >= z1 or o.z + o.height <= z0:
+            if o.z - o.height / 2 >= z1 or o.z + o.height / 2 <= z0:
                 continue
-            c, s = np.cos(ego.psi), np.sin(ego.psi)
             dx, dy = o.x - ego.x, o.y - ego.y
             ctr = np.array([c * dx + s * dy, -s * dx + c * dy])  # box centre in the sensor frame
-            a = o.yaw - ego.psi
-            ca, sa = np.cos(a), np.sin(a)
+            ca, sa = np.cos(o.yaw - ego.psi), np.sin(o.yaw - ego.psi)
             org = np.array(
                 [ca * -ctr[0] + sa * -ctr[1], -sa * -ctr[0] + ca * -ctr[1]]
             )  # ray origin, box frame
@@ -59,7 +58,7 @@ def lidar2d(
         m = np.isfinite(rng_hit)
         r = rng_hit[m]
         if noise_std > 0.0:
-            r = r + rng.normal(0.0, noise_std, r.shape)
+            r = np.clip(r + rng.normal(0.0, noise_std, r.shape), 0.0, max_range)
         z = np.full(r.shape, 0.5 * (z0 + z1) - mount_z)
         pts.append(np.stack([r * dirs[m, 0], r * dirs[m, 1], z, np.ones_like(r)], axis=1))
         ids.append(hit_id[m])

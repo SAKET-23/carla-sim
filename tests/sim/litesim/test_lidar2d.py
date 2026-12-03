@@ -2,6 +2,9 @@ import math
 
 import numpy as np
 
+from hybrid_av.planning.route import RouteBuilder
+from hybrid_av.sim.base import Scenario, ScriptedActor
+from hybrid_av.sim.litesim.actors import ActorManager
 from hybrid_av.sim.litesim.lidar2d import lidar2d
 from hybrid_av.types import EgoState, ObjectClass, ObjectState
 
@@ -9,7 +12,7 @@ EGO = EgoState(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
 
 def box(id_, x, y, yaw=0.0, length=4.0, width=2.0, height=1.5):
-    return ObjectState(id_, ObjectClass.CAR, x, y, 0.0, yaw, length, width, height, 0.0, 0.0)
+    return ObjectState(id_, ObjectClass.CAR, x, y, height / 2, yaw, length, width, height, 0.0, 0.0)
 
 
 def centre_ray(pts, n_rays):
@@ -81,3 +84,36 @@ def test_ids_match_objects():
     assert set(ids.tolist()) == {7, 9}
     assert set(ids[pts[:, 0] > 0].tolist()) == {7}
     assert set(ids[pts[:, 0] < 0].tolist()) == {9}
+
+
+def test_litesim_car_z_is_box_centre_and_seen_by_low_slab():
+    route = RouteBuilder.straight(400, 13.89)
+    sc = Scenario(
+        "t",
+        0,
+        route,
+        None,
+        (),
+        1.0,
+        (
+            ScriptedActor(
+                1,
+                ObjectClass.CAR,
+                "lead",
+                {"s0": 30, "v_cruise": 0, "brake_t": 99.0, "brake_to": 0.0, "brake_decel": 4.0},
+            ),
+        ),
+        (),
+        (),
+        600,
+        10,
+    )
+    car = ActorManager(sc, route, np.random.default_rng(0)).step(0.0, 0.05, EGO, 0.0)[0]
+    assert car.z == car.height / 2
+    pts, ids = lidar2d(EGO, [car], slabs=((0.4, 0.6),))
+    assert len(pts) > 0 and set(ids.tolist()) == {1}
+
+
+def test_noisy_ranges_clipped_to_max_range():
+    pts, _ = lidar2d(EGO, [box(1, 10.0, 0.0)], max_range=8.0, noise_std=5.0, rng=np.random.default_rng(0))
+    assert np.hypot(pts[:, 0], pts[:, 1]).max() <= 8.0 and np.hypot(pts[:, 0], pts[:, 1]).min() >= 0.0

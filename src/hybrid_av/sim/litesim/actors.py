@@ -195,4 +195,4 @@ class ActorManager:
 
     @staticmethod
     def _obj(id_, cls, x, y, yaw, dims, vx, vy) -> ObjectState:
-        return ObjectState(id_, cls, x, y, 0.0, yaw, dims[0], dims[1], dims[2], vx, vy)
+        return ObjectState(id_, cls, x, y, dims[2] / 2, yaw, dims[0], dims[1], dims[2], vx, vy)
