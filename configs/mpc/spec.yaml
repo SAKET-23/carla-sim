@@ -27,6 +27,7 @@ w_slack_corridor: 10000.0
 use_corridor: false
 cbf_gamma: 0.0
 terminal_stop: false
+no_reverse: true
 a_comfort: 3.0
 spec_prob_min: 0.15
 yield_slack_brake: 0.3

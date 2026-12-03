@@ -80,6 +80,7 @@ class MPCConfig:
         "keep"  # replace: CBF rows instead of the plain object rows (needs cbf_gamma > 0)
     )
     terminal_stop: bool = False
+    no_reverse: bool = False  # vx >= 0 rows on the predicted states (the plant holds the brake at standstill)
     a_comfort: float = 3.0
     spec_prob_min: float = 0.15
     dual_warm_start: bool = False  # off: measured more OSQP iterations than primal-only (A9, C1-08 set)
@@ -111,6 +112,22 @@ class MPCResult:
     cost: float
 
 
+def _point_at(ref: Reference, s: float) -> np.ndarray:
+    """World (x, y) at arc length s of the reference, extended straight before its start and past its end."""
+    k = 0 if s <= ref.s[0] else -1
+    if ref.s[0] < s < ref.s[-1]:
+        return np.array([np.interp(s, ref.s, ref.x), np.interp(s, ref.s, ref.y)])
+    return np.array([ref.x[k], ref.y[k]]) + (s - ref.s[k]) * np.array(
+        [np.cos(ref.psi[k]), np.sin(ref.psi[k])]
+    )
+
+
+def _project(ref: Reference, p: np.ndarray) -> float:
+    """Arc length of the reference point nearest to the world point p (tangent-extrapolated from that node)."""
+    i = int(np.argmin(np.hypot(ref.x - p[0], ref.y - p[1])))
+    return float(ref.s[i] + (p - [ref.x[i], ref.y[i]]) @ [np.cos(ref.psi[i]), np.sin(ref.psi[i])])
+
+
 class BicycleMPC:
     def __init__(self, params: VehicleParams, cfg: MPCConfig) -> None:
         self.params, self.cfg = params, cfg
@@ -130,20 +147,20 @@ class BicycleMPC:
         self._status = "solved"
         self._brake_next = False  # spec mode: yield-row backstop for the next tick
         self._yield_line: dict[
-            tuple[int, int], float
-        ] = {}  # (track, hypothesis) -> yield s_a of the last tick
+            tuple[int, int], np.ndarray
+        ] = {}  # (track, hypothesis) -> world (x, y) of the stop line
 
     def _hold_yield_lines(self, specs: list[ConstraintSpec], ref: Reference) -> list[ConstraintSpec]:
-        """A yield spec with s_a not ahead of the reference start means the ego is already inside the object's clearance,
-        where the stop line can only be reported as the ego's own position, which rides forward with it and stops
-        resisting. Keep the line the object had on the last tick (or this tick's, if the ego started inside)."""
+        """Keep the stop point of a yield spec the ego is inside, in world coordinates (the s origin can shift on replan)."""
         held, out = {}, []
         for sp in specs:
             if sp.kind == "yield":
                 key = (sp.track_id, sp.hypothesis)
-                if sp.s_a <= ref.s[0]:
-                    sp = replace(sp, s_a=self._yield_line.get(key, sp.s_a))
-                held[key] = sp.s_a
+                if sp.s_a <= ref.s[0] and key in self._yield_line:
+                    held[key] = self._yield_line[key]
+                    sp = replace(sp, s_a=_project(ref, held[key]))
+                else:
+                    held[key] = _point_at(ref, sp.s_a)
             out.append(sp)
         self._yield_line = held  # a line dies with its spec
         return out

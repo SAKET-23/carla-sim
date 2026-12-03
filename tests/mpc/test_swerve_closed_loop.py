@@ -171,9 +171,28 @@ def test_yield_stop_position_does_not_advance_with_the_ego_inside_the_clearance(
     assert out["x"][:, 3].max() > 7.5 and np.ptp(bound) < 1e-6, (np.ptp(bound), out["x"][:, 3].max())
 
 
-def test_ego_inside_the_clearance_ends_no_deeper_than_it_entered():
+def test_ego_inside_the_clearance_stops_without_reversing():
     car = _inside_clearance_car()
     out = _run(
-        SPEC, lambda t: (car,), [3.0, 0, 0, 7.0, 0, 0], steps=80, ref_fn=lambda e: straight_reference(e, 3.0)
+        dataclasses.replace(SPEC, no_reverse=True),
+        lambda t: (car,),
+        [3.0, 0, 0, 7.0, 0, 0],
+        steps=80,
+        ref_fn=lambda e: straight_reference(e, 3.0),
     )
-    assert out["x"][-1, 3] < 7.2 and abs(out["x"][-1, 0]) < 1.0, out["x"][-1]
+    x, vx = out["x"][:, 3], out["x"][:, 0]
+    assert vx.min() >= -1e-3, vx.min()
+    assert x[-1] > x.max() - 1e-2 and np.ptp(x[-20:]) < 1e-2, (x.max(), x[-20:])  # peak, then it stays put
+
+
+def test_latched_yield_line_is_fixed_in_world_coordinates_when_the_s_origin_shifts():
+    mpc = BicycleMPC(P, SPEC)
+    ego = EgoState(0.0, 5.0, 0.0, 0.0, 3.0, 0.0, 0.0)
+    ref = straight_reference(ego, 3.0)
+    spec = ConstraintSpec(1, 0, "yield", 9.0, 0.0, 1.0)
+    assert mpc._hold_yield_lines([spec], ref)[0].s_a == 9.0
+    ego = EgoState(0.05, 9.5, 0.0, 0.0, 3.0, 0.0, 0.0)  # now inside; the new reference's s starts at 100 + x
+    ref2 = straight_reference(ego, 3.0)
+    ref2 = dataclasses.replace(ref2, s=ref2.s + 100.0)
+    inside = ConstraintSpec(1, 0, "yield", float(ref2.s[0]), 0.0, 1.0)
+    assert mpc._hold_yield_lines([inside], ref2)[0].s_a == pytest.approx(109.0, abs=1e-6)
