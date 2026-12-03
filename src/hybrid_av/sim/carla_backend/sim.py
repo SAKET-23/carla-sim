@@ -3,6 +3,7 @@
 import dataclasses
 import logging
 import math
+import random
 from contextlib import ExitStack
 from typing import Any
 
@@ -12,7 +13,7 @@ from hybrid_av.geometry import unwrap_near, wrap_angle
 from hybrid_av.planning.route import Route
 from hybrid_av.sim.base import Scenario, StepInfo
 from hybrid_av.sim.carla_backend import convert
-from hybrid_av.sim.carla_backend.client import CarlaSimConfig, carla_session, destroy_actors
+from hybrid_av.sim.carla_backend.client import CarlaSimConfig, carla_session, destroy_actors, substeps
 from hybrid_av.sim.carla_backend.scenario_setup import (
     ActorDirector,
     FrictionController,
@@ -23,6 +24,7 @@ from hybrid_av.sim.carla_backend.scenario_setup import (
     trace_waypoints,
 )
 from hybrid_av.sim.carla_backend.sensors import SensorQueues, load_rig, spawn_rig
+from hybrid_av.sim.carla_backend.traffic import spawn_background, weather_params
 from hybrid_av.sim.litesim.rules import (
     BlockedMonitor,
     RouteProgress,
@@ -40,6 +42,7 @@ from hybrid_av.types import ActuatorCommand, Observation, TrafficContext
 from hybrid_av.types import TrafficLightState as LibLight
 
 _TIME_SLACK = 30.0  # s, nominal.yaml time_slack
+_CAPTURE_MULTI = ("imu", "lidar", "lidar_semantic")  # one datum per world tick, all kept
 
 log = logging.getLogger(__name__)
 _SETTLE_TICKS = 10  # ECC-03: enough for the spawned ego to rest on the road
@@ -63,6 +66,7 @@ def _collision_kind(type_id: str) -> str:
 class CarlaSim:
     def __init__(self, cfg: CarlaSimConfig) -> None:
         self.cfg, self.dt = cfg, cfg.dt
+        self._n = substeps(cfg)  # world ticks per step; > 1 is capture mode
         self._stack: ExitStack | None = None
         self._session = None
         self.last_sensor_data: dict[str, Any] = {}
@@ -172,6 +176,7 @@ class CarlaSim:
         self.ego = ego
         box = ego.bounding_box
         self._front = box.extent.x + box.location.x  # front bumper ahead of the actor origin
+        self._half_width = box.extent.y
         # ECC-05: steer in [-1, 1] maps to the front wheels' max_steer_angle (degrees)
         phys = ego.get_physics_control()
         self.max_steer = math.radians(phys.wheels[0].max_steer_angle)
@@ -182,7 +187,9 @@ class CarlaSim:
         self._fric = FrictionController(ego, sc.friction_zones, cfg.tire_friction_scale)
         wet = bool(sc.friction_zones)  # visual only, nothing depends on it
         self.world.set_weather(
-            carla.WeatherParameters(wetness=80.0, precipitation_deposits=70.0)
+            weather_params(cfg.weather)
+            if cfg.weather is not None
+            else carla.WeatherParameters(wetness=80.0, precipitation_deposits=70.0)
             if wet
             else carla.WeatherParameters()
         )
@@ -191,6 +198,8 @@ class CarlaSim:
             self.world, self.tm, sc, self._route, np.random.default_rng(sc.seed), s.actors
         )
         self._director.spawn()
+        if cfg.n_bg_vehicles or cfg.n_bg_walkers:  # all in s.actors, so _observe lists them in objects
+            spawn_background(s, random.Random(sc.seed), cfg.n_bg_vehicles, cfg.n_bg_walkers)
         collision = self.world.spawn_actor(
             bp_lib.find("sensor.other.collision"), carla.Transform(), attach_to=ego
         )
@@ -200,7 +209,13 @@ class CarlaSim:
         self._queues = None
         if cfg.sensors is not None:
             specs = load_rig(cfg.sensors, cfg.sensor_groups)
-            self._queues = SensorQueues([sp.id for sp in specs])
+            wdt = cfg.world_dt or cfg.dt  # periods count world frames, which is what collect() is given
+            period = {
+                sp.id: max(1, math.ceil(float(sp.attributes.get("sensor_tick", 0)) / wdt - 1e-9))
+                for sp in specs
+            }
+            multi = _CAPTURE_MULTI if self._n > 1 else ("imu",)
+            self._queues = SensorQueues([sp.id for sp in specs], multi=multi, period=period)
             spawn_rig(s, ego, specs, self._queues)
         self._lights = route_lights(self.world, wps)
         self._set_lights(sc)
@@ -264,12 +279,13 @@ class CarlaSim:
         self._events.append((event.frame, getattr(other, "id", 0), getattr(other, "type_id", "")))
 
     def _tick(self) -> None:
-        self.world.tick()
+        for _ in range(self._n):
+            self.world.tick()
         snap = self.world.get_snapshot()
         self.last_frame, self._elapsed = snap.frame, snap.timestamp.elapsed_seconds
         if self._queues is not None:
             # ECC-07/11: data matched on this frame; a late or missing sensor gives None and a counter
-            self.last_sensor_data = self._queues.collect(self.last_frame, _SENSOR_TIMEOUT)
+            self.last_sensor_data = self._queues.collect(self.last_frame, _SENSOR_TIMEOUT, self._n)
         self._fric.verify()  # a friction change made last step must now read back
 
     def _unwrap(self, psi: float) -> float:
@@ -341,7 +357,7 @@ class CarlaSim:
             collision=self._collisions(t),
             red_light_violation=red_violation,
             stop_sign_violation=stop_violation,
-            off_road=not drivable and off_road_lateral(proj.lateral, lw),
+            off_road=not drivable and off_road_lateral(proj.lateral, lw, 2 * self._half_width),
             route_s=progress,
             route_completed=route_completed(progress, route.length),
             route_deviation=deviation(proj.lateral),

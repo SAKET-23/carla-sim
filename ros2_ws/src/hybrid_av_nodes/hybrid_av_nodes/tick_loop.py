@@ -1,9 +1,10 @@
 """Tick ownership and the command deadline (architecture.md section 5). Pure core; reused by the CARLA bridge."""
 
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Generic, TypeVar
 
 from hybrid_av.types import ActuatorCommand
@@ -41,6 +42,9 @@ class TickStats:
     ticks: int = 0
     late_commands: int = 0
     warmup_ticks: int = 0  # late commands during the first `warmup_ticks` ticks (ECC-21)
+    step_ms: list[float] = field(default_factory=list)  # per tick: sim step, publish, command wait
+    publish_ms: list[float] = field(default_factory=list)
+    wait_ms: list[float] = field(default_factory=list)
 
 
 class TickLoop:
@@ -59,12 +63,19 @@ class TickLoop:
     def run(self, max_ticks: int | None = None) -> TickStats:
         stats, last = TickStats(), self.initial
         while True:
+            t0 = time.perf_counter()
             t, done = self.step(last)
+            t1 = time.perf_counter()
             stats.ticks += 1
             self.publish(t)
+            t2 = time.perf_counter()
             cmd = self.mailbox.wait_for(
                 t, self.command_timeout
             )  # also after the final step: one command per tick
+            t3 = time.perf_counter()
+            stats.step_ms.append((t1 - t0) * 1e3)
+            stats.publish_ms.append((t2 - t1) * 1e3)
+            stats.wait_ms.append((t3 - t2) * 1e3)
             if cmd is None:
                 if stats.ticks > self.warmup:
                     stats.late_commands += 1

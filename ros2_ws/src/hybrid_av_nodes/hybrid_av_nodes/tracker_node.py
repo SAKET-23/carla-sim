@@ -12,7 +12,7 @@ from hybrid_av.config import load_dataclass
 from hybrid_av.tracking.tracker import Tracker, TrackerConfig
 from hybrid_av_nodes import convert as C
 from hybrid_av_nodes.health import attach_health
-from hybrid_av_nodes.rig import load_rig
+from hybrid_av_nodes.rig import enabled_radars
 from hybrid_av_nodes.stamp_sync import StampSync
 
 _SIDES = ("front", "rear", "left", "right")
@@ -28,11 +28,13 @@ class TrackerNode(Node):
         self.use_radar = p(
             "use_radar", True
         ).value  # False: skip the radar update (radar-contribution ablation)
-        radars = load_rig(rig).radars if rig else []
+        groups = frozenset(g for g in p("groups", "").value.split(",") if g) or None  # as carla_bridge
+        radars = enabled_radars(rig, groups) if rig else []
+        self.sides = tuple(r.sensor_id for r in radars) if rig else _SIDES  # no rig: the v1 four, as before
         self.tracker = Tracker(load_dataclass(TrackerConfig, config) if config else TrackerConfig(), radars)
         self.unwrap = C.HeadingUnwrapper()
         self.health = attach_health(self)
-        self.sync = StampSync(("det", "ego", *(f"radar_{s}" for s in _SIDES if self.use_radar)))
+        self.sync = StampSync(("det", "ego", *(f"radar_{s}" for s in self.sides if self.use_radar)))
         reliable = lambda depth: QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=depth)
         self.pub = self.create_publisher(TrackArray, "/perception/tracks3d", reliable(10))
         self.create_subscription(
@@ -40,7 +42,7 @@ class TrackerNode(Node):
         )
         ego_topic = "/localization/ego_state" if mode == "perception" else "/carla/ego/ground_truth/odom"
         self.create_subscription(Odometry, ego_topic, lambda m: self._add("ego", m), reliable(10))
-        for side in _SIDES if self.use_radar else ():
+        for side in self.sides if self.use_radar else ():
             self.create_subscription(
                 PointCloud2, f"/carla/ego/radar/{side}",
                 lambda m, k=f"radar_{side}": self._add(k, m), qos_profile_sensor_data,
@@ -58,7 +60,7 @@ class TrackerNode(Node):
         ego = C.ego_from_odometry(s["ego"], self.unwrap)
         radar = [
             d
-            for side in _SIDES
+            for side in self.sides
             if self.use_radar and s[f"radar_{side}"].width  # an empty cloud carries no fields to read
             for d in C.radar_from_pointcloud2(s[f"radar_{side}"], side)
         ]

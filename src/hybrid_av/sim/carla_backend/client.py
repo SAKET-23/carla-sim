@@ -17,7 +17,8 @@ class CarlaSimConfig:
     port: int = field(default_factory=lambda: int(os.environ.get("CARLA_PORT", "2000")))
     tm_port: int = field(default_factory=lambda: int(os.environ.get("CARLA_TM_PORT", "8000")))
     town: str = "Town03_Opt"
-    dt: float = 0.05  # fixed_delta_seconds
+    dt: float = 0.05  # stack step
+    world_dt: float | None = None  # physics step (fixed_delta_seconds); None = dt. Capture mode: 0.005
     substep_dt: float = 0.01  # max_substep_delta_time
     max_substeps: int = 10
     quality: Literal["Low", "Epic"] = "Low"  # informational; set at server launch
@@ -28,6 +29,11 @@ class CarlaSimConfig:
     timeout: float = 20.0
     no_rendering: bool = False  # world.settings.no_rendering_mode; True for RL with no cameras
     tire_friction_scale: float | None = None  # calibrated k* (calibration.md §3); None = use zone.mu
+    n_bg_vehicles: int = 0  # background Traffic Manager vehicles (X0 A13); appear in Observation.objects
+    n_bg_walkers: int = 0
+    weather: str | dict | None = (
+        None  # traffic.WEATHER preset or WeatherParameters fields; None = scenario default
+    )
 
 
 @dataclass
@@ -36,6 +42,11 @@ class Session:
     world: object
     tm: object
     actors: list = field(default_factory=list)  # every actor we spawn, destroyed on exit
+
+
+def substeps(cfg: CarlaSimConfig) -> int:
+    """World ticks per stack step."""
+    return round(cfg.dt / (cfg.world_dt or cfg.dt))
 
 
 def connect(cfg: CarlaSimConfig):
@@ -61,12 +72,13 @@ def connect(cfg: CarlaSimConfig):
 
 def apply_sync(world, tm, cfg: CarlaSimConfig):
     """Switch world and Traffic Manager to synchronous mode; returns the original settings."""
-    if cfg.dt > cfg.substep_dt * cfg.max_substeps:
-        raise ValueError(f"substep config cannot cover dt: {cfg.dt} > {cfg.substep_dt} * {cfg.max_substeps}")
+    wdt = cfg.world_dt or cfg.dt
+    if wdt > cfg.substep_dt * cfg.max_substeps:
+        raise ValueError(f"substep config cannot cover dt: {wdt} > {cfg.substep_dt} * {cfg.max_substeps}")
     original = world.get_settings()
     settings = world.get_settings()
     settings.synchronous_mode = True
-    settings.fixed_delta_seconds = cfg.dt
+    settings.fixed_delta_seconds = wdt
     settings.max_substep_delta_time = cfg.substep_dt
     settings.max_substeps = cfg.max_substeps
     settings.no_rendering_mode = cfg.no_rendering

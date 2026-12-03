@@ -28,6 +28,11 @@ ARGS = {  # name -> default; empty string means "not set"
     "use_radar": "true",
     "rig": "",  # "" or v1: carla_rig.yaml of the repo ($HYBRID_AV_ROOT, else found from the source tree); v2; slam_capture; else a path
     "rig_groups": "",  # comma-separated rig groups to spawn; empty: every enabled sensor
+    "town": "",  # carla only; empty: the route's town
+    "routes": "",  # carla only; carla_routes.yaml; empty: the repo's
+    "weather": "",  # carla only; a traffic.WEATHER preset or a JSON dict of WeatherParameters fields; empty: scenario default
+    "bg_vehicles": "0",  # carla only; background Traffic Manager vehicles
+    "bg_walkers": "0",
 }
 
 
@@ -85,7 +90,10 @@ def _nodes(context):
     owner = Node(  # the tick owner publishes /clock: no use_sim_time
         package="hybrid_av_nodes", executable="litesim_node" if a["sim"] == "litesim" else "carla_bridge",
         name="litesim_node" if a["sim"] == "litesim" else "carla_bridge", output="screen",
-        parameters=[{**owner_params, "strict_peers": True, **({"sensors": rig, "groups": a["rig_groups"]} if a["sim"] == "carla" else {})}],
+        parameters=[{**owner_params, "strict_peers": True, **({"sensors": rig, "groups": a["rig_groups"], "town": a["town"], "routes": a["routes"],
+                                                   "weather": a["weather"],
+                                                   "bg_vehicles": int(a["bg_vehicles"]),
+                                                   "bg_walkers": int(a["bg_walkers"])} if a["sim"] == "carla" else {})}],
     )  # fmt: skip
     actions = [
         node("hybrid_av_bringup", "static_tf", rig=rig),
@@ -100,7 +108,7 @@ def _nodes(context):
         actions += [
             node("hybrid_av_nodes", "segmentation_node", backend=a["seg_backend"], config=seg_cfg),
             node("hybrid_av_nodes", "detection_node", backend=a["det_backend"], rig=rig, config=det_cfg),
-            node("hybrid_av_nodes", "tracker_node", mode=a["mode"], rig=rig, config=trk_cfg,
+            node("hybrid_av_nodes", "tracker_node", mode=a["mode"], rig=rig, groups=a["rig_groups"], config=trk_cfg,
                  use_radar=_truthy(a["use_radar"])),
         ]  # fmt: skip
     if kiss:

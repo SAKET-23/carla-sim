@@ -354,8 +354,12 @@ class Waypoint:
     def __init__(self, transform=None, lane_width=3.5):
         self.transform, self.lane_width = transform or Transform(), lane_width
 
-    def next(self, distance):
-        return []
+    def next(self, distance):  # one waypoint `distance` ahead along the heading
+        t, a = self.transform, math.radians(self.transform.rotation.yaw)
+        loc = Location(
+            t.location.x + distance * math.cos(a), t.location.y + distance * math.sin(a), t.location.z
+        )
+        return [Waypoint(Transform(loc, t.rotation), self.lane_width)]
 
     def get_junction(self):
         return None
@@ -373,6 +377,9 @@ class Map:
         if not project_to_road and not self.drivable:
             return None
         return Waypoint(Transform(Location(location.x, location.y, location.z)))
+
+    def transform_to_geolocation(self, location):  # flat-earth stand-in: 1 deg = 111320 m
+        return _Attrs(latitude=location.y / 111320.0, longitude=location.x / 111320.0, altitude=location.z)
 
     def get_spawn_points(self):
         return [Transform(Location(10.0 * i, 20.0, 0.0)) for i in range(60)]
@@ -445,6 +452,7 @@ def _default_datum(type_id):
         "sensor.camera": lambda: Image(raw_data=bytes(4 * 2 * 4), width=4, height=2),
         "sensor.lidar": LidarMeasurement,
         "sensor.other.radar": RadarMeasurement,
+        "sensor.other.gnss": lambda: _Attrs(latitude=0.0, longitude=0.0, altitude=0.0),
         "sensor.other.imu": lambda: IMUMeasurement(accelerometer=Vector3D(), gyroscope=Vector3D()),
     }  # the collision sensor only fires through collide()
     make = next((m for k, m in kinds.items() if type_id.startswith(k)), None)

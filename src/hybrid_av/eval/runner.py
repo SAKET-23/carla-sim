@@ -16,6 +16,7 @@ from hybrid_av.features.spec import I_CROSS_VEH_TTC, I_LEAD_TTC
 from hybrid_av.geometry import wrap_angle
 from hybrid_av.rl.expert import ActionSource
 from hybrid_av.sim.base import Scenario, Sim
+from hybrid_av.sim.litesim.lanes import LaneSet
 from hybrid_av.sim.litesim.rules import ego_box_offset
 from hybrid_av.stack import AutonomyStack
 
@@ -165,6 +166,8 @@ def run_episode(
     tr["final_pose"] = np.array([fe.t, fe.x, fe.y, fe.psi])  # the rows above are pre-step states
     tr["ego_box"] = np.array([p.length, p.width, ego_box_offset(p)])  # length, width, centre offset from CG
     tr["route_xy"] = np.column_stack([route.x, route.y])  # once per episode, not per tick
+    if scenario.lanes != (0, 0):
+        tr["lane_edges_xy"] = LaneSet(route, *scenario.lanes).edge_lines()  # for the BEV video
     completion = 1.0 if info.route_completed else min(1.0, info.route_s / route.length)
     p = solve_time_percentiles(tr["solve_ms"])
     return EpisodeResult(

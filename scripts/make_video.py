@@ -11,9 +11,12 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+
+from hybrid_av.eval.metrics import ood_failed
 
 FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 _NAMES = ["", "collision", "collision", "collision", "red light", "stop sign", "off road"]
@@ -140,7 +143,27 @@ def outcome_label(trace_path: Path) -> str | None:
         return "TIMEOUT"
     if inf.get("blocked"):
         return "BLOCKED"
-    return "ROUTE DONE" if m.get("route_completion", 0) >= 0.99 else "ROUTE INCOMPLETE"
+    if m.get("route_completion", 0) < 0.99:
+        return "ROUTE INCOMPLETE"
+    try:  # the failure criteria need the family (config.json) and the metrics.json fields
+        family = json.loads((trace_path.parent / "config.json").read_text())["args"]["family"]
+        why = ood_reason(SimpleNamespace(**m), family)
+    except (OSError, KeyError, TypeError):
+        return "ROUTE DONE"
+    return f"OOD FAILED ({why})" if why else "ROUTE DONE"
+
+
+def ood_reason(result, family: str) -> str | None:
+    """Why `ood_failed` holds (None when it does not): the first failing criterion for the label."""
+    if not ood_failed(result, family):
+        return None
+    inf = result.infractions
+    if family == "wet_curve":
+        for bad, why in ((inf["off_road_m"] > 0, "off-road"), (result.max_lat_accel_ratio > 1.0, "lateral accel > mu g"),
+                         (result.slack_friction_steps > 10, "friction slack")):  # fmt: skip
+            if bad:
+                return why
+    return next((k for k, v in inf.items() if v), "route incomplete")
 
 
 def with_final_row(trace) -> dict:
@@ -192,6 +215,8 @@ def render_litesim_frame(
             [size / 2 - r * k, size / 2 - r * k, size / 2 + r * k, size / 2 + r * k], outline=(50, 50, 58)
         )
         d.text((size / 2 + 4, size / 2 - r * k), f"{r} m", fill=(90, 90, 100), font=small)
+    for edge in trace.get("lane_edges_xy", ()):
+        d.line([tuple(p) for p in px(edge)], fill=(120, 120, 130), width=max(1, size // 360))
     if "route_xy" in trace:
         d.line([tuple(p) for p in px(trace["route_xy"])], fill=(80, 140, 255), width=max(2, size // 180))
     past = np.column_stack([trace["x"][: i + 1], trace["y"][: i + 1]])
@@ -263,6 +288,7 @@ def litesim_main(a) -> None:
             last = i == ticks[-1]
             img = render_litesim_frame(tr, i, outcome=outcome if last else None)
             if last and a.last_png:
+                a.last_png.parent.mkdir(parents=True, exist_ok=True)
                 img.save(a.last_png)
             for k in range(hold if last else 1):
                 img.save(f"{tmp}/{n + k:06d}.jpg", quality=92)

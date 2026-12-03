@@ -2,7 +2,7 @@ FROM ros:humble-ros-base-jammy
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-pip python3-colcon-common-extensions ros-humble-vision-msgs \
     ros-humble-launch-testing ros-humble-launch-testing-ament-cmake \
-    ros-humble-sensor-msgs-py ros-humble-tf2-ros \
+    ros-humble-sensor-msgs-py ros-humble-tf2-ros ros-humble-rosbag2-storage-mcap \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:0.12.2 /uv /uvx /bin/
 ENV VIRTUAL_ENV=/opt/venv UV_PROJECT_ENVIRONMENT=/opt/venv PATH=/opt/venv/bin:$PATH

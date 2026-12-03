@@ -129,3 +129,46 @@ def test_lead_recovers_after_brake_hold():
     v = [np.hypot(o.vx, o.vy) for o in (m.step(k * 0.05, 0.05, EGO, 0.0)[0] for k in range(400))]
     assert min(v) == 2.0 and abs(v[-1] - 10) < 1e-9
     assert abs(v[int(4.0 / 0.05)] - 2.0) < 1e-9  # still holding at t = 4 s (reached at 3 s, hold ends 5 s)
+
+
+def _two_lane_stream():
+    return _mgr(
+        (
+            ScriptedActor(
+                2,
+                ObjectClass.CAR,
+                "cross_stream",
+                {
+                    "junction_index": 0,
+                    "direction": 0,
+                    "speed": 10,
+                    "gap_mean": 3.5,
+                    "gap_min": 2.5,
+                    "path_offset": 3.0,
+                },
+            ),
+        ),
+        junction_s=((100.0, 110.0),),
+    )
+
+
+def test_cross_traffic_ids_unique_across_lanes_and_stable():
+    def run():
+        m, seen = _two_lane_stream(), []
+        for k in range(600):
+            ids = [o.id for o in m.step(k * 0.05, 0.05, EGO, 0.0)]
+            assert len(ids) == len(set(ids)), f"duplicate ids at step {k}: {sorted(ids)}"
+            seen.append(ids)
+        return seen
+
+    first = run()
+    assert len({i for ids in first for i in ids}) > max(len(ids) for ids in first)  # cars come and go
+    assert run() == first  # same seed, same ids
+
+
+def test_static_obstacle_is_stationary_at_lateral_offset():
+    a = ScriptedActor(
+        5, ObjectClass.CAR, "static_obstacle", {"s": 50, "lateral": 3.5, "length": 4.5, "width": 1.9}
+    )
+    o = _mgr((a,)).step(0.0, 0.05, EGO, 0.0)[0]
+    assert (o.x, o.y, o.vx, o.vy) == (50.0, 3.5, 0.0, 0.0)

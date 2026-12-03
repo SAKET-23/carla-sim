@@ -214,6 +214,28 @@ def test_outcome_label(tmp_path):
     assert mv.outcome_label(tmp_path / "nope" / "trace.npz") is None
 
 
+def test_outcome_label_ood_failure(tmp_path):
+    m = {"infractions": {"off_road_m": 3, "collision_vehicle": 0}, "deadlock": False, "route_completion": 1.0,
+         "max_lat_accel_ratio": 0.5, "slack_friction_steps": 0}  # fmt: skip
+    (tmp_path / "metrics.json").write_text(json.dumps(m))
+    (tmp_path / "config.json").write_text(json.dumps({"args": {"family": "wet_curve"}}))
+    assert mv.outcome_label(tmp_path / "trace.npz") == "OOD FAILED (off-road)"
+    (tmp_path / "config.json").write_text(json.dumps({"args": {"family": "wet_curve"}}))
+    m["infractions"]["off_road_m"] = 0
+    (tmp_path / "metrics.json").write_text(json.dumps(m))
+    assert mv.outcome_label(tmp_path / "trace.npz") == "ROUTE DONE"
+    (tmp_path / "metrics.json").write_text(json.dumps({**m, "max_lat_accel_ratio": 1.2}))
+    assert mv.outcome_label(tmp_path / "trace.npz") == "OOD FAILED (lateral accel > mu g)"
+    (tmp_path / "config.json").unlink()  # no family recorded: keep ROUTE DONE
+    assert mv.outcome_label(tmp_path / "trace.npz") == "ROUTE DONE"
+
+
+def test_outcome_banner_ood_failed_is_red():
+    tr = _lite_trace(10)
+    img = np.asarray(mv.render_litesim_frame(tr, 9, outcome="OOD FAILED (off-road)"))
+    assert (img == (255, 80, 80)).all(axis=2).sum() > 0
+
+
 def test_outcome_banner_on_last_frame():
     tr = _lite_trace(10)
     img = np.asarray(mv.render_litesim_frame(tr, 9, outcome="COLLISION"))
@@ -258,3 +280,14 @@ def test_outcome_colour_green_when_done_red_otherwise():
     assert count("ROUTE DONE", (80, 220, 100)) > 0 and count("ROUTE DONE", (255, 80, 80)) == 0
     for text in ("COLLISION", "DEADLOCK", "TIMEOUT", "BLOCKED", "ROUTE INCOMPLETE"):
         assert count(text, (255, 80, 80)) > 0 and count(text, (80, 220, 100)) == 0
+
+
+def test_lane_edges_drawn_when_in_trace():
+    tr = _lite_trace()
+    plain = np.asarray(mv.render_litesim_frame(tr, 5)).astype(int)
+    xs = np.linspace(-20, 80, 100)
+    tr["lane_edges_xy"] = np.stack(
+        [np.column_stack([xs, np.full(100, y)]) for y in (-5.25, -1.75, 1.75, 5.25)]
+    )
+    got = np.asarray(mv.render_litesim_frame(tr, 5)).astype(int)
+    assert (np.abs(got - plain).sum(axis=2) > 0).sum() > 500

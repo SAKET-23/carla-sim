@@ -1,0 +1,57 @@
+{
+  "rig": "carla_rig.yaml",
+  "setter": "array",
+  "ticks": 200,
+  "size": "1280x720",
+  "lidar_points": 65000,
+  "total_p50_ms": 5.531187984161079,
+  "total_p99_ms": 6.448961446294558,
+  "per_sensor": {
+    "camera_front": {
+      "p50": 4.008312535006553,
+      "p99": 4.866695827804505
+    },
+    "camera_front_semantic": {
+      "p50": 0.3182289656251669,
+      "p99": 0.40094862342812093
+    },
+    "lidar": {
+      "p50": 0.6784374709241092,
+      "p99": 0.8103377989027647
+    },
+    "radar_front": {
+      "p50": 0.09962497279047966,
+      "p99": 0.16431711730547244
+    },
+    "radar_rear": {
+      "p50": 0.08247903315350413,
+      "p99": 0.09995970758609474
+    },
+    "radar_left": {
+      "p50": 0.07931195432320237,
+      "p99": 0.0943862402345985
+    },
+    "radar_right": {
+      "p50": 0.0781040289439261,
+      "p99": 0.09191741235554192
+    },
+    "imu": {
+      "p50": 0.14441704843193293,
+      "p99": 0.19481776864267883
+    }
+  },
+  "received": {
+    "/carla/ego/ground_truth/odom": 0,
+    "/carla/ego/traffic_context": 0,
+    "/carla/ego/wheel_odom": 0,
+    "/carla/ego/camera/front/image": 189,
+    "/carla/ego/camera/front/camera_info": 200,
+    "/carla/ego/camera/front_semantic/image": 190,
+    "/carla/ego/lidar/points": 194,
+    "/carla/ego/radar/front": 200,
+    "/carla/ego/radar/rear": 200,
+    "/carla/ego/radar/left": 200,
+    "/carla/ego/radar/right": 200,
+    "/carla/ego/imu": 1000
+  }
+}

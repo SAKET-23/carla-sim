@@ -36,6 +36,64 @@ class Collector:
         self.session.world.set_weather(getattr(carla.WeatherParameters, WEATHER[index % len(WEATHER)]))
 
 
+def weather_params(weather: str | dict):
+    """A preset name of WEATHER, or a dict of carla.WeatherParameters fields."""
+    import carla
+
+    if isinstance(weather, dict):
+        return carla.WeatherParameters(**weather)
+    if weather not in WEATHER:
+        raise ValueError(f"weather {weather!r} is not one of {WEATHER}")
+    return getattr(carla.WeatherParameters, weather)
+
+
+def spawn_background(
+    session, rng: random.Random, n_vehicles: int, n_walkers: int, spawns: list | None = None
+):
+    """Spawn up to `n_vehicles` Traffic Manager vehicles (on `spawns`, default the shuffled map spawn points) and
+    `n_walkers` walkers with AI controllers; returns the vehicles and walkers (not the controllers).
+    Everything is tracked in `session.actors`. A spawn that collides is skipped, so the count can fall short."""
+    import carla
+
+    world, tm = session.world, session.tm
+    bp_lib = world.get_blueprint_library()
+    if spawns is None:
+        spawns = world.get_map().get_spawn_points()
+        rng.shuffle(spawns)
+    spawned = []
+    vehicles = bp_lib.filter("vehicle.*")
+    for transform in spawns[:n_vehicles]:
+        vehicle = world.try_spawn_actor(rng.choice(vehicles), transform)
+        if vehicle is not None:
+            session.actors.append(vehicle)
+            spawned.append(vehicle)
+            vehicle.set_autopilot(True, tm.get_port())
+
+    walkers = bp_lib.filter("walker.pedestrian.*")
+    controller_bp = bp_lib.find("controller.ai.walker")
+    walking = []
+    for _ in range(n_walkers):
+        loc = (
+            world.get_random_location_from_navigation()
+        )  # ECC-42: WalkerAIController / navmesh; None when the navmesh has no point
+        walker = world.try_spawn_actor(rng.choice(walkers), carla.Transform(loc)) if loc is not None else None
+        if walker is None:
+            continue
+        session.actors.append(walker)
+        spawned.append(walker)
+        controller = world.spawn_actor(controller_bp, carla.Transform(), attach_to=walker)
+        session.actors.append(controller)
+        walking.append(controller)
+    world.tick()  # controllers must exist in a ticked world before start()
+    for controller in walking:
+        controller.start()
+        target = world.get_random_location_from_navigation()
+        if target is not None:
+            controller.go_to_location(target)
+        controller.set_max_speed(1.4)
+    return spawned
+
+
 def open_collector(
     session,
     rig: Path,
@@ -47,8 +105,6 @@ def open_collector(
 ) -> Collector:
     """Spawn an autopilot ego with the chosen sensors of the rig, `n_vehicles` TM vehicles and `n_walkers` walkers.
     Everything is tracked in `session.actors`, so the session's cleanup destroys it."""
-    import carla
-
     world, tm = session.world, session.tm
     rng = random.Random(seed)
     bp_lib = world.get_blueprint_library()
@@ -64,32 +120,5 @@ def open_collector(
     queues = SensorQueues([s.id for s in specs], multi=())
     spawn_rig(session, ego, specs, queues)
 
-    vehicles = bp_lib.filter("vehicle.*")
-    for transform in spawns[:n_vehicles]:
-        vehicle = world.try_spawn_actor(rng.choice(vehicles), transform)
-        if vehicle is not None:
-            session.actors.append(vehicle)
-            vehicle.set_autopilot(True, tm.get_port())
-
-    walkers = bp_lib.filter("walker.pedestrian.*")
-    controller_bp = bp_lib.find("controller.ai.walker")
-    walking = []
-    for _ in range(n_walkers):
-        loc = (
-            world.get_random_location_from_navigation()
-        )  # ECC-42: WalkerAIController / navmesh; None when the navmesh has no point
-        walker = world.try_spawn_actor(rng.choice(walkers), carla.Transform(loc)) if loc is not None else None
-        if walker is None:
-            continue
-        session.actors.append(walker)
-        controller = world.spawn_actor(controller_bp, carla.Transform(), attach_to=walker)
-        session.actors.append(controller)
-        walking.append(controller)
-    world.tick()  # controllers must exist in a ticked world before start()
-    for controller in walking:
-        controller.start()
-        target = world.get_random_location_from_navigation()
-        if target is not None:
-            controller.go_to_location(target)
-        controller.set_max_speed(1.4)
+    spawn_background(session, rng, n_vehicles, n_walkers, spawns)
     return Collector(session, ego, queues, specs)
