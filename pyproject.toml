@@ -24,6 +24,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest", "pytest-benchmark", "ruff", "onnx", "rosbags==0.11.11"]
 llm = ["anthropic"]
+eval = ["trackeval @ git+https://github.com/JonathonLuiten/TrackEval@12c8791b303e0a0b50f753af204249e622d0281a"]
 gpu = [
     "carla==0.9.16",
     "tensorrt-cu12",
@@ -50,3 +51,6 @@ markers = [
     "ros: runs inside the ROS 2 dev image",
 ]
 addopts = "-m 'not slow and not gpu and not carla and not ros'"
+
+[tool.hatch.metadata]
+allow-direct-references = true
