@@ -1,0 +1,3 @@
+{
+  "acados_build": {"mac": "ok", "container": "failed:unverified (docker down)", "acados": "v0.6.1", "arch": "arm64"}
+}
