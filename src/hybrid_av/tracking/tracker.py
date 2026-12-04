@@ -283,8 +283,12 @@ class Tracker:
             self._tracks.append(tr)
 
     def _update_imm(self, tr: _Track, xy: np.ndarray, yaw: float) -> None:
-        x = imm_combine(tr.imm, self._imm_cfg.v_min)[0]
-        ref = x[4] + (math.pi if x[3] < -1.0 else 0.0)  # velocity direction when moving, else the heading
+        if imm_combine(tr.imm, self._imm_cfg.v_min)[0][3] < -1.0:  # reversed: flip to the forward heading
+            F = np.diag([1.0, 1.0, 1.0, -1.0, 1.0, 1.0, -1.0])
+            x = tr.imm.x * np.array([1, 1, 1, -1, 1, 1, -1])
+            x[:, 4] = wrap_angle(x[:, 4] + math.pi)
+            tr.imm = ImmState(x, F @ tr.imm.P @ F, tr.imm.mu)
+        ref = imm_combine(tr.imm, self._imm_cfg.v_min)[0][4]
         d = wrap_angle(yaw - ref)
         if abs(d) > math.pi / 2:  # box yaw has a 180 degree ambiguity
             d = wrap_angle(d + math.pi)

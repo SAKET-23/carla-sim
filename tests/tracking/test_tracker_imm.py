@@ -42,7 +42,7 @@ def _run_stb(seed, filt):
             "brake",
             marks=pytest.mark.xfail(
                 strict=True,
-                reason="imm 0.909 vs cv 0.906 m/s mean RMSE: untuned ImmConfig, CA lags the brake onset; TRK-03 tunes",
+                reason="imm 1.177 vs cv 0.906 m/s mean RMSE: untuned ImmConfig (q_jerk=4 gives 0.827); A8 tunes",
             ),
         ),
     ],
@@ -122,3 +122,18 @@ def test_track_details_consistent_with_tracks():
 def test_objectstate_defaults_unchanged():
     o = ObjectState(1, ObjectClass.CAR, 0, 0, 0, 0, 4, 2, 1.5, 0, 0)
     assert o.yaw_rate == 0.0 and o.ax == 0.0
+
+
+@pytest.mark.parametrize("box_yaw", [0.0, math.pi])
+def test_reversed_box_yaw_one_track(box_yaw):
+    tr = Tracker(TrackerConfig(filter="imm"), [FRONT])
+    ids = set()
+    for k in range(80):
+        b = Box3D(60 - 10 * 0.05 * k, 0.0, 0.8, 4.5, 1.8, 1.6, box_yaw, ObjectClass.CAR, 1.0)
+        tr.predict(k * 0.05)
+        tr.update_boxes(k * 0.05, [b], EGO)
+        ids |= {o.id for o in tr.tracks(confirmed_only=False)}
+    (o,) = tr.tracks()
+    assert len(ids) == 1
+    assert math.hypot(o.vx, o.vy) == pytest.approx(10.0, abs=1.0) and o.vx < 0
+    assert abs(math.remainder(o.yaw - math.pi, 2 * math.pi)) < 0.3
