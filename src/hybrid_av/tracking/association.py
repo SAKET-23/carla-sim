@@ -22,3 +22,13 @@ def assign(cost: np.ndarray, gate: float = 9.21):
         matches = [(int(r), int(c)) for r, c in zip(rows, cols) if cost[r, c] <= gate]
     mt, md = {r for r, _ in matches}, {c for _, c in matches}
     return matches, [i for i in range(T) if i not in mt], [j for j in range(D) if j not in md]
+
+
+def assign_two_stage(cost_hi: np.ndarray, cost_lo: np.ndarray, gate_hi: float, gate_lo: float):
+    """Stage 1 on high-score detections, stage 2 on the tracks left over against low-score ones.
+
+    Returns (matches_hi, matches_lo, unmatched_tracks); pairs index the columns of their own matrix.
+    """
+    m_hi, left, _ = assign(cost_hi, gate_hi)
+    m_lo, still, _ = assign(cost_lo[left], gate_lo)
+    return m_hi, [(left[i], j) for i, j in m_lo], [left[i] for i in still]

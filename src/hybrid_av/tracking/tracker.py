@@ -10,7 +10,7 @@ import numpy as np
 
 from hybrid_av.geometry import base_to_world, wrap_angle
 from hybrid_av.perception.base import Box3D, RadarDetection
-from hybrid_av.tracking.association import assign, mahalanobis_cost
+from hybrid_av.tracking.association import assign, assign_two_stage, mahalanobis_cost
 from hybrid_av.tracking.ekf import cv_predict, update_position, update_radar
 from hybrid_av.tracking.imm import ImmConfig, ImmState, imm_combine, imm_predict, imm_update
 from hybrid_av.tracking.radar import (
@@ -53,6 +53,11 @@ class TrackerConfig:
     radar_sigma_range: float = 0.5  # radar position gate, m (imm only)
     radar_sigma_az: float = 0.1  # large on purpose: radar bearing is poor, rad (imm only)
     radar_rr_gate: float = 3.0  # range-rate gate, sigmas (imm only)
+    coast_s: float = 1.0  # confirmed track survives this long without a box (imm only)
+    coast_s_pedestrian: float = 0.5
+    lost_s: float = 2.0  # a deleted confirmed track keeps its ID this long for recovery
+    score_low: float = 0.2  # boxes in [score_low, min_score) only extend existing tracks
+    nms_birth_m: float = 1.0  # unmatched boxes closer than this start one track
 
 
 class _Track:
@@ -64,6 +69,8 @@ class _Track:
         self.size = np.array([box.length, box.width, box.height])
         self.hits: deque[bool] = deque([True], maxlen=cfg.confirm_n)
         self.misses = 0
+        self.last_hit_t = 0.0  # imm lifecycle
+        self.lost_t = 0.0
         self.confirmed = cfg.confirm_m <= 1
         self.score = box.score
         self.imm: ImmState | None = None  # set for non-pedestrians when filter == "imm"
@@ -97,6 +104,7 @@ class Tracker:
 
     def reset(self) -> None:
         self._tracks: list[_Track] = []
+        self._lost: list[_Track] = []
         self._next_id = 1
         self._t: float | None = None
 
@@ -105,7 +113,7 @@ class Tracker:
         self._t = t
         if dt <= 0:
             return
-        for tr in self._tracks:
+        for tr in self._tracks + self._lost:
             if tr.imm is not None:
                 tr.imm = imm_predict(tr.imm, dt, self._imm_cfg)
                 continue
@@ -117,6 +125,8 @@ class Tracker:
 
     def update_boxes(self, t: float, boxes: Sequence[Box3D], ego: EgoState) -> None:
         cfg = self.cfg
+        if cfg.filter == "imm":
+            return self._update_boxes_imm(t, boxes, ego)
         boxes = [b for b in boxes if math.hypot(b.x, b.y) <= cfg.max_range]
         xy = base_to_world(np.array([[b.x, b.y] for b in boxes]).reshape(-1, 2), ego)
         yaws = [b.yaw + ego.psi for b in boxes]
@@ -167,6 +177,110 @@ class Tracker:
                     )
                 self._tracks.append(tr)
                 self._next_id += 1
+
+    def _make_imm_track(self, tid: int, box: Box3D, xy: np.ndarray, yaw: float) -> _Track:
+        tr = _Track(tid, box, xy, yaw, self.cfg)
+        if tr.cls != ObjectClass.PEDESTRIAN:
+            x = np.array([xy[0], xy[1], box.z, 0.0, yaw, 0.0, 0.0])
+            sig = [self.cfg.init_sigma_pos] * 2 + [0.5, self.cfg.init_sigma_vel, 0.3, 0.5, 2.0]
+            tr.imm = ImmState(
+                np.tile(x, (3, 1)), np.tile(np.diag(np.square(sig)), (3, 1, 1)), np.full(3, 1 / 3)
+            )
+        return tr
+
+    def _hit_imm(self, tr: _Track, box: Box3D, xy: np.ndarray, yaw: float, t: float) -> None:
+        if tr.imm is None:
+            R = np.eye(2) * self.cfg.sigma_lidar_pos**2
+            tr.x, tr.P, _ = update_position(tr.x, tr.P, xy, R)
+        else:
+            self._update_imm(tr, xy, yaw)
+        tr.blend(box, yaw, self.cfg.alpha_size)
+        if tr.imm is not None:
+            tr.yaw = float(imm_combine(tr.imm, self._imm_cfg.v_min)[0][4])
+        tr.score = 0.7 * tr.score + 0.3 * box.score
+        tr.hits.append(True)
+        tr.misses = 0
+        tr.last_hit_t = t
+        tr.confirmed = tr.confirmed or sum(tr.hits) >= self.cfg.confirm_m
+
+    def _update_boxes_imm(self, t: float, boxes: Sequence[Box3D], ego: EgoState) -> None:
+        cfg = self.cfg
+        boxes = [b for b in boxes if math.hypot(b.x, b.y) <= cfg.max_range and b.score >= cfg.score_low]
+        hi = [b for b in boxes if b.score >= cfg.min_score]
+        lo = [b for b in boxes if b.score < cfg.min_score]
+        R = np.eye(2) * cfg.sigma_lidar_pos**2
+
+        def project(bs):
+            xy = base_to_world(np.array([[b.x, b.y] for b in bs]).reshape(-1, 2), ego)
+            return xy, [b.yaw + ego.psi for b in bs]
+
+        def costs(trs, bs, xy):
+            c = mahalanobis_cost(
+                np.array([tr.pos for tr in trs]).reshape(-1, 2),
+                np.array([tr.pos_cov for tr in trs]).reshape(-1, 2, 2),
+                xy,
+                np.broadcast_to(R, (len(bs), 2, 2)),
+            )
+            for i, tr in enumerate(trs):
+                for j, b in enumerate(bs):
+                    if not self._compatible(tr.cls, b.cls):
+                        c[i, j] = _INCOMPATIBLE
+            return c
+
+        xy_hi, yaw_hi = project(hi)
+        xy_lo, yaw_lo = project(lo)
+        cost_lo = costs(self._tracks, lo, xy_lo)
+        for i, tr in enumerate(self._tracks):
+            if not tr.confirmed:  # tentative tracks never match low-score boxes
+                cost_lo[i] = _INCOMPATIBLE
+        m_hi, m_lo, unmatched = assign_two_stage(
+            costs(self._tracks, hi, xy_hi), cost_lo, cfg.gate_chi2, 0.5 * cfg.gate_chi2
+        )
+        for i, j in m_hi:
+            self._hit_imm(self._tracks[i], hi[j], xy_hi[j], yaw_hi[j], t)
+        for i, j in m_lo:
+            self._hit_imm(self._tracks[i], lo[j], xy_lo[j], yaw_lo[j], t)
+        for i in unmatched:
+            tr = self._tracks[i]
+            tr.hits.append(False)
+            tr.misses += 1
+            tr.score *= 0.9
+        keep = []
+        for tr in self._tracks:
+            if tr.confirmed:
+                coast = cfg.coast_s_pedestrian if tr.cls == ObjectClass.PEDESTRIAN else cfg.coast_s
+                if t - tr.last_hit_t > coast:
+                    tr.lost_t = t
+                    self._lost.append(tr)
+                    continue
+            elif tr.misses >= cfg.max_misses_tentative:
+                continue
+            keep.append(tr)
+        self._tracks = keep
+        self._lost = [tr for tr in self._lost if t - tr.lost_t <= cfg.lost_s]
+
+        born = {j for _, j in m_hi}
+        births: list[int] = []
+        for j in sorted((j for j in range(len(hi)) if j not in born), key=lambda j: -hi[j].score):
+            if all(np.hypot(*(xy_hi[j] - xy_hi[k])) >= cfg.nms_birth_m for k in births):
+                births.append(j)
+        if births and self._lost:  # a new box inside a lost track's gate takes its ID back
+            cost = costs(self._lost, [hi[j] for j in births], xy_hi[births])
+        for n, j in enumerate(births):
+            tr = None
+            if self._lost:
+                i = int(np.argmin(cost[:, n]))
+                if cost[i, n] <= cfg.gate_chi2:
+                    tr = self._lost.pop(i)
+                    cost = np.delete(cost, i, axis=0)
+                    tr.confirmed, tr.misses = False, 0
+                    tr.hits = deque([False] * (cfg.confirm_n - 1), maxlen=cfg.confirm_n)
+                    self._hit_imm(tr, hi[j], xy_hi[j], yaw_hi[j], t)
+            if tr is None:
+                tr = self._make_imm_track(self._next_id, hi[j], xy_hi[j], yaw_hi[j])
+                tr.last_hit_t = t
+                self._next_id += 1
+            self._tracks.append(tr)
 
     def _update_imm(self, tr: _Track, xy: np.ndarray, yaw: float) -> None:
         x = imm_combine(tr.imm, self._imm_cfg.v_min)[0]
