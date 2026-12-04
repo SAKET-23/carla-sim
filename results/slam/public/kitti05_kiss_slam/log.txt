@@ -1,0 +1,2 @@
+method=kiss_slam bag=/Users/saketkohinkar/data/slam_public/bags/kitti05 gt=/Users/saketkohinkar/data/slam_public/gt/kitti05.tum
+status=ok

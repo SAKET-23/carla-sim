@@ -24,6 +24,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest", "pytest-benchmark", "ruff", "onnx", "rosbags==0.11.11"]
 llm = ["anthropic"]
+slam = ["kiss-icp==1.3.0", "kiss-slam==0.0.2", "map-closures==2.0.2"]
 gpu = [
     "carla==0.9.16",
     "tensorrt-cu12",

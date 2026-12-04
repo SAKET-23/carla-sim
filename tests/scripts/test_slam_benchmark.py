@@ -75,3 +75,22 @@ def test_unbuilt_external_method_fails_not_raises(tmp_path):
     rc = sb.main(["--method", "lio_sam", "--bag", "nope", "--gt", str(gt), "--out", str(tmp_path / "o")])
     m = json.loads((tmp_path / "o/metrics.json").read_text())
     assert rc == 0 and m["status"] == "failed" and m["failure_reason"]
+
+
+def test_kiss_slam_registered(tmp_path):
+    gt, _ = _gt(tmp_path)
+    assert "kiss_slam" in sb.METHODS
+    rc = sb.main(
+        [
+            "--method",
+            "kiss_slam",
+            "--bag",
+            str(tmp_path / "nope"),
+            "--gt",
+            str(gt),
+            "--out",
+            str(tmp_path / "o"),
+        ]
+    )
+    m = json.loads((tmp_path / "o/metrics.json").read_text())
+    assert rc == 0 and m["status"] == "failed" and "implemented in" not in m["failure_reason"]
