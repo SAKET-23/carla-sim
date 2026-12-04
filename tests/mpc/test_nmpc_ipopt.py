@@ -33,10 +33,10 @@ def lane_change_reference(ego: EgoState, v: float, dy: float = 3.5, length: floa
 
 def test_ipopt_tracks_straight():
     out = closed_loop(
-        _nmpc(), lambda e: straight_reference(e, 10.0, CFG.N), np.array([10.0, 0, 0, 0, 0.2, 0]), steps=200
+        _nmpc(), lambda e: straight_reference(e, 10.0, CFG.N), np.array([10.0, 0, 0, 0, 0.3, 0]), steps=200
     )
     y = out["x"][:, 4]
-    assert np.sqrt(np.mean(y**2)) < 0.05
+    assert np.sqrt(np.mean(y[40:] ** 2)) < 0.05  # after the 2 s start-up transient
     assert "fallback_brake" not in list(out["status"])
 
 
