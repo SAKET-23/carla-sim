@@ -8,7 +8,7 @@ from hybrid_av.eval.synthetic_targets import FRONT, make_scenario
 from hybrid_av.perception.base import Box3D
 from hybrid_av.tracking.tracker import Tracker, TrackerConfig
 from hybrid_av.types import EgoState, ObjectClass, ObjectState
-from tests.tracking import make_cv_reference
+from tests.tracking import make_cv_reference, make_imm_reference
 
 EGO = EgoState(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
@@ -136,3 +136,8 @@ def test_gate_outlier_box_does_not_birth_duplicate():
         tr.predict(k * 0.05)
         tr.update_boxes(k * 0.05, [b], EGO)
     assert len(tr.tracks(confirmed_only=False)) == 1
+
+
+def test_imm_results_unchanged_by_speed_work():
+    ref = np.load(make_imm_reference.PATH)["rows"]
+    np.testing.assert_allclose(make_imm_reference.replay(), ref, rtol=0, atol=1e-9)

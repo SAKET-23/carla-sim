@@ -109,3 +109,25 @@ def test_mu_floor():
     s.x[0, 0] = 1e3  # model 0 wildly inconsistent with the measurement
     s = imm_update(s, np.array([0.0, 0.0, 0.0]), _h, _H, R_BOX, wrap=(2,))
     assert s.mu.min() >= 1e-4 - 1e-12
+
+
+def test_predict_batch_matches_per_model_functions():
+    from hybrid_av.tracking.imm import ca_predict, ctrv_predict, cv7_predict, imm_mix, imm_predict_batch
+
+    rng = np.random.default_rng(1)
+    cfg, dt = ImmConfig(), 0.05
+    x = rng.normal(size=(4, 3, 7))
+    x[:, :, 3] = rng.uniform(0, 15, (4, 3))
+    x[1, :, 5] = 0.0  # CTRV Taylor branch
+    A = rng.normal(size=(4, 3, 7, 7))
+    P = A @ A.swapaxes(-1, -2) + np.eye(7)
+    mu = rng.dirichlet(np.ones(3), 4)
+    bx, bP, bmu = imm_predict_batch(x, P, mu, dt, cfg)
+    for n in range(4):
+        m = imm_mix(ImmState(x[n], P[n], mu[n]), pi_at(cfg, dt))
+        fs = [(cv7_predict, (cfg.q_v, cfg.q_psi)), (ca_predict, cfg.q_jerk), (ctrv_predict, cfg.q_psidd)]
+        for j, (f, q) in enumerate(fs):
+            ex, eP = f(m.x[j], m.P[j], dt, q, q_frozen=cfg.q_frozen)
+            np.testing.assert_allclose(bx[n, j], ex, atol=1e-9)
+            np.testing.assert_allclose(bP[n, j], eP, atol=1e-8)
+        np.testing.assert_allclose(bmu[n], m.mu, atol=1e-12)

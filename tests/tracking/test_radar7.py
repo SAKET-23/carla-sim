@@ -83,11 +83,13 @@ def test_radar_static_target_ego_turning():
 def test_radar_one_update_per_scan(monkeypatch):
     tr, t = _moving_tracker()
     calls = []
-    real = tracker_mod.imm_update
-    monkeypatch.setattr(tracker_mod, "imm_update", lambda *a, **k: calls.append(1) or real(*a, **k))
+    real = tracker_mod.imm_update_batch
+    monkeypatch.setattr(
+        tracker_mod, "imm_update_batch", lambda x, *a, **k: calls.append(len(x)) or real(x, *a, **k)
+    )
     dets = [_det(tr, dr=0.1 * i, offset=0.3) for i in range(3)]
     tr.update_radar(t, dets, EGO0)
-    assert len(calls) == 1
+    assert calls == [1]  # one batched call holding one track
 
 
 def test_radar_ego_cov_inflates_R():
