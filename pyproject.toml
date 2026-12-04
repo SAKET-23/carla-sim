@@ -48,5 +48,6 @@ markers = [
     "gpu: needs CUDA/TensorRT (pod only)",
     "carla: needs a running CARLA server (pod only)",
     "ros: runs inside the ROS 2 dev image",
+    "integration: needs an external tool (evo venv); skipped when absent",
 ]
 addopts = "-m 'not slow and not gpu and not carla and not ros'"
