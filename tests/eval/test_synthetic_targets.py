@@ -46,3 +46,11 @@ def test_occlusion_gap_one_second():
     sc = make_scenario("occlusion", 0)
     empty = [i for i, b in enumerate(sc.boxes) if len(b) == 0]
     assert len(empty) == 20 and empty == list(range(empty[0], empty[0] + 20))
+
+
+def test_truth_position_is_continuous():
+    for kind in ("straight_turn_brake", "crossing", "occlusion", "clutter"):
+        sc = make_scenario(kind, 0)
+        p = np.array([[o.x, o.y] for g in sc.gt for o in g]).reshape(len(sc.gt), -1, 2)
+        step = np.linalg.norm(np.diff(p, axis=0), axis=2).max()
+        assert step <= 15.2 * 0.05 + 0.05, (kind, step)

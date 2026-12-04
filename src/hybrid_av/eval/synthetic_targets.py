@@ -29,7 +29,8 @@ def _stb(t: np.ndarray, x0: float) -> list[tuple]:
     """(x, y, yaw, v, yaw_rate, a) at times t: 4 s straight, 4 s turn at 0.3 rad/s, 4 s braking at 3 m/s^2."""
     v0, w = 15.0, 0.3
     out = []
-    x1, x2 = x0 + v0 * 4, x0 + v0 * math.sin(w * 4) / w
+    x1 = x0 + v0 * 4
+    x2 = x1 + v0 * math.sin(w * 4) / w
     y2 = v0 * (1 - math.cos(w * 4)) / w
     for s in t:
         if s < 4:
