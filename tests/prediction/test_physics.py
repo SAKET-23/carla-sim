@@ -53,3 +53,9 @@ def test_hypothesis_has_31_samples():
     h = rollout_physics(detail(), CFG)
     assert h.x.shape == h.y.shape == h.psi.shape == h.radius.shape == (31,)
     assert rollout_physics(detail(), CFG, steps=10).x.shape == (11,)
+
+
+def test_ca_radius_uses_ca_process_noise():
+    ca = rollout_physics(detail(mu=(0, 1, 0)), CFG)
+    cv = rollout_physics(detail(mu=(1, 0, 0)), CFG)
+    assert ca.radius[10] < cv.radius[10]

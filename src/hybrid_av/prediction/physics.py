@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from hybrid_av.tracking.imm import ImmConfig, motion_jacobian
+from hybrid_av.tracking.imm import _A, _PSI, _V, _W, ImmConfig, _block, _noise, motion_jacobian
 from hybrid_av.types import Hypothesis, TrackDetail
 
 CHI2_2_90 = 4.605
@@ -29,7 +29,12 @@ def rollout_physics(detail: TrackDetail, cfg: PhysicsConfig, steps: int = 30, dt
     model = _MODELS[int(np.argmax(detail.mu))]
     noise = ImmConfig()
     stationary = x[3] < cfg.v_stationary
-    q = np.diag([1e-4, 1e-4, 1e-4, noise.q_v * dt, noise.q_psi * dt, noise.q_psidd * dt, noise.q_jerk * dt])
+    q_noise, frozen = {
+        "cv": ({(_V, _V): noise.q_v * dt, (_PSI, _PSI): noise.q_psi * dt}, (_W, _A)),
+        "ca": (_block(noise.q_jerk, dt, _V, _A), (_W,)),
+        "ctrv": (_block(noise.q_psidd, dt, _PSI, _W), (_A,)),
+    }[model]
+    q = _noise(q_noise, frozen, noise.q_frozen)
     px, py, ppsi, rad = np.empty((4, steps + 1))
     v, psi, a0, w0 = x[3], x[4], x[6], x[5]
     px[0], py[0], ppsi[0], rad[0] = x[0], x[1], psi, _radius(P, cfg.r_max)
