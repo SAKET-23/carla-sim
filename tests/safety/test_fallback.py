@@ -92,7 +92,7 @@ def test_pure_pursuit_circle_steady_state():
 def test_stanley_circle_cross_track_bounded():
     R, v = 30.0, 5.0
     traj = _circle_traj(R)
-    _, err = _rear_sim(lambda e: stanley(e, traj, P.L, CFG), R, v, 300)
+    _, err = _rear_sim(lambda e: stanley(e, traj, P.a, CFG), R, v, 300)
     assert err[50:].max() < 1.0
 
 
@@ -217,3 +217,16 @@ def test_ltv_default_path_unchanged_when_selector_unused():
         a.solve(e, straight_reference(e, 10.0), mu=1.0).control
         == b.solve(e, straight_reference(e, 10.0), mu=1.0).control
     )
+
+
+def test_stanley_measures_at_front_axle_in_l2():
+    # straight path y=0, CG 0.2 m left of it with a 0.05 rad heading error: the front axle (p.a ahead of the CG)
+    # is at y = 0.2 + p.a sin(psi); a point p.L ahead would give a different cross-track
+    cfg = FallbackConfig(l2="stanley")
+    ego = _ego(0.0, 0.2, 0.05, 10.0)
+    sel = FallbackSelector(P, cfg)
+    for _ in range(3):
+        _, u = _step(sel, _res("fallback_shift"), ego=ego)
+    e = 0.2 + P.a * np.sin(0.05)
+    want = -0.05 + np.arctan2(-e, 10.0 + 1.0)
+    assert u.delta == pytest.approx(want, abs=1e-3)

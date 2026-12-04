@@ -67,6 +67,7 @@ def pure_pursuit(ego, traj: LocalTrajectory, wheelbase: float, rear_offset: floa
 
 
 def stanley(ego, traj: LocalTrajectory, wheelbase: float, cfg) -> float:
+    """`wheelbase` is the CG-to-front-axle distance (callers pass VehicleParams.a): ego.x/y is the CG."""
     fx, fy = ego.x + wheelbase * np.cos(ego.psi), ego.y + wheelbase * np.sin(ego.psi)
     i = int(np.argmin(np.hypot(traj.x - fx, traj.y - fy)))
     j = min(i, len(traj.x) - 2)
@@ -165,7 +166,7 @@ class FallbackSelector:
 
     def _l2(self, ego, traj: LocalTrajectory, mu_hat: float) -> Control:
         c, p = self.cfg, self.params
-        steer = stanley(ego, traj, p.L, c) if c.l2 == "stanley" else pure_pursuit(ego, traj, p.L, p.b, c)
+        steer = stanley(ego, traj, p.a, c) if c.l2 == "stanley" else pure_pursuit(ego, traj, p.L, p.b, c)
         tq = float(np.clip(ego.t - traj.t0, traj.t[0], traj.t[-1]))
         v_ref, a_ref, kappa = (float(np.interp(tq, traj.t, f)) for f in (traj.v, traj.a, traj.kappa))
         ax, self.pi = speed_pi(self.pi, ego, v_ref, a_ref, mu_hat, kappa, c)
