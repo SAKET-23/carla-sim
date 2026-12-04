@@ -31,3 +31,15 @@ def test_replay_core_in_order_is_exact():
     out = replay_core(gt, od)
     assert out.shape == (n, 3)
     assert np.abs(out[:, 1:] - np.c_[x, y]).max() < 1e-9
+
+
+def test_replay_core_ignores_receive_order():
+    n = 60
+    t = np.arange(n) * DT
+    x, y, psi = t * V, 0.1 * t, np.full(n, 0.2)
+    gt = [(ti + 1e-3, ti, xi, yi, p) for ti, xi, yi, p in zip(t, x, y, psi)]
+    od = [(ti, ti, xi, yi, p) for ti, xi, yi, p in zip(t, x, y, psi)]  # odom received before its ground truth
+    out = replay_core(gt, od)
+    assert len(out) >= n - 1
+    k = np.rint(out[:, 0] / DT).astype(int)
+    assert np.abs(out[:, 1:] - np.c_[x, y][k]).max() < 1e-9
