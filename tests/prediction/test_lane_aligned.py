@@ -1,0 +1,114 @@
+import numpy as np
+import pytest
+
+from hybrid_av.planning.lane_graph import LaneGraph
+from hybrid_av.prediction.lane_aligned import LanePredConfig, lane_hypotheses
+from hybrid_av.types import ObjectClass, ObjectState, TrackDetail
+
+from .stub_graph import arc, line, stub_graph_from_polylines
+
+CFG = LanePredConfig()
+
+
+def car(x=0.0, y=0.0, v=10.0, psi=0.0, w=0.0, vlat=0.0):
+    """Car with speed v along psi plus lateral velocity vlat (left of psi positive)."""
+    vx, vy = v * np.cos(psi) - vlat * np.sin(psi), v * np.sin(psi) + vlat * np.cos(psi)
+    obj = ObjectState(1, ObjectClass.CAR, x, y, 0.0, psi, 4.5, 1.8, 1.5, vx, vy, yaw_rate=w)
+    return TrackDetail(
+        obj, np.array([x, y, 0, v, psi, w, 0.0]), np.eye(7) * 0.1, np.array([1.0, 0, 0]), 0.9, False
+    )
+
+
+def fork_graph():
+    # one road into a junction, three branches: left, straight, right
+    return stub_graph_from_polylines(
+        [
+            line(-50, 0, 0, 0),
+            arc(0, 10, 10, -np.pi / 2, 0.0),
+            line(0, 0, 80, 0),
+            arc(0, -10, 10, np.pi / 2, 0.0),
+        ]
+    )
+
+
+def two_lanes(lane_change):
+    return stub_graph_from_polylines([line(0, 0, 200, 0), line(0, 3.5, 200, 3.5)], lane_change=lane_change)
+
+
+def test_follows_curve():
+    r = 60.0
+    g = stub_graph_from_polylines([line(-30, 0, 0, 0), arc(0, r, r, -np.pi / 2, 0.0)])
+    (h,) = lane_hypotheses(car(x=-10.0), g, CFG)
+    on = np.hypot(h.x[15:], h.y[15:] - r)  # past x=0 the path stays on the arc
+    np.testing.assert_allclose(on[h.x[15:] > 1], r, atol=0.5)
+    assert h.psi[-1] > 0.1 and h.y[-1] > 1.0  # the physics rollout would go straight on
+
+
+def test_junction_branches_probabilities_sum_to_one():
+    hs = lane_hypotheses(car(x=-20.0), fork_graph(), CFG)
+    assert len(hs) == 3
+    assert sum(h.prob for h in hs) == pytest.approx(1.0)
+    assert max(h.prob for h in hs) - min(h.prob for h in hs) < 1e-9  # no yaw rate: uniform
+    assert {np.sign(round(h.y[-1])) for h in hs} == {-1.0, 0.0, 1.0}
+
+
+def test_junction_yaw_rate_favours_its_side():
+    hs = lane_hypotheses(car(x=-20.0, w=0.4), fork_graph(), CFG)
+    assert max(hs, key=lambda h: h.prob).y[-1] > 3.0  # left branch
+
+
+def test_lane_change_branch_only_if_marking_allows():
+    d = car(y=0.9, vlat=1.2)
+    assert len(lane_hypotheses(d, two_lanes(False), CFG)) == 1
+    hs = lane_hypotheses(d, two_lanes(True), CFG)
+    assert len(hs) == 2
+    lc = min(hs, key=lambda h: h.prob if h.y[-1] > 2 else 9)
+    assert 3.0 < lc.y[-1] <= 3.5 and 0.05 < lc.prob < 1  # still converging at 3 s: the marking delay
+
+
+def test_lane_change_branch_probability_is_not_a_lane_keep_artifact():
+    hs = lane_hypotheses(car(y=0.9, vlat=1.2), two_lanes(True), CFG)
+    assert sum(h.prob for h in hs) == pytest.approx(1.0)
+
+
+def test_off_graph_returns_empty():
+    g = stub_graph_from_polylines([line(0, 0, 200, 0)])
+    assert lane_hypotheses(car(y=30.0), g, CFG) == []
+    assert lane_hypotheses(car(psi=np.pi / 2), g, CFG) == []  # across the lane
+
+
+def _lc_prob(vlat):
+    hs = lane_hypotheses(car(y=0.5, vlat=vlat), two_lanes(True), CFG)
+    return max((h.prob for h in hs if h.y[-1] > 2.0), default=0.0)
+
+
+def test_cut_in_probability_rises_with_lateral_rate():
+    ps = [_lc_prob(v) for v in (0.5, 1.0, 1.5)]
+    assert ps[0] < ps[1] < ps[2]
+
+
+def test_lateral_wobble_below_amplitude_stays_under_0p3():
+    for amp_phase in np.linspace(0, 2 * np.pi, 13):
+        d, rate = 0.2 * np.sin(amp_phase), 0.2 * 2 * np.pi * 0.5 * np.cos(amp_phase)
+        hs = lane_hypotheses(car(y=d, vlat=rate), two_lanes(True), CFG)
+        assert max((h.prob for h in hs if h.y[-1] > 2.0), default=0.0) < 0.3
+
+
+def test_stationary_object_gets_no_lane_hypothesis():
+    assert lane_hypotheses(car(v=0.0), two_lanes(True), CFG) == []
+
+
+@pytest.mark.parametrize("graph", ["stub", "synthetic"])
+def test_straight_lane_speed_profile(graph):
+    if graph == "stub":
+        g, d = stub_graph_from_polylines([line(0, 0, 300, 0)]), car(x=5.0)
+    else:
+        g = LaneGraph.synthetic(2, 2, 1, block_m=200.0)
+        s = g.segments[0]
+        x, y = s.center[3]
+        d = car(x=x, y=y, psi=float(np.arctan2(*(s.center[4] - s.center[3])[::-1])))
+    hs = lane_hypotheses(d, g, CFG)
+    assert hs and sum(h.prob for h in hs) == pytest.approx(1.0)
+    h = hs[0]
+    assert len(h.x) == 31 and h.radius[0] == pytest.approx(0.3) and h.radius[-1] > h.radius[0]
+    assert np.hypot(h.x[-1] - h.x[0], h.y[-1] - h.y[0]) == pytest.approx(30.0, abs=1.0)

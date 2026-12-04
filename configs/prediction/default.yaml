@@ -17,3 +17,10 @@ pedestrian:
   p_continue: 0.6
   p_stop: 0.2
   p_cross: 0.2
+lane:
+  t_conv: 2.0
+  t_lc: 3.0
+  max_sequences: 6
+  p_drop: 0.05
+  w: [-3.0, 1.0, 1.0, 0.5]
+t_blend: 1.5

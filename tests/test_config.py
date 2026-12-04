@@ -15,6 +15,7 @@ from hybrid_av.config import (
 )
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
+from hybrid_av.prediction.blend import PredictionConfig
 from hybrid_av.rl.ppo import PPOConfig
 from hybrid_av.rl.reward import RewardConfig
 from hybrid_av.tracking.imm import ImmConfig
@@ -43,6 +44,7 @@ REGISTRY: list[tuple[type, str]] = [
     (TrackerConfig, "configs/tracking/default.yaml"),
     (WeightSpaceConfig, "configs/weightspace/default.yaml"),
     (ImmConfig, "configs/tracking/imm.yaml"),
+    (PredictionConfig, "configs/prediction/default.yaml"),
 ]
 
 

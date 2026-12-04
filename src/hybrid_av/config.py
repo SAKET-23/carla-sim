@@ -36,6 +36,8 @@ def _coerce(value, tp):
         if len(args) != len(value):
             return tuple(value)
         return tuple(_coerce(v, a) for v, a in zip(value, args))
+    if dataclasses.is_dataclass(tp) and isinstance(value, dict):
+        return _build(tp, value)
     if tp is Path and isinstance(value, str):
         return Path(value)
     if tp is float and isinstance(value, int) and not isinstance(value, bool):
@@ -45,7 +47,10 @@ def _coerce(value, tp):
 
 def load_dataclass(cls: type[T], path: str | Path, overrides: dict | None = None) -> T:
     data = yaml.safe_load(Path(path).read_text()) or {}
-    data = {**data, **(overrides or {})}
+    return _build(cls, {**data, **(overrides or {})})
+
+
+def _build(cls, data: dict):
     hints = typing.get_type_hints(cls)
     unknown = sorted(set(data) - set(hints))
     if unknown:
