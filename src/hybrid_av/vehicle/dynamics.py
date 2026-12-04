@@ -126,7 +126,7 @@ def smoothstep_weight(vx: float) -> float:
     return s * s * (3.0 - 2.0 * s)
 
 
-def f_pacejka_dynamic(
+def _f_pacejka_dynamic(
     x: np.ndarray, u: np.ndarray, p: VehicleParams, tyre: TyreParams, mu: float = 1.0
 ) -> np.ndarray:
     """Dynamic bicycle with Pacejka axle forces; x = [vx, vy, r, X, Y, psi], u = (delta, ax)."""
@@ -159,4 +159,4 @@ def f_pacejka(
 ) -> np.ndarray:
     """f_blended with Pacejka tyres and a smoothstep blend weight (so CasADi can differentiate it)."""
     w = smoothstep_weight(x[0])
-    return (1.0 - w) * f_kinematic(x, u, p) + w * f_pacejka_dynamic(x, u, p, tyre, mu)
+    return (1.0 - w) * f_kinematic(x, u, p) + w * _f_pacejka_dynamic(x, u, p, tyre, mu)

@@ -8,7 +8,6 @@ from hybrid_av.vehicle.dynamics import (
     f_blended,
     f_dynamic,
     f_pacejka,
-    f_pacejka_dynamic,
 )
 from hybrid_av.vehicle.params import TyreParams, VehicleParams
 
@@ -16,12 +15,12 @@ P, T = VehicleParams(), TyreParams()
 
 
 def test_pacejka_linear_limit_equals_f_dynamic():
-    # f_pacejka_dynamic is the tyre part of f_pacejka; below 5 m/s f_pacejka also blends in the kinematic model
+    # over 5-25 m/s the f_pacejka blend weight is 1 (pure dynamic)
     rng = np.random.default_rng(0)
     for _ in range(200):
-        x = np.array([rng.uniform(3, 25), rng.uniform(-0.03, 0.03), rng.uniform(-0.01, 0.01), 0, 0, 0])
+        x = np.array([rng.uniform(5, 25), rng.uniform(-0.03, 0.03), rng.uniform(-0.01, 0.01), 0, 0, 0])
         u = np.array([rng.uniform(-0.005, 0.005), rng.uniform(-1, 1)])
-        a = f_pacejka_dynamic(x, u, P, T, 1.0)
+        a = f_pacejka(x, u, P, T, 1.0)
         b = f_dynamic(x, u, P)
         assert np.max(np.abs(a[1:3] - b[1:3])) / max(np.max(np.abs(b[1:3])), 1e-6) < 0.01
 
