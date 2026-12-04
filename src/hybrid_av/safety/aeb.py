@@ -15,7 +15,20 @@ G = 9.81
 EGO_FRONT_M = (
     1.7  # CG to front bumper (VehicleParams.a + 0.5); shortcut: default ego box, upgrade for other vehicles
 )
-_LM = LongitudinalMap()  # shortcut: linear brake map until B4 measures the calibrated full-brake decel
+_ARC_SIN = math.sin(
+    0.5
+)  # steering is not held past ~28 deg of turn: a car far off a long arc is not in the path
+_LM = LongitudinalMap()  # default plant map: brake 1 = 5 m/s²
+
+
+def full_brake_decel(lm: LongitudinalMap) -> float:
+    """Decel beyond coasting at brake = 1 (the most the vehicle can deliver through the map)."""
+    return float(lm.brake_decels[-1]) if lm.brake_levels else 1.0 / lm.brake_gain
+
+
+def aeb_decel(mu_hat: float, cfg: AebConfig, lm: LongitudinalMap = _LM) -> float:
+    """Braking the AEB commands and plans with: min(a_max, 0.95 mu g, full brake of the map)."""
+    return min(cfg.a_max, cfg.brake_factor * mu_hat * G, full_brake_decel(lm))
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +65,9 @@ def _in_path(o: PathObject, delta: float, wheelbase: float, width: float, cfg: A
     off = 0.0  # lateral offset of the steering arc at the object's range (left positive)
     if abs(delta) >= 0.01:
         R = wheelbase / math.tan(delta)
-        x = min(max(o.range_m, 0.0), abs(R))
+        x = min(
+            max(o.range_m, 0.0), abs(R) * _ARC_SIN
+        )  # the arc is trusted for 0.5 rad of heading change only
         off = math.copysign(abs(R) - math.sqrt(R * R - x * x), R)
     return abs(o.lateral_m - off) - o.half_width_m < width / 2 + cfg.sweep_margin
 
@@ -66,9 +81,11 @@ def aeb(
     delta: float = 0.0,
     wheelbase: float = 2.8,
     width: float = 1.9,
+    lm: LongitudinalMap = _LM,
 ) -> tuple[bool, float, AebState]:
     """(engaged, brake in [0, 1], next state). Brake only: steering and throttle are the caller's to leave alone."""
-    a_thr = cfg.a_thr_factor * mu_hat * G
+    a_dec = aeb_decel(mu_hat, cfg, lm)
+    a_thr = cfg.a_thr_factor / cfg.brake_factor * a_dec  # 0.65 mu g where grip limits, less if the brakes do
     hit = [
         o
         for o in objects
@@ -81,7 +98,8 @@ def aeb(
     )
     if state.engaged:
         clear = 0.0 if hit else state.clear_s + cfg.dt
-        if v < cfg.release_speed or clear >= cfg.release_clear_s - 1e-9:
+        # a threat in the path holds the brake down to standstill (no 1-on/2-off chatter at creep speed)
+        if (v < cfg.release_speed and not hit) or clear >= cfg.release_clear_s - 1e-9:
             return False, 0.0, AebState()
         nxt = AebState(True, 0, clear)
     else:
@@ -89,7 +107,7 @@ def aeb(
         nxt = AebState(streak >= cfg.persist_ticks, streak, 0.0)
         if not nxt.engaged:
             return False, 0.0, nxt
-    return True, brake_for(_LM, min(cfg.a_max, cfg.brake_factor * mu_hat * G)), nxt
+    return True, brake_for(lm, a_dec), nxt
 
 
 def objects_from_ground_truth(ego: EgoState, objs: Sequence[ObjectState], cfg: AebConfig) -> list[PathObject]:
