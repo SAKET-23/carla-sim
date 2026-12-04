@@ -50,12 +50,15 @@ class ActorManager:
         self._lead = {}  # actor id -> [s, v, brake_started]
         self._ped = {}  # actor id -> [triggered, lateral]
         self._idm = {}  # actor id -> [s, v]
+        self._cut = {}  # actor id -> s
         self._cross = []  # per lane: dict(actor, dir, s, speed, next_spawn, spawns [(t, n)], n)
         for a in self.sc.actors:
             if a.kind == "lead":
                 self._lead[a.id] = [a.params["s0"], a.params["v_cruise"]]
             elif a.kind == "idm_vehicle":
                 self._idm[a.id] = [a.params["s0"], a.params["v0"] * self._rng.uniform(0.9, 1.0)]
+            elif a.kind == "cut_in":
+                self._cut[a.id] = a.params["s0"]
             elif a.kind == "pedestrian_crossing":
                 lw = float(self.route.sample(np.array([a.params["s"]]))["lane_width"][0])
                 self._ped[a.id] = [False, a.params["side"] * (lw / 2 + _PED_MARGIN)]
@@ -111,6 +114,14 @@ class ActorManager:
                         v * math.cos(psi),
                         v * math.sin(psi),
                     )
+                )
+            elif a.kind == "cut_in":  # constant speed; lateral offset ramps from its lane to the route lane
+                self._cut[a.id] += p["v"] * dt
+                lw = float(np.interp(self._cut[a.id], self.route.s, self.route.lane_width))
+                frac = min(max((te - p["t_cut"]) / p["t_lc"], 0.0), 1.0)
+                x, y, psi, _, _ = self._pose(self._cut[a.id], p["lane"] * lw * (1.0 - frac))
+                out.append(
+                    self._obj(a.id, a.cls, x, y, psi, _CAR, p["v"] * math.cos(psi), p["v"] * math.sin(psi))
                 )
             elif a.kind == "pedestrian_crossing":
                 st = self._ped[a.id]

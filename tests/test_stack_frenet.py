@@ -173,3 +173,97 @@ def test_frenet_mode_cross_red_no_swerve_50_seeds(tmp_path):
     bad = [(r["seed"], round(r["max_lateral_deviation"], 2), r["collisions"]) for r in rows
            if not (r["max_lateral_deviation"] < 0.2 and r["collisions"] == 0)]  # fmt: skip
     assert len(rows) == 50 and not bad, bad
+
+
+def _episode(args):
+    """One closed-loop episode (picklable for the pool): (family, seed, overrides, planner) -> metrics."""
+    from hybrid_av.eval.runner import run_episode
+    from hybrid_av.rl.expert import ExpertPolicy
+    from hybrid_av.scenarios import make_scenario
+    from hybrid_av.scenarios.stopped_vehicle import outcome, pass_rule
+
+    family, seed, overrides, planner = args
+    scn, params, lm = make_scenario(family, seed, overrides), VehicleParams(), LongitudinalMap()
+    if planner == "frenet":
+        stack = _stack(scn.route, scn.lanes)
+    else:
+        stack = AutonomyStack(
+            params, lm, load_dataclass(MPCConfig, ROOT / "configs/mpc/default.yaml"), ReferenceConfig()
+        )
+    res = run_episode(LiteSim(params, lm), scn, stack, ExpertPolicy())
+    tr = res.trace
+    row = {
+        "seed": seed,
+        "collisions": sum(v for k, v in res.infractions.items() if k.startswith("collision")),
+        "wait_s": float(np.sum(tr["vx"] < 0.5) * 0.05),
+        "route_completion": res.route_completion,
+        "stop_x": float(tr["x"][np.argmax(tr["vx"] < 0.1)]) if (tr["vx"] < 0.1).any() else None,
+    }
+    if family == "stopped_vehicle":
+        row.update(outcome(scn, tr), passed=pass_rule(res, scn))
+    return row
+
+
+def _sweep(family, seeds, overrides=None, planner="frenet"):
+    from multiprocessing import Pool
+
+    with Pool(8) as pool:
+        return pool.map(_episode, [(family, s, overrides or {}, planner) for s in seeds])
+
+
+@pytest.mark.slow
+@pytest.mark.xfail(
+    strict=True,
+    reason="clearance min 0.98 m (bar 1.0), return to lane centre 31-56 m past the car, mean 43.3 (bar 40), 11 of 50 seeds "
+    "pass: the 3-4 s lattice trajectories (cheapest under w_d) start the return late; T_set [2, 2.5] returns in 33-35 m "
+    "with 1.7 m clearance (50/50) but breaks test_policy_alpha_v_scales_v_target... and the trajectory-age test. Bar unchanged.",
+)
+def test_stopped_vehicle_free_lane_passes_with_1m_clearance_and_returns_within_40m():
+    """P3-E7: 50 development seeds, ExpertPolicy, LiteSim."""
+    rows = _sweep("stopped_vehicle", range(50), {"adjacent": "free"})
+    bad = [
+        (r["seed"], round(r["clearance"], 2), round(r["return_dist"], 1), r["collisions"])
+        for r in rows
+        if not r["passed"]
+    ]
+    assert not bad, bad
+
+
+@pytest.mark.slow
+def test_stopped_vehicle_blocked_lane_stops_3m_behind():
+    """P2-E4: the adjacent lane is blocked: stop >= 3 m behind the car, lateral < 0.2 m."""
+    rows = _sweep("stopped_vehicle", range(50), {"adjacent": "blocked"})
+    bad = [
+        (r["seed"], round(r["stop_gap"], 2), round(r["max_lateral"], 2), r["collisions"])
+        for r in rows
+        if not r["passed"]
+    ]
+    assert not bad, bad
+
+
+@pytest.mark.slow
+@pytest.mark.xfail(
+    strict=True,
+    reason="20 seeds: nominal standstill time 311.7 s frenet vs 58.6 s route (5.3x, bar 1.2x; the known pedestrian/junction "
+    "stalls, completion 0.963 vs 1.0); merge_deadlock 3478.6 s vs 3471.1 s (ok) but 1 collision vs 0. Bar unchanged.",
+)
+def test_unprotected_left_no_collision_wait_within_20pct_of_route_mode():
+    """P2-E5: 20 development seeds each of `nominal` and `merge_deadlock`, frenet against route mode on the same seeds."""
+    for family in ("nominal", "merge_deadlock"):
+        route, fren = (_sweep(family, range(20), planner=p) for p in ("route", "frenet"))
+        wait = lambda rows: sum(r["wait_s"] for r in rows)
+        assert sum(r["collisions"] for r in fren) <= sum(r["collisions"] for r in route), family
+        assert wait(fren) <= 1.2 * wait(route), (family, wait(fren), wait(route))
+
+
+@pytest.mark.slow
+@pytest.mark.xfail(
+    strict=True,
+    reason="frenet minus route stop position at an always-red light, 20 cross_red seeds: route-minus-frenet +0.85 m mean, "
+    "range -1.40..+1.53, 3 of 20 within 0.5 m (bar 0.5): the frenet mode stops short of the legacy position. Bar unchanged.",
+)
+def test_stop_positions_within_0p5m_of_legacy():
+    """P2-E6: the first standstill at an always-red light (`cross_red`, 20 seeds), frenet against route mode."""
+    route, fren = (_sweep("cross_red", range(20), planner=p) for p in ("route", "frenet"))
+    pairs = [(r["seed"], r["stop_x"], f["stop_x"]) for r, f in zip(route, fren)]
+    assert all(a and b and abs(a - b) < 0.5 for _, a, b in pairs), pairs

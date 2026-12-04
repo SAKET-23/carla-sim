@@ -20,7 +20,9 @@ class ScriptedActor:
 
     id: int
     cls: ObjectClass
-    kind: Literal["lead", "cross_stream", "pedestrian_crossing", "parked", "idm_vehicle", "static_obstacle"]
+    kind: Literal[
+        "lead", "cross_stream", "pedestrian_crossing", "parked", "idm_vehicle", "static_obstacle", "cut_in"
+    ]
     params: dict[str, float]  # documented per kind in scenarios.md
 
 

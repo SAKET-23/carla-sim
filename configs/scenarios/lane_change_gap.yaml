@@ -1,0 +1,12 @@
+# P2-E2 harness: 3-lane road, slow IDM lead in the ego lane, IDM follower in the left lane (ranges are [lo, hi])
+route_length: 400.0
+speed_limits: [13.89]
+lane_width: 3.5
+roughness: [0.0, 0.3]
+start_speed: 12.0
+lead_gap: [25.0, 40.0]  # m, lead centre ahead of the ego start
+lead_v0: 6.0
+follower_gap: [5.0, 60.0]  # m behind the ego start
+follower_rel_speed: [-5.0, 5.0]  # follower speed minus ego start speed
+car_length: 4.5
+time_limit: 120.0

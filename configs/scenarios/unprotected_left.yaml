@@ -1,0 +1,15 @@
+# S9: left turn through a junction against a bidirectional stream (cross_stream, direction 0), like merge_deadlock
+straight_in: 80.0
+radius: 12.0
+angle_deg: 90.0
+straight_out: 60.0
+speed_limit: 11.11
+lane_width: 3.5
+junction: [78.0, 98.84955592153876]
+cross_path_offset: 2.0
+cross_speed: [8.0, 12.0]
+gap_mean: [4.0, 8.0]  # per seed; gap_min + Exp(gap_mean - gap_min)
+gap_min: 2.5
+start_speed: 5.0
+roughness: [0.0, 0.3]
+time_limit: 120.0

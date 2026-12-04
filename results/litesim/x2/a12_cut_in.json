@@ -1,0 +1,215 @@
+{
+ "family": "cut_in",
+ "overrides": {},
+ "n": 20,
+ "rows": [
+  {
+   "seed": 0,
+   "collisions": 0,
+   "min_dist": 9.313770070349948,
+   "completion": 1.0,
+   "duration": 32.450000000000294,
+   "max_lat": 3.510221675691897,
+   "min_speed_after_start": 4.018132371199793
+  },
+  {
+   "seed": 1,
+   "collisions": 0,
+   "min_dist": 18.58075413194104,
+   "completion": 1.0,
+   "duration": 37.84999999999999,
+   "max_lat": 3.5117073330426254,
+   "min_speed_after_start": 4.302001276782083
+  },
+  {
+   "seed": 2,
+   "collisions": 0,
+   "min_dist": 11.193586070008566,
+   "completion": 1.0,
+   "duration": 23.750000000000203,
+   "max_lat": 0.025699036385637666,
+   "min_speed_after_start": 8.856413721864731
+  },
+  {
+   "seed": 3,
+   "collisions": 0,
+   "min_dist": 8.612157419905449,
+   "completion": 1.0,
+   "duration": 23.6000000000002,
+   "max_lat": 0.04923134586485795,
+   "min_speed_after_start": 9.648563107718529
+  },
+  {
+   "seed": 4,
+   "collisions": 0,
+   "min_dist": 11.513457994278424,
+   "completion": 1.0,
+   "duration": 22.300000000000182,
+   "max_lat": 5.604162915420168e-17,
+   "min_speed_after_start": 12.125434478821491
+  },
+  {
+   "seed": 5,
+   "collisions": 0,
+   "min_dist": 21.327687147328174,
+   "completion": 1.0,
+   "duration": 24.800000000000217,
+   "max_lat": 0.03402613923674759,
+   "min_speed_after_start": 8.38378258079345
+  },
+  {
+   "seed": 6,
+   "collisions": 0,
+   "min_dist": 14.195617684965569,
+   "completion": 1.0,
+   "duration": 34.1000000000002,
+   "max_lat": 0.05408403940226277,
+   "min_speed_after_start": 4.368263174049945
+  },
+  {
+   "seed": 7,
+   "collisions": 0,
+   "min_dist": 20.139248228155505,
+   "completion": 1.0,
+   "duration": 22.700000000000188,
+   "max_lat": 5.691316472164082e-17,
+   "min_speed_after_start": 11.697875439342177
+  },
+  {
+   "seed": 8,
+   "collisions": 0,
+   "min_dist": 23.118500127982788,
+   "completion": 1.0,
+   "duration": 26.250000000000238,
+   "max_lat": 0.03456004054401443,
+   "min_speed_after_start": 7.248278725071804
+  },
+  {
+   "seed": 9,
+   "collisions": 0,
+   "min_dist": 14.96691354551121,
+   "completion": 1.0,
+   "duration": 30.150000000000293,
+   "max_lat": 0.049913916272712334,
+   "min_speed_after_start": 6.747026056674206
+  },
+  {
+   "seed": 10,
+   "collisions": 0,
+   "min_dist": 9.40659730120859,
+   "completion": 1.0,
+   "duration": 23.6500000000002,
+   "max_lat": 0.04983637060839537,
+   "min_speed_after_start": 9.20983530579273
+  },
+  {
+   "seed": 11,
+   "collisions": 0,
+   "min_dist": 17.420705667123045,
+   "completion": 1.0,
+   "duration": 39.099999999999916,
+   "max_lat": 5.262671418119796e-17,
+   "min_speed_after_start": 7.213469845144349
+  },
+  {
+   "seed": 12,
+   "collisions": 0,
+   "min_dist": 18.276618010056787,
+   "completion": 1.0,
+   "duration": 37.50000000000001,
+   "max_lat": 3.51678472315556,
+   "min_speed_after_start": 4.42898610711243
+  },
+  {
+   "seed": 13,
+   "collisions": 0,
+   "min_dist": 18.617864243294154,
+   "completion": 1.0,
+   "duration": 22.600000000000186,
+   "max_lat": 5.691316472164082e-17,
+   "min_speed_after_start": 11.891774454991113
+  },
+  {
+   "seed": 14,
+   "collisions": 0,
+   "min_dist": 12.65907074153281,
+   "completion": 1.0,
+   "duration": 37.94999999999998,
+   "max_lat": 5.262671418119796e-17,
+   "min_speed_after_start": 7.142449636153867
+  },
+  {
+   "seed": 15,
+   "collisions": 0,
+   "min_dist": 18.64111854978284,
+   "completion": 1.0,
+   "duration": 26.650000000000244,
+   "max_lat": 0.049900005866622285,
+   "min_speed_after_start": 6.338876541274021
+  },
+  {
+   "seed": 16,
+   "collisions": 0,
+   "min_dist": 12.360272338774703,
+   "completion": 1.0,
+   "duration": 41.89999999999976,
+   "max_lat": 3.5091583080903184,
+   "min_speed_after_start": 3.506800188588769
+  },
+  {
+   "seed": 17,
+   "collisions": 0,
+   "min_dist": 13.306902991535981,
+   "completion": 1.0,
+   "duration": 25.550000000000228,
+   "max_lat": 0.06368807783617794,
+   "min_speed_after_start": 6.972224537049271
+  },
+  {
+   "seed": 18,
+   "collisions": 0,
+   "min_dist": 16.82735539262949,
+   "completion": 1.0,
+   "duration": 27.650000000000258,
+   "max_lat": 0.050338794746280675,
+   "min_speed_after_start": 5.3839414080852634
+  },
+  {
+   "seed": 19,
+   "collisions": 0,
+   "min_dist": 19.832928325220905,
+   "completion": 1.0,
+   "duration": 36.150000000000084,
+   "max_lat": 0.03384886911956115,
+   "min_speed_after_start": 5.736770585179977
+  }
+ ],
+ "selected": {
+  "worst": {
+   "seed": 3,
+   "video": "runs/videos/x2_a12/cut_in/worst_seed3.mp4",
+   "frames": [
+    "runs/videos/x2_a12/cut_in/worst_seed3_start.png",
+    "runs/videos/x2_a12/cut_in/worst_seed3_critical.png",
+    "runs/videos/x2_a12/cut_in/worst_seed3_end.png"
+   ],
+   "plot": "runs/videos/x2_a12/cut_in/worst_seed3_plot.png"
+  },
+  "typical": {
+   "seed": 9,
+   "video": "runs/videos/x2_a12/cut_in/typical_seed9.mp4",
+   "frames": [
+    "runs/videos/x2_a12/cut_in/typical_seed9_start.png",
+    "runs/videos/x2_a12/cut_in/typical_seed9_critical.png",
+    "runs/videos/x2_a12/cut_in/typical_seed9_end.png"
+   ],
+   "plot": "runs/videos/x2_a12/cut_in/typical_seed9_plot.png"
+  }
+ },
+ "summary": {
+  "collisions": 0,
+  "completed": 20,
+  "min_dist": 8.612157419905449,
+  "min_speed_after_start": 3.506800188588769
+ }
+}
