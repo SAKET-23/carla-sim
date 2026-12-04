@@ -282,3 +282,21 @@ def test_spec_windows_are_shifted_to_the_mpc_node_times_not_the_plan_t0(monkeypa
     off = 0.05 + 0.05 - st.traj.t0  # ego.t + dt - t0
     for got, sp in zip(seen["specs"], plan):
         assert got.t_from == pytest.approx(sp.t_from - off) and got.t_to == pytest.approx(sp.t_to - off)
+
+
+def test_overtake_override_only_for_the_object_being_overtaken():
+    from types import SimpleNamespace
+
+    st = _stack(RouteBuilder.straight(300, 13.89))
+    a = PolicyAction(0.2, 0.0, 1.0)
+    feats = lambda i: SimpleNamespace(lead=SimpleNamespace(id=i))
+    st.behavior = SimpleNamespace(state="OVERTAKE", _d={"ob": SimpleNamespace(id=7)})
+    assert st._overtaking(a, feats(7)) == PolicyAction(
+        1.0, 0.0, 0.0
+    )  # the stopped car: the policy bias is dropped
+    assert (
+        st._overtaking(a, feats(8)) == a
+    )  # another lead (a pedestrian, a braking car): the policy still brakes
+    assert st._overtaking(a, SimpleNamespace(lead=None)) == a
+    st.behavior = SimpleNamespace(state="STOP_FOR_SIGNAL", _d={"ob": SimpleNamespace(id=7)})
+    assert st._overtaking(a, feats(7)) == a  # a higher-priority state keeps the policy's brake

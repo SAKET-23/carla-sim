@@ -190,7 +190,7 @@ class AutonomyStack:
 
     def _act_frenet(self, obs: Observation, action: PolicyAction, feats: FeatureFrame) -> StackOutput:
         ego, c = obs.ego, self.mpc_cfg
-        action = self._overtaking(action)
+        action = self._overtaking(action, feats)
         preds = _cv_predictions(obs.objects, ego)  # every tick, so the stamp solve assumes (ego.t) is exact
         if self._k % self.plan_every == 0 or self.traj is None:  # planner at 10 Hz, MPC at 20 Hz
             self.traj = self._plan(obs, action, feats, preds)
@@ -217,10 +217,14 @@ class AutonomyStack:
         )  # fmt: skip
         return self._finish(ego, action, feats, res, ref, traj)
 
-    def _overtaking(self, action: PolicyAction) -> PolicyAction:
+    def _overtaking(self, action: PolicyAction, feats: FeatureFrame) -> PolicyAction:
         """The policy sees the stopped car as a lead in its own lane and answers with alpha_v -> 0 and the brake flag;
-        while the behaviour layer overtakes that car both would stall the ego half-way into the other lane."""
-        return replace(action, alpha_v=1.0, brake=0.0) if self.behavior.state == "OVERTAKE" else action
+        while the behaviour layer overtakes that very car both would stall the ego half-way into the other lane. Any
+        other lead (a pedestrian, a braking car) keeps the policy's say."""
+        b = self.behavior
+        if b.state == "OVERTAKE" and feats.lead is not None and feats.lead.id == b._d["ob"].id:
+            return replace(action, alpha_v=1.0, brake=0.0)
+        return action
 
     def _plan_start(self, ego):
         """Plan from where the previous trajectory says the ego is now, not from the measured state: the MPC lags the
@@ -258,7 +262,7 @@ class AutonomyStack:
         plan = lambda r, i: LanePlan((i,), r, ("follow",), goal, ())
         world = WorldModel(ego, plan(rb, self._frame), lane, (), preds, None, tr, feats.mu_est, odd)
         m = self.behavior.step(world, ego.t)
-        action = self._overtaking(action)
+        action = self._overtaking(action, feats)
         rt = self._routes[m.target_lane]
         s_stop = m.s_stop
         if (
