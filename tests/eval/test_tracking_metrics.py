@@ -2,6 +2,8 @@ import numpy as np
 import pytest
 from scipy.stats import chi2
 
+pytest.importorskip("trackeval")
+
 from hybrid_av.eval.tracking_metrics import (
     model_switch_latency,
     nis_nees,
