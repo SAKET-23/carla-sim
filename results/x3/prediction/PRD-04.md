@@ -17,8 +17,8 @@ Table (topics/prediction.md 4.5):
 | Check | Measured | Pass bar | Outcome |
 |---|---|---|---|
 | radius coverage at 1 s, pooled over the three dev data sets (shipped values, r_max <= 4 m) | 0.900 (before 0.871); in-lane PRD-02 alone 0.928 | >= 0.90 | PASSED |
-| radius coverage at 2 s, pooled over the three dev data sets (shipped values, r_max <= 4 m) | 0.758 (before 0.580); in-lane PRD-02 alone 0.917 (no grid point (r_max up to 12 m, c up to 2 m/s) reaches 0.90 pooled: turn and brake onset errors of 5-16 m at 3 s exceed any radius; the radius cannot fix a model error) | >= 0.90 | THEORETICAL FAILURE |
-| radius coverage at 3 s, pooled over the three dev data sets (shipped values, r_max <= 4 m) | 0.645 (before 0.443); in-lane PRD-02 alone 0.903 (no grid point (r_max up to 12 m, c up to 2 m/s) reaches 0.90 pooled: turn and brake onset errors of 5-16 m at 3 s exceed any radius; the radius cannot fix a model error) | >= 0.90 | THEORETICAL FAILURE |
+| radius coverage at 2 s, pooled over the three dev data sets (shipped values, r_max <= 4 m) | 0.758 (before 0.580); in-lane PRD-02 alone 0.917 (no grid point (r_max up to 12 m, c up to 2 m/s) reaches 0.90 pooled: turn and brake onset errors of 5-16 m at 3 s exceed any radius; measured miss from model error) | >= 0.90 | FAILED |
+| radius coverage at 3 s, pooled over the three dev data sets (shipped values, r_max <= 4 m) | 0.645 (before 0.443); in-lane PRD-02 alone 0.903 (no grid point (r_max up to 12 m, c up to 2 m/s) reaches 0.90 pooled: turn and brake onset errors of 5-16 m at 3 s exceed any radius; measured miss from model error) | >= 0.90 | FAILED |
 | [hold-out] pooled radius coverage at 1 s with the shipped values | 0.897; in-lane PRD-02 alone 0.917 | >= 0.90 | FAILED |
 | [hold-out] pooled radius coverage at 2 s with the shipped values | 0.766; in-lane PRD-02 alone 0.909 | >= 0.90 | FAILED |
 | [hold-out] pooled radius coverage at 3 s with the shipped values | 0.653; in-lane PRD-02 alone 0.900 | >= 0.90 | FAILED |

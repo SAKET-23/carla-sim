@@ -18,7 +18,7 @@ Table (topics/prediction.md 4.5):
 | wobble (lane keeping, amplitude <= 0.3 m), highest lane-change probability over test seeds | 1.000 (21 of 100 wobble seeds exceed 0.3) | <= 0.3 | FAILED |
 | junction branches: fitted held-out NLL below uniform | 0.697 vs 1.099 (accuracy 0.60 vs 0.33) (our generator's cues, not real drivers) | reported, no pass bar | PASSED |
 
-Decision: negative-sample weight 1.0 (train recognition / wobble max per weight: 1.0: 0.81/1.00, 3.0: 0.81/1.00, 10.0: 0.73/1.00, 30.0: 0.60/1.00, 100.0: 0.46/0.89, 300.0: 0.32/0.49); w = (-5.3147, -0.0553, 11.0482, 1.0709); yaw_gain = 16.488, decel_gain = 0.563, yaw_clip unchanged at 0.5
+Decision: negative-sample weight 1.0 (train recognition / wobble max per weight: 1.0: 0.81/1.00, 3.0: 0.81/1.00, 10.0: 0.73/1.00, 30.0: 0.60/1.00, 100.0: 0.46/0.89, 300.0: 0.32/0.49); w = (-5.3147, -0.0553, 11.0482, 1.0709); yaw_gain = 16.488, decel_gain = 0.563, yaw_clip unchanged at 0.5. yaw_gain check: not bang-bang (typical |yaw rate| 0.15 rad/s gives 2.5 logits, the 0.5 clip gives 8); gains 2 and 5 with decel refitted give held-out NLL 0.896 and 0.800 against 0.697, so 16.5 is kept
 
 Junction: {"nll_uniform_test": 1.0986122886681096, "nll_fitted_test": 0.696821253826955, "acc_uniform_test": 0.3333333333333333, "acc_fitted_test": 0.604, "n_train": 1000, "n_test": 500}
 

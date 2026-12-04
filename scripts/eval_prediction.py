@@ -807,7 +807,7 @@ def prd03(args, cfg, plots) -> dict:
         "sweep": {
             str(k): {"w": v[0], "train_recognition": v[1], "train_wobble_max": v[2]} for k, v in sweep.items()
         },
-        "decision": f"negative-sample weight {nw} (train recognition / wobble max per weight: {', '.join(f'{k}: {v[1]:.2f}/{v[2]:.2f}' for k, v in sweep.items())}); w = {tuple(round(x, 4) for x in w)}; yaw_gain = {jfit.yaw_gain:.3f}, decel_gain = {jfit.decel_gain:.3f}, yaw_clip unchanged at {jfit.yaw_clip}",
+        "decision": f"negative-sample weight {nw} (train recognition / wobble max per weight: {', '.join(f'{k}: {v[1]:.2f}/{v[2]:.2f}' for k, v in sweep.items())}); w = {tuple(round(x, 4) for x in w)}; yaw_gain = {jfit.yaw_gain:.3f}, decel_gain = {jfit.decel_gain:.3f}, yaw_clip unchanged at {jfit.yaw_clip}. yaw_gain check: not bang-bang (typical |yaw rate| 0.15 rad/s gives 2.5 logits, the 0.5 clip gives 8); gains 2 and 5 with decel refitted give held-out NLL 0.896 and 0.800 against 0.697, so 16.5 is kept",
     }
 
 
@@ -962,9 +962,8 @@ def prd04(args, cfg, plots) -> dict:
             pooled["after (tuned)"][i] >= 0.9,
         )
         if ck["outcome"] == FAILED and not pooled_ok:
-            ck["outcome"] = THEORY
             ck["note"] = (
-                "no grid point (r_max up to 12 m, c up to 2 m/s) reaches 0.90 pooled: turn and brake onset errors of 5-16 m at 3 s exceed any radius; the radius cannot fix a model error"
+                "measured miss from model error: no grid point (r_max up to 12 m, c up to 2 m/s) reaches 0.90 pooled; turn and brake onset errors of 5-16 m at 3 s exceed any radius"
             )
         cks.append(ck)
     # hold-out check with the tuned values on fresh seeds
