@@ -1,12 +1,15 @@
-"""CV, CA and CTRV motion models on the shared 7-state [x, y, z, v, psi, psi_dot, a].
+"""IMM over CV, CA and CTRV motion models on the shared 7-state [x, y, z, v, psi, psi_dot, a].
 
 A frozen component (CV: psi_dot, a; CA: psi_dot; CTRV: a) has a zero row in F and
 gets variance `q_frozen` per step so P stays positive definite (topics/tracking.md 4.1).
 """
 
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
+from scipy.linalg import expm, logm
 
 Q_FROZEN = 0.01**2
 _TAYLOR_W = 1e-6
@@ -106,3 +109,94 @@ def ca_predict(x, P, dt, q, q_frozen=Q_FROZEN):
 def ctrv_predict(x, P, dt, q, q_frozen=Q_FROZEN):
     """CTRV; q = q_psidd density, (rad/s^2)^2/s, block on (psi, psi_dot). q_frozen: variance per step."""
     return _predict("ctrv", x, P, dt, _block(q, dt, _PSI, _W), (_A,), q_frozen)
+
+
+MU_FLOOR = 1e-4
+
+
+@dataclass(frozen=True, slots=True)
+class ImmConfig:
+    """Starting values are our guess; Task A8 (TRK-03) replaces them."""
+
+    q_v: float = 1.0  # (m/s)^2/s, white-noise density
+    q_psi: float = 0.3  # rad^2/s
+    q_jerk: float = 1.0  # (m/s^2)^2/s
+    q_psidd: float = 0.3  # (rad/s^2)^2/s
+    q_frozen: float = 1e-4  # variance per step
+    pi_diag: float = 0.9
+    pi_off: float = 0.05
+    dt_ref: float = 0.05
+    v_min: float = 0.5
+
+
+@dataclass(frozen=True, slots=True)
+class ImmState:
+    x: np.ndarray  # (3, 7), model order [CV, CA, CTRV]
+    P: np.ndarray  # (3, 7, 7)
+    mu: np.ndarray  # (3,)
+
+
+def pi_at(cfg: ImmConfig, dt: float) -> np.ndarray:
+    """Transition matrix for step dt: expm(logm(Pi_ref) * dt / dt_ref)."""
+    pi = np.full((3, 3), cfg.pi_off) + np.eye(3) * (cfg.pi_diag - cfg.pi_off)
+    return expm(logm(pi).real * dt / cfg.dt_ref).real
+
+
+def _wrap_angle(a):
+    return (a + np.pi) % (2 * np.pi) - np.pi
+
+
+def _moment_match(x, P, w):
+    """Weighted mean (heading by circular mean) and covariance with wrapped heading spread."""
+    m = w @ x
+    m[_PSI] = np.arctan2(w @ np.sin(x[:, _PSI]), w @ np.cos(x[:, _PSI]))
+    d = x - m
+    d[:, _PSI] = _wrap_angle(d[:, _PSI])
+    return m, np.einsum("i,ijk->jk", w, P) + np.einsum("i,ij,ik->jk", w, d, d)
+
+
+def imm_mix(s: ImmState, pi: np.ndarray) -> ImmState:
+    c = pi.T @ s.mu
+    w = pi * s.mu[:, None] / c  # w[i, j]: weight of model i in mixed model j
+    out = [_moment_match(s.x, s.P, w[:, j]) for j in range(3)]
+    return ImmState(np.array([o[0] for o in out]), np.array([o[1] for o in out]), c)
+
+
+def imm_predict(s: ImmState, dt: float, cfg: ImmConfig) -> ImmState:
+    m = imm_mix(s, pi_at(cfg, dt))
+    models = [(cv7_predict, (cfg.q_v, cfg.q_psi)), (ca_predict, cfg.q_jerk), (ctrv_predict, cfg.q_psidd)]
+    out = [f(m.x[j], m.P[j], dt, q, q_frozen=cfg.q_frozen) for j, (f, q) in enumerate(models)]
+    return ImmState(np.array([o[0] for o in out]), np.array([o[1] for o in out]), m.mu)
+
+
+def imm_update(
+    s: ImmState,
+    z: np.ndarray,
+    h: Callable[[np.ndarray], np.ndarray],
+    H: Callable[[np.ndarray], np.ndarray],
+    R: np.ndarray,
+    wrap: Sequence[int] = (),
+) -> ImmState:
+    xs, Ps, logl = [], [], np.zeros(3)
+    for j in range(3):
+        x, P = s.x[j], s.P[j]
+        Hj = H(x)
+        y = z - h(x)
+        for r in wrap:
+            y[r] = _wrap_angle(y[r])
+        S = Hj @ P @ Hj.T + R
+        K = np.linalg.solve(S, Hj @ P).T
+        I_KH = np.eye(7) - K @ Hj
+        xs.append(_wrap(x + K @ y))
+        Ps.append(I_KH @ P @ I_KH.T + K @ R @ K.T)
+        logl[j] = -0.5 * (y @ np.linalg.solve(S, y) + np.linalg.slogdet(2 * np.pi * S)[1])
+    mu = s.mu * np.exp(logl - logl.max())
+    mu = MU_FLOOR + (1 - 3 * MU_FLOOR) * mu / mu.sum()  # floor keeps every model revivable
+    return ImmState(np.array(xs), np.array(Ps), mu)
+
+
+def imm_combine(s: ImmState, v_min: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
+    x, P = _moment_match(s.x, s.P, s.mu)
+    if x[_V] < v_min:  # heading is unobservable at creep speed
+        x[_W] = 0.0
+    return x, P
