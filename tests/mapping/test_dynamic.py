@@ -131,3 +131,24 @@ def test_dynamic_removal_keeps_static_grid_clean():
     assert (
         not swept[:, 198:206].sum() or (swept & ~base.occupied()).sum() == 0
     )  # the car never entered the map
+
+
+def test_prefilter_matches_full_box_test():
+    rng = np.random.default_rng(1)
+    p = rng.uniform(-15, 15, (5000, 3))
+    p[:, 2] = rng.uniform(-0.5, 3.0, 5000)
+    tr = [
+        box(*rng.uniform(-8, 8, 2), rng.uniform(-3.2, 3.2), 0.75, rng.uniform(0.5, 6), rng.uniform(0.5, 2.5))
+        for _ in range(12)
+    ]
+    ref = np.zeros(len(p), bool)
+    for t in tr:  # direct oriented-box test on every point
+        d = p - [t.x, t.y, t.z]
+        u = math.cos(t.yaw) * d[:, 0] + math.sin(t.yaw) * d[:, 1]
+        v = -math.sin(t.yaw) * d[:, 0] + math.cos(t.yaw) * d[:, 1]
+        ref |= (
+            (abs(u) <= t.length / 2 + 0.3)
+            & (abs(v) <= t.width / 2 + 0.3)
+            & (abs(d[:, 2]) <= t.height / 2 + 0.3)
+        )
+    assert ref.sum() > 100 and (points_in_boxes(p, tr) == ref).all()

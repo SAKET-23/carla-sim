@@ -21,13 +21,19 @@ def points_in_boxes(
     mask = np.zeros(len(pts), bool)
     if not len(pts) or not tracks:
         return mask
-    b = np.array([(t.x, t.y, t.z, t.yaw, t.length, t.width, t.height) for t in tracks])
-    d = pts[:, None, :] - b[None, :, :3]  # (N, B, 3)
-    c, s = np.cos(b[:, 3]), np.sin(b[:, 3])
-    u = c * d[..., 0] + s * d[..., 1]
-    v = -s * d[..., 0] + c * d[..., 1]
-    h = b[:, 4:] / 2 + inflate
-    return ((np.abs(u) <= h[:, 0]) & (np.abs(v) <= h[:, 1]) & (np.abs(d[..., 2]) <= h[:, 2])).any(1)
+    for t in tracks:
+        h = np.array([t.length, t.width, t.height]) / 2 + inflate
+        dx, dy = pts[:, 0] - t.x, pts[:, 1] - t.y
+        # bounding circle first: the oriented test runs only on the few candidates near the box
+        idx = np.flatnonzero(dx * dx + dy * dy <= h[0] ** 2 + h[1] ** 2)
+        if not len(idx):
+            continue
+        c, s = math.cos(t.yaw), math.sin(t.yaw)
+        u = c * dx[idx] + s * dy[idx]
+        v = -s * dx[idx] + c * dy[idx]
+        inside = (np.abs(u) <= h[0]) & (np.abs(v) <= h[1]) & (np.abs(pts[idx, 2] - t.z) <= h[2])
+        mask[idx[inside]] = True
+    return mask
 
 
 def radar_dynamic_cells(
