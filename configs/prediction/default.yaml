@@ -1,0 +1,19 @@
+physics:
+  tau_a: 1.5
+  tau_psi: 1.5
+  v_max: 40.0
+  r_max: 4.0
+  v_stationary: 0.3
+pedestrian:
+  r0: 0.3
+  r_slope: 0.8
+  r_cap: 2.5
+  r_stop: 0.3
+  cross_speed: 1.4
+  edge_dist: 3.0
+  slow_speed: 0.5
+  decel: 0.2
+  cross_angle: 0.7853981633974483
+  p_continue: 0.6
+  p_stop: 0.2
+  p_cross: 0.2

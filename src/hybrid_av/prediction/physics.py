@@ -1,0 +1,51 @@
+"""Damped physics rollout (topics/prediction.md 4.1): decaying acceleration and yaw rate, covariance radius."""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from hybrid_av.tracking.imm import ImmConfig, motion_jacobian
+from hybrid_av.types import Hypothesis, TrackDetail
+
+CHI2_2_90 = 4.605
+_MODELS = ("cv", "ca", "ctrv")
+
+
+@dataclass(frozen=True, slots=True)
+class PhysicsConfig:
+    tau_a: float = 1.5
+    tau_psi: float = 1.5
+    v_max: float = 40.0
+    r_max: float = 4.0
+    v_stationary: float = 0.3
+
+
+def _radius(P: np.ndarray, r_max: float) -> float:
+    return min(r_max, float(np.sqrt(CHI2_2_90 * np.linalg.eigvalsh(P[:2, :2])[-1])))
+
+
+def rollout_physics(detail: TrackDetail, cfg: PhysicsConfig, steps: int = 30, dt: float = 0.1) -> Hypothesis:
+    x, P = detail.x.astype(float), detail.P.astype(float)
+    model = _MODELS[int(np.argmax(detail.mu))]
+    noise = ImmConfig()
+    stationary = x[3] < cfg.v_stationary
+    q = np.diag([1e-4, 1e-4, 1e-4, noise.q_v * dt, noise.q_psi * dt, noise.q_psidd * dt, noise.q_jerk * dt])
+    px, py, ppsi, rad = np.empty((4, steps + 1))
+    v, psi, a0, w0 = x[3], x[4], x[6], x[5]
+    px[0], py[0], ppsi[0], rad[0] = x[0], x[1], psi, _radius(P, cfg.r_max)
+    for k in range(steps):
+        t = k * dt
+        a, w = a0 * np.exp(-t / cfg.tau_a), w0 * np.exp(-t / cfg.tau_psi)
+        F = motion_jacobian(model, np.array([px[k], py[k], 0.0, v, psi, w, a]), dt)
+        P = F @ P @ F.T + q
+        v_new = float(np.clip(v + a * dt, 0.0, cfg.v_max))
+        psi_new = psi + w * dt
+        if stationary:
+            px[k + 1], py[k + 1] = px[k], py[k]
+        else:
+            ds = 0.5 * (v + v_new) * dt
+            px[k + 1] = px[k] + ds * np.cos(psi + 0.5 * w * dt)
+            py[k + 1] = py[k] + ds * np.sin(psi + 0.5 * w * dt)
+        v, psi = v_new, psi_new
+        ppsi[k + 1], rad[k + 1] = psi, _radius(P, cfg.r_max)
+    return Hypothesis(1.0, px, py, ppsi, rad)

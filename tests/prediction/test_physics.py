@@ -1,0 +1,55 @@
+import numpy as np
+
+from hybrid_av.prediction.physics import PhysicsConfig, rollout_physics
+from hybrid_av.types import ObjectClass, ObjectState, TrackDetail
+
+CFG = PhysicsConfig()
+
+
+def detail(v=10.0, psi=0.0, w=0.0, a=0.0, mu=(1.0, 0.0, 0.0), cls=ObjectClass.CAR, x0=(0.0, 0.0)):
+    x = np.array([x0[0], x0[1], 0.0, v, psi, w, a])
+    P = np.diag([0.25, 0.25, 0.1, 0.5, 0.01, 0.01, 0.1])
+    obj = ObjectState(1, cls, x0[0], x0[1], 0.0, psi, 4.5, 1.8, 1.5, v * np.cos(psi), v * np.sin(psi))
+    return TrackDetail(obj, x, P, np.array(mu), 0.9, False)
+
+
+def test_straight_target_exact():
+    h = rollout_physics(detail(v=10.0, psi=0.3), CFG)
+    t = np.arange(31) * 0.1
+    np.testing.assert_allclose(h.x, 10 * t * np.cos(0.3), atol=1e-9)
+    np.testing.assert_allclose(h.y, 10 * t * np.sin(0.3), atol=1e-9)
+    np.testing.assert_allclose(h.psi, 0.3)
+    assert h.prob == 1.0
+
+
+def test_braking_never_reverses():
+    h = rollout_physics(detail(v=3.0, a=-6.0, mu=(0, 1, 0)), CFG)
+    assert np.all(np.diff(h.x) >= -1e-12)  # heading 0: x never decreases
+    assert h.x[-1] < 3.0 * 1.5  # stopped well short of constant velocity
+
+
+def test_turn_decays():
+    h = rollout_physics(detail(v=8.0, w=0.5, mu=(0, 0, 1)), CFG)
+    dpsi = np.diff(h.psi) / 0.1
+    assert dpsi[-1] < 0.2 * dpsi[0] + 1e-9 and dpsi[-1] > 0
+    assert h.psi[-1] - h.psi[0] < 2 * np.pi * 0.5  # no full circle in 3 s
+    assert h.psi[-1] - h.psi[0] < 0.5 * CFG.tau_psi + 1e-9  # bounded by w0*tau
+
+
+def test_radius_grows_monotonic():
+    h = rollout_physics(detail(w=0.2, a=-1.0, mu=(0, 0, 1)), CFG)
+    assert np.all(np.diff(h.radius) >= -1e-12)
+    assert h.radius[-1] > h.radius[0] and h.radius.max() <= CFG.r_max
+
+
+def test_stationary_stays():
+    h = rollout_physics(detail(v=0.1, psi=1.0, x0=(5.0, 2.0)), CFG)
+    np.testing.assert_allclose(h.x, 5.0)
+    np.testing.assert_allclose(h.y, 2.0)
+    assert h.radius[-1] > h.radius[0]
+
+
+def test_hypothesis_has_31_samples():
+    h = rollout_physics(detail(), CFG)
+    assert h.x.shape == h.y.shape == h.psi.shape == h.radius.shape == (31,)
+    assert rollout_physics(detail(), CFG, steps=10).x.shape == (11,)
