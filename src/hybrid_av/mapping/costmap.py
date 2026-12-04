@@ -32,7 +32,11 @@ def build_costmap(
     stamp=0.0,
 ):
     """`ground_z` NaN (column without ground points) falls back to `ego_ground_z`, the ego ground plane in odom.
-    `plan_corridor` bool, True inside the corridor, None = no lane layer. Height is voxel centre above ground_z."""
+    `plan_corridor` bool, True inside the corridor, None = no lane layer. Height is voxel centre above ground_z.
+    z_min and z_max are absolute heights in the odom frame.
+    Band trade-off: a 0.3 m obstacle is lethal at every ground offset; a 0.15 m kerb is lethal at about 25% of offsets
+    (the voxel overlaps the band). Overpass: an underside at 2.2 m is always lethal, 2.3 m at about 50% of offsets,
+    2.4 m or higher never."""
     L = grid.log_odds()
     res, nz = grid.res, L.shape[2]
     ix0, iy0, iz0 = (
@@ -42,7 +46,9 @@ def build_costmap(
     gz = np.where(np.isnan(ground_z), ego_ground_z, ground_z)
     h = zc[None, None, :] - gz[:, :, None]
     occ = L > OCC_THRESHOLD
-    obstacle = (occ & (h >= h_lo - _EPS) & (h <= h_hi)).any(2)
+    # a voxel counts when any part of it overlaps the band: fails on the safe side
+    # shortcut: the highest hit per column is not kept, so the voxel stands in for it; exact needs per-column max z
+    obstacle = (occ & (h + res / 2 >= h_lo - _EPS) & (h - res / 2 <= h_hi)).any(2)
     unknown = (np.abs(L) < UNKNOWN_BAND).all(2)
 
     # exact EDT; with no obstacle scipy returns garbage, so the distance is infinite

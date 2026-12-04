@@ -59,11 +59,25 @@ def test_bollard_cell_is_lethal():
     assert cell(build(commit(g, L)), 10.0, 0.0) == 254
 
 
-def test_lying_pedestrian_0p3_m_is_lethal():
-    # top hits at z = 0.29 fall in voxel [0.2, 0.4), centre 0.3 = h_lo: inside the band
-    g, L = scene()
-    put(L, 10.0, 0.0, 0.29)
-    assert cell(build(commit(g, L)), 10.0, 0.0) == 254
+def _lethal_rate(top):
+    """Share of 40 ground offsets across one voxel for which an object of height `top` is lethal."""
+    n = 0
+    for off in np.linspace(0, RES, 40, endpoint=False):
+        g, L = scene()
+        put(L, 10.0, 0.0, off + top - 1e-3)
+        n += cell(build(commit(g, L), ground=off), 10.0, 0.0) == 254
+    return n / 40
+
+
+def test_lying_pedestrian_0p3_m_is_lethal_at_every_ground_offset():
+    assert _lethal_rate(0.3) == 1.0
+
+
+def test_kerb_0p15_m_lethal_rate_is_at_most_30_percent():
+    """Known limit: a voxel stands in for the highest hit, so a 0.15 m kerb is lethal at about 25% of offsets."""
+    rate = _lethal_rate(0.15)
+    print(f"kerb_lethal_rate={rate}")
+    assert rate <= 0.30
 
 
 def test_inscribed_ring_value_253():
@@ -161,10 +175,10 @@ def test_column_without_ground_uses_ego_ground_plane():
 
 
 def test_height_is_above_local_ground():
-    # a 0.5 m-high voxel at absolute z 1.0 sits on ground at 0.5 (0 m above it): not an obstacle
+    # a voxel at absolute z 1.0 over ground at 0.95 is 0.05 m above it: not an obstacle
     g, L = scene()
     put(L, 10.0, 0.0, 1.0)
-    cm = build(commit(g, L), ground=0.9)
+    cm = build(commit(g, L), ground=0.95)
     assert cell(cm, 10.0, 0.0) < 253
 
 

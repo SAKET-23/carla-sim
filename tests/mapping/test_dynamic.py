@@ -128,9 +128,7 @@ def test_dynamic_removal_keeps_static_grid_clean():
         scan(g, walls, [])
     ghosts = swept & ~base.occupied()
     assert (g.occupied() & ghosts).sum() <= 0.02 * max(ghosts.sum(), 1)
-    assert (
-        not swept[:, 198:206].sum() or (swept & ~base.occupied()).sum() == 0
-    )  # the car never entered the map
+    assert ghosts.sum() == 0  # masked car points never marked any cell that the walls-only map leaves free
 
 
 def test_prefilter_matches_full_box_test():
