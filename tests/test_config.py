@@ -18,6 +18,7 @@ from hybrid_av.mpc.nmpc import NMPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.rl.ppo import PPOConfig
 from hybrid_av.rl.reward import RewardConfig
+from hybrid_av.safety.fallback import FallbackConfig
 from hybrid_av.tracking.tracker import TrackerConfig
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
@@ -43,6 +44,7 @@ REGISTRY: list[tuple[type, str]] = [
     (PPOConfig, "configs/ppo/litesim_nominal.yaml"),
     (TrackerConfig, "configs/tracking/default.yaml"),
     (WeightSpaceConfig, "configs/weightspace/default.yaml"),
+    (FallbackConfig, "configs/safety/fallback.yaml"),
 ]
 
 

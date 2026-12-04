@@ -1,0 +1,24 @@
+{
+ "pure_pursuit": {
+  "cases": 40,
+  "max_cross_track_m": 4.537697206815159,
+  "worst_case": "sbend100/mu1.0/v20.0",
+  "rmse_m": 0.7475937576395809,
+  "steer_jerk_rms": 0.05903761898889366,
+  "max_ay_over_mu_g": 1.0433536111632131,
+  "lane_departures": 10,
+  "min_l2_ticks": 101
+ },
+ "stanley": {
+  "cases": 40,
+  "max_cross_track_m": 3.532164393739025,
+  "worst_case": "arc100/mu1.0/v20.0",
+  "rmse_m": 0.7716543487325662,
+  "steer_jerk_rms": 0.3486185970030581,
+  "max_ay_over_mu_g": 0.871020453881663,
+  "lane_departures": 10,
+  "min_l2_ticks": 101
+ },
+ "winner": "stanley",
+ "bar_max_cross_track_m": 1.0
+}

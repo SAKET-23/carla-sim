@@ -184,6 +184,10 @@ class BicycleNMPC:
         self._u_applied = np.zeros(2)  # [delta, ax] commanded last tick
         self._warm: np.ndarray | None = None
 
+    def notify_applied(self, control: Control) -> None:
+        """A fallback level commanded `control`: the next solve starts from it (the IPOPT warm start has no input to overwrite)."""
+        self._u_applied = np.array([control.delta, control.ax])
+
     def solve(
         self,
         ego: EgoState,

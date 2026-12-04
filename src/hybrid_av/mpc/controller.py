@@ -151,6 +151,12 @@ class BicycleMPC:
             tuple[int, int], np.ndarray
         ] = {}  # (track, hypothesis) -> world (x, y) of the stop line
 
+    def notify_applied(self, control: Control) -> None:
+        """A fallback level, not this controller, commanded `control`: continue (slew limit, R_delta) from it."""
+        self._u_applied = np.array([control.delta, control.ax])
+        if self._plan_u is not None:
+            self._plan_u[0] = self._u_applied
+
     def _hold_yield_lines(self, specs: list[ConstraintSpec], ref: Reference) -> list[ConstraintSpec]:
         """Keep the stop point of a yield spec the ego is inside, in world coordinates (the s origin can shift on replan), never behind the ego."""
         held, out = {}, []
