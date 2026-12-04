@@ -1,0 +1,70 @@
+import numpy as np
+
+from hybrid_av.mapping.ground import segment_ground
+
+NRING, NAZ = 16, 180
+H = 1.7  # sensor height above ground
+
+
+def scene(slope_deg=0.0, kerb_at=None, kerb_h=0.15, wall_at=None):
+    """Ring r hits flat ground at range 3 + 0.5 r (ring index grows with range)."""
+    az = np.linspace(-np.pi, np.pi, NAZ, endpoint=False)
+    pts, ring = [], []
+    for r in range(NRING):
+        rng = 3.0 + 0.5 * r
+        z = -H + np.tan(np.radians(slope_deg)) * rng
+        if kerb_at is not None and rng >= kerb_at:
+            z += kerb_h
+        zz = np.full(NAZ, z)
+        pts.append(np.c_[rng * np.cos(az), rng * np.sin(az), zz])
+        ring.append(np.full(NAZ, r))
+    pts, ring = np.vstack(pts), np.concatenate(ring)
+    if wall_at is not None:  # vertical wall, one point per ring
+        n = np.arange(NRING)
+        w = np.c_[np.full(NRING, wall_at), np.zeros(NRING), -H + 0.3 + 0.2 * n]
+        pts, ring = np.vstack([pts, w]), np.concatenate([ring, n])
+    return pts, ring.astype(np.uint16)
+
+
+def test_flat_plane_all_ground():
+    p, r = scene()
+    assert segment_ground(p, r).all()
+
+
+def test_kerb_is_not_ground():
+    p, r = scene(kerb_at=6.0)
+    m = segment_ground(p, r)
+    rng = np.hypot(p[:, 0], p[:, 1])
+    assert m[rng < 5.9].all()
+    assert not m[rng > 5.9 + 0.2].any()
+
+
+def test_slope_10deg_is_ground():
+    p, r = scene(slope_deg=10.0)
+    assert segment_ground(p, r).all()
+
+
+def test_wall_not_ground():
+    p, r = scene(wall_at=6.25)
+    m = segment_ground(p, r)
+    n = len(p) - NRING
+    assert m[:n].all()
+    assert not m[n + 1 :].any()  # all wall points above the lowest are non-ground
+
+
+def test_without_ring_falls_back_to_grid_fit():
+    p, r = scene()
+    a, b = segment_ground(p, r), segment_ground(p, None)
+    assert abs(a.mean() - b.mean()) <= 0.02
+
+
+def test_empty_input_returns_empty_mask():
+    m = segment_ground(np.zeros((0, 3)), None)
+    assert m.shape == (0,) and m.dtype == bool
+    assert segment_ground(np.zeros((0, 3)), np.zeros(0, np.uint16)).shape == (0,)
+
+
+def test_ring_dtype_uint16_accepted():
+    p, r = scene()
+    assert r.dtype == np.uint16
+    assert segment_ground(p, r).all()
