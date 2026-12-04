@@ -1,0 +1,29 @@
+{
+ "experiment": "P3-E8",
+ "note": "narrow lane 3.0 m, parked car centre 1.9/2.1/2.4/2.7 m off the lane centre (seed % 4), seeds 0-19, frenet mode; slack share = share of ticks with corridor slack > 1e-3 m",
+ "margins": {
+  "0.0": {
+   "slack_corridor_share": 0.0,
+   "slack_corridor_max_m": 0.00012049243160897042,
+   "route_completion_mean": 0.7951062926152523,
+   "collisions": 0,
+   "outcome": "PASSED"
+  },
+  "0.2": {
+   "slack_corridor_share": 0.0,
+   "slack_corridor_max_m": 0.00012049243160897042,
+   "route_completion_mean": 0.7951062926152523,
+   "collisions": 0,
+   "outcome": "PASSED"
+  },
+  "0.5": {
+   "slack_corridor_share": 0.0,
+   "slack_corridor_max_m": 0.00012049243160897042,
+   "route_completion_mean": 0.7951062926152523,
+   "collisions": 0,
+   "outcome": "PASSED"
+  }
+ },
+ "chosen_margin": 0.2,
+ "decision": "0.2 kept: identical results at all three margins (offset candidates are at most 1.0 m and 3.0 m lane half-width minus margin is at least 1.0 m, so the bound never binds); the setup cannot separate them"
+}

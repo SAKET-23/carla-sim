@@ -105,8 +105,9 @@ def test_avoids_obstacle_on_path():
     from hybrid_av.types import ObjectClass, ObjectState
 
     # The 1 s horizon sees only 10 m at 10 m/s, less than the 11.1 m stopping distance at 4.5 m/s^2, so the MPC alone
-    # cannot avoid a static obstacle (formulation section 1: the reference generator anticipates; the half-plane has a
-    # fixed normal, no swerve). The reference therefore slows to a stop 6 m short of the obstacle, like the generator.
+    # cannot avoid a static obstacle (formulation section 1: the reference generator anticipates). The legacy half-plane
+    # normal is recomputed from the previous plan (planning-3 P3-C4); obstacle_rows="spec" fixes it. The reference
+    # therefore slows to a stop 6 m short of the obstacle, like the generator.
     obs = ObjectState(1, ObjectClass.CAR, 25.0, 0.0, 0.0, 0.0, 4.7, 1.9, 1.5, 0.0, 0.0)
 
     def ref_fn(e):

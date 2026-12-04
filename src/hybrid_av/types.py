@@ -6,6 +6,8 @@ from typing import Literal
 
 import numpy as np
 
+from hybrid_av.planning.route import Route
+
 
 class TrafficLightState(IntEnum):
     NONE = 0  # no light controlling the ego lane within 60 m
@@ -54,6 +56,7 @@ class ObjectState:
     ax: float = 0.0  # world frame acceleration, m/s² (0 if unknown)
     ay: float = 0.0
     pos_cov: np.ndarray | None = None  # 2x2 world-frame position covariance (None = ground truth)
+    yaw_rate: float = 0.0  # rad/s (0 if unknown)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,3 +106,114 @@ class PolicyAction:
     alpha_v: float  # [0.0, 1.2] speed-limit multiplier
     delta_y: float  # [-3.5, 3.5] m lateral offset from route centreline, left positive
     brake: float  # [0, 1]; >= 0.5 means emergency stop request
+
+
+# Planning types: contract is Plan/10-extension-l3l4/02-architecture.md section 3.
+
+
+@dataclass(frozen=True, slots=True)
+class LaneSegment:
+    id: int
+    road_id: int
+    lane_id: int
+    center: np.ndarray  # (M, 2) polyline, spacing <= 2 m
+    width: np.ndarray  # (M,)
+    speed_limit: float
+    lane_type: Literal["driving", "shoulder", "parking", "bidirectional"]
+    change_left: bool
+    change_right: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LanePlan:
+    segments: tuple[int, ...]  # LaneSegment ids, in order
+    route: Route  # stitched centre line
+    cues: tuple[
+        str, ...
+    ]  # per segment: follow | turn_left | turn_right | lane_change_left | lane_change_right | merge
+    goal: tuple[float, float]
+    windows: tuple[
+        tuple[float, float, int], ...
+    ]  # (s_start, s_end, lane_segment_id) lane-change windows on route arc length
+
+
+@dataclass(frozen=True, slots=True)
+class Maneuver:
+    state: str  # behaviour state name
+    target_lane: int  # LaneSegment id
+    v_target: float  # m/s
+    s_stop: float | None  # arc length on LanePlan.route, or None
+    allow_leave_lane: bool = False
+    s_deadline: float | None = None  # m of LanePlan.route arc length
+
+
+@dataclass(frozen=True, slots=True)
+class ConstraintSpec:
+    track_id: int
+    hypothesis: int
+    kind: Literal["yield", "keep_left", "keep_right"]
+    s_a: float  # yield: arc length the ego CG must not pass, in the measure of Reference.s
+    t_from: float  # s from LocalTrajectory.t0 (route mode: s from t_nodes[0])
+    t_to: float
+
+
+@dataclass(frozen=True, slots=True)
+class LocalTrajectory:
+    t: np.ndarray  # (K,) s from now, K = 41 at 0.1 s
+    x: np.ndarray
+    y: np.ndarray
+    psi: np.ndarray
+    v: np.ndarray
+    kappa: np.ndarray
+    a: np.ndarray
+    status: Literal["ok", "stop", "no_solution"]
+    cost: float
+    t0: float  # simulation time at which t[0] applies
+    d_left: np.ndarray  # (K,) signed lateral corridor bounds along the left normal, left positive
+    d_right: np.ndarray
+    specs: tuple[ConstraintSpec, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Corridor:
+    # built by the controller on its own node times; N+1 rows, row 0 unused; both sides stored as n.p <= c
+    n_left: np.ndarray  # (N+1, 2)
+    c_left: np.ndarray  # (N+1,)
+    n_right: np.ndarray
+    c_right: np.ndarray
+
+
+@dataclass(frozen=True, slots=True)
+class Hypothesis:
+    prob: float
+    x: np.ndarray  # (31,) at 0.1 s
+    y: np.ndarray
+    psi: np.ndarray
+    radius: np.ndarray  # (31,) inflation from covariance, m
+
+
+@dataclass(frozen=True, slots=True)
+class PredictedObject:
+    track_id: int
+    cls: ObjectClass
+    size: tuple[float, float, float]
+    hypotheses: tuple[Hypothesis, ...]  # up to 3
+
+
+@dataclass(frozen=True, slots=True)
+class Costmap:
+    cost: np.ndarray  # (H, W) uint8 0..254
+    dynamic: np.ndarray  # (H, W) bool
+    z_min: np.ndarray  # (H, W) float32, NaN = unknown
+    z_max: np.ndarray
+    res: float
+    origin: tuple[float, float]  # odom xy of cell (0,0) corner
+    stamp: float
+
+
+@dataclass(frozen=True, slots=True)
+class OddStatus:
+    inside: bool
+    violated: tuple[str, ...]
+    mu_est: float
+    loc_sigma: float

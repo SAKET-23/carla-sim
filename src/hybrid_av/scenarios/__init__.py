@@ -20,9 +20,16 @@ def load_config(family: str, overrides: dict | None) -> dict:
 
 
 def make_scenario(
-    family: Literal["nominal", "wet_curve", "merge_deadlock"], seed: int, overrides: dict | None = None
+    family: Literal["nominal", "wet_curve", "merge_deadlock", "cross_red"],
+    seed: int,
+    overrides: dict | None = None,
 ) -> Scenario:
-    from hybrid_av.scenarios import merge_deadlock, nominal, wet_curve
+    from hybrid_av.scenarios import cross_red, merge_deadlock, nominal, wet_curve
 
-    build = {"nominal": nominal, "wet_curve": wet_curve, "merge_deadlock": merge_deadlock}[family].build
+    build = {
+        "nominal": nominal,
+        "wet_curve": wet_curve,
+        "merge_deadlock": merge_deadlock,
+        "cross_red": cross_red,
+    }[family].build
     return build(seed, load_config(family, overrides))

@@ -17,6 +17,7 @@ from hybrid_av.eval.plots import plot_episode
 from hybrid_av.eval.recorder import Recorder, write_rig
 from hybrid_av.eval.runner import run_episode
 from hybrid_av.mpc.controller import MPCConfig
+from hybrid_av.planning.lattice import LatticeConfig
 from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.policy.io import load_policy, policy_hash
 from hybrid_av.policy.network import TorchPolicySource
@@ -86,7 +87,9 @@ class Measured:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--family", default="nominal", choices=["nominal", "wet_curve", "merge_deadlock"])
+    ap.add_argument(
+        "--family", default="nominal", choices=["nominal", "wet_curve", "merge_deadlock", "cross_red"]
+    )
     ap.add_argument("--seed", type=int, default=100000)
     ap.add_argument("--source", default="constant", help="constant | expert | policy:<path>")
     ap.add_argument("--out", type=Path, default=Path("runs"))
@@ -95,6 +98,18 @@ def main() -> None:
     ap.add_argument("--longitudinal-map", type=Path, help="LongitudinalMap YAML (default: the built-in map)")
     ap.add_argument(
         "--reference-config", type=Path, help="ReferenceConfig YAML (default: the built-in defaults)"
+    )
+    ap.add_argument("--mpc-config", type=Path, help="MPCConfig YAML (default: the built-in defaults)")
+    ap.add_argument(
+        "--planner",
+        choices=["route", "frenet"],
+        default="route",
+        help="route: reference from the route; frenet: lattice",
+    )
+    ap.add_argument(
+        "--lattice-config",
+        type=Path,
+        help="LatticeConfig YAML for --planner frenet (default: configs/planning/frenet.yaml)",
     )
     ap.add_argument("--town", help="CARLA town (overrides the scenario's)")
     ap.add_argument("--route-set", help="carla_routes.yaml set, e.g. town10hd (key <family>_<set>)")
@@ -139,8 +154,9 @@ def main() -> None:
         ap.error(f"unknown source {a.source!r}")
     params = VehicleParams.from_yaml(a.vehicle) if a.vehicle else VehicleParams()
     lm = LongitudinalMap.from_yaml(a.longitudinal_map) if a.longitudinal_map else LongitudinalMap()
-    mpc = MPCConfig()
+    mpc = load_dataclass(MPCConfig, a.mpc_config) if a.mpc_config else MPCConfig()
     ref = load_dataclass(ReferenceConfig, a.reference_config) if a.reference_config else ReferenceConfig()
+    lattice = load_dataclass(LatticeConfig, a.lattice_config or _ROOT / "configs/planning/frenet.yaml")
     sc = make_scenario(a.family, a.seed)
     if a.backend == "carla":
         sc = carla_scenario(sc, a.family, a.seed, a.town, a.route_set, a.route_index)
@@ -160,7 +176,7 @@ def main() -> None:
         sim = LiteSim(params, lm)
     sim = Measured(sim, a.ticks)
     try:
-        res = run_episode(sim, sc, AutonomyStack(params, lm, mpc, ref), source)
+        res = run_episode(sim, sc, AutonomyStack(params, lm, mpc, ref, a.planner, lattice), source)
         route = sim.route()
     finally:
         sim.close()
@@ -184,6 +200,7 @@ def main() -> None:
                 "source": a.source,
                 "backend": a.backend,
                 "policy_hash": phash,
+                "planner": a.planner,
             },
         },
         root=a.out,

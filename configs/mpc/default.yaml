@@ -22,3 +22,11 @@ eps_abs: 0.0001
 eps_rel: 0.0001
 time_limit: 0.0
 cold_start_time_factor: 4.0
+obstacle_rows: legacy
+w_slack_corridor: 10000.0
+use_corridor: false
+cbf_gamma: 0.0
+terminal_stop: false
+a_comfort: 3.0
+spec_prob_min: 0.15
+yield_slack_brake: 0.3

@@ -11,13 +11,14 @@ requires-python = "==3.10.*"
 dependencies = [
     "numpy>=1.26,<2",
     "scipy",
-    "osqp>=1.0",
+    "osqp>=1.1.0",
     "torch==2.14.1",
     "pyyaml",
     "gymnasium",
     "pydantic>=2",
     "matplotlib",
     "pillow",
+    "networkx",
 ]
 
 [project.optional-dependencies]

@@ -1,0 +1,650 @@
+{
+ "config": "configs/mpc/frenet.yaml",
+ "routes": [
+  {
+   "route": 0,
+   "heading_rmse_deg": 2.296851436874265,
+   "cross_track_rmse": 0.031951476437758475,
+   "steering_jerk_rms": 1.8112113865799278,
+   "fallback_ticks": 0,
+   "course_error_deg": 0.29271866207112157,
+   "route_completion": 1.0
+  },
+  {
+   "route": 1,
+   "heading_rmse_deg": 0.44582828553773984,
+   "cross_track_rmse": 0.007369462055317246,
+   "steering_jerk_rms": 0.255033266063285,
+   "fallback_ticks": 0,
+   "course_error_deg": 0.08615118651936375,
+   "route_completion": 1.0
+  },
+  {
+   "route": 2,
+   "heading_rmse_deg": 2.6441271732587004,
+   "cross_track_rmse": 0.05321870785426065,
+   "steering_jerk_rms": 1.163453946680162,
+   "fallback_ticks": 0,
+   "course_error_deg": 0.4768938711385383,
+   "route_completion": 1.0
+  },
+  {
+   "route": 3,
+   "heading_rmse_deg": 0.5494737160941108,
+   "cross_track_rmse": 0.012498558652364903,
+   "steering_jerk_rms": 0.33164081377841576,
+   "fallback_ticks": 0,
+   "course_error_deg": 0.11892594956999751,
+   "route_completion": 1.0
+  },
+  {
+   "route": 4,
+   "heading_rmse_deg": 2.7481667696677072,
+   "cross_track_rmse": 0.040512617597245254,
+   "steering_jerk_rms": 1.1106557623910902,
+   "fallback_ticks": 0,
+   "course_error_deg": 0.29055219330633664,
+   "route_completion": 1.0
+  }
+ ],
+ "default": [
+  {
+   "route": 0,
+   "heading_rmse_deg": 2.3300490416897173,
+   "cross_track_rmse": 0.030577466326361238,
+   "steering_jerk_rms": 4.010391199055155,
+   "fallback_ticks": 0,
+   "course_error_deg": 0.30890984122741716,
+   "route_completion": 1.0
+  },
+  {
+   "route": 1,
+   "heading_rmse_deg": 0.45008524841916314,
+   "cross_track_rmse": 0.006859510671645939,
+   "steering_jerk_rms": 0.3231688616995621,
+   "fallback_ticks": 0,
+   "course_error_deg": 0.08151709216662689,
+   "route_completion": 1.0
+  },
+  {
+   "route": 2,
+   "heading_rmse_deg": 2.6611639624627474,
+   "cross_track_rmse": 0.054584295589478346,
+   "steering_jerk_rms": 1.4507842131135862,
+   "fallback_ticks": 0,
+   "course_error_deg": 0.4804087059056187,
+   "route_completion": 1.0
+  },
+  {
+   "route": 3,
+   "heading_rmse_deg": 0.551310579831835,
+   "cross_track_rmse": 0.013032685546328087,
+   "steering_jerk_rms": 0.35319632981936794,
+   "fallback_ticks": 0,
+   "course_error_deg": 0.1210341510428578,
+   "route_completion": 1.0
+  },
+  {
+   "route": 4,
+   "heading_rmse_deg": 2.7672975685722463,
+   "cross_track_rmse": 0.04119965443378041,
+   "steering_jerk_rms": 1.2779508596724891,
+   "fallback_ticks": 0,
+   "course_error_deg": 0.2946101519425534,
+   "route_completion": 1.0
+  }
+ ],
+ "sweep": [
+  {
+   "w_psi": 10,
+   "R_delta0": 50,
+   "routes": [
+    {
+     "route": 0,
+     "heading_rmse_deg": 2.3300490416897173,
+     "cross_track_rmse": 0.030577466326361238,
+     "steering_jerk_rms": 4.010391199055155,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.30890984122741716,
+     "route_completion": 1.0
+    },
+    {
+     "route": 1,
+     "heading_rmse_deg": 0.45008524841916314,
+     "cross_track_rmse": 0.006859510671645939,
+     "steering_jerk_rms": 0.3231688616995621,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.08151709216662689,
+     "route_completion": 1.0
+    },
+    {
+     "route": 2,
+     "heading_rmse_deg": 2.6611639624627474,
+     "cross_track_rmse": 0.054584295589478346,
+     "steering_jerk_rms": 1.4507842131135862,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.4804087059056187,
+     "route_completion": 1.0
+    },
+    {
+     "route": 3,
+     "heading_rmse_deg": 0.551310579831835,
+     "cross_track_rmse": 0.013032685546328087,
+     "steering_jerk_rms": 0.35319632981936794,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.1210341510428578,
+     "route_completion": 1.0
+    },
+    {
+     "route": 4,
+     "heading_rmse_deg": 2.7672975685722463,
+     "cross_track_rmse": 0.04119965443378041,
+     "steering_jerk_rms": 1.2779508596724891,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.2946101519425534,
+     "route_completion": 1.0
+    }
+   ],
+   "heading_max_deg": 2.7672975685722463,
+   "cross_track_max": 0.054584295589478346,
+   "jerk_not_worse": true,
+   "feasible": true
+  },
+  {
+   "w_psi": 10,
+   "R_delta0": 100,
+   "routes": [
+    {
+     "route": 0,
+     "heading_rmse_deg": 2.328101277530465,
+     "cross_track_rmse": 0.028505554425671584,
+     "steering_jerk_rms": 2.525462064798371,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.323188886281127,
+     "route_completion": 1.0
+    },
+    {
+     "route": 1,
+     "heading_rmse_deg": 0.45092257672351277,
+     "cross_track_rmse": 0.006578893454092389,
+     "steering_jerk_rms": 0.2402070474144984,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.08407979145477243,
+     "route_completion": 1.0
+    },
+    {
+     "route": 2,
+     "heading_rmse_deg": 2.6626533750811703,
+     "cross_track_rmse": 0.05192940164602079,
+     "steering_jerk_rms": 1.0414190885534085,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.49394883432506076,
+     "route_completion": 1.0
+    },
+    {
+     "route": 3,
+     "heading_rmse_deg": 0.5532823240641878,
+     "cross_track_rmse": 0.01206096727422717,
+     "steering_jerk_rms": 0.25971082272949636,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.12266508184229342,
+     "route_completion": 1.0
+    },
+    {
+     "route": 4,
+     "heading_rmse_deg": 2.7703675322705674,
+     "cross_track_rmse": 0.03614420989746937,
+     "steering_jerk_rms": 0.9111547007503877,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.3025109119172555,
+     "route_completion": 1.0
+    }
+   ],
+   "heading_max_deg": 2.7703675322705674,
+   "cross_track_max": 0.05192940164602079,
+   "jerk_not_worse": true,
+   "feasible": true
+  },
+  {
+   "w_psi": 10,
+   "R_delta0": 200,
+   "routes": [
+    {
+     "route": 0,
+     "heading_rmse_deg": 2.3268272206185325,
+     "cross_track_rmse": 0.02885374306365974,
+     "steering_jerk_rms": 1.6313975173327628,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.3423834922017257,
+     "route_completion": 1.0
+    },
+    {
+     "route": 1,
+     "heading_rmse_deg": 0.4523133799903644,
+     "cross_track_rmse": 0.006401642573774395,
+     "steering_jerk_rms": 0.18905956176486624,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.08794467345470078,
+     "route_completion": 1.0
+    },
+    {
+     "route": 2,
+     "heading_rmse_deg": 2.6730258486205543,
+     "cross_track_rmse": 0.05083580757265782,
+     "steering_jerk_rms": 0.8111732991143284,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.5062329235843843,
+     "route_completion": 1.0
+    },
+    {
+     "route": 3,
+     "heading_rmse_deg": 0.5567408067576359,
+     "cross_track_rmse": 0.01144896273665744,
+     "steering_jerk_rms": 0.20256805665367167,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.1257011522770016,
+     "route_completion": 1.0
+    },
+    {
+     "route": 4,
+     "heading_rmse_deg": 2.7731318646887027,
+     "cross_track_rmse": 0.033848898105184495,
+     "steering_jerk_rms": 0.6558392557819192,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.3119241071359755,
+     "route_completion": 1.0
+    }
+   ],
+   "heading_max_deg": 2.7731318646887027,
+   "cross_track_max": 0.05083580757265782,
+   "jerk_not_worse": true,
+   "feasible": true
+  },
+  {
+   "w_psi": 20,
+   "R_delta0": 50,
+   "routes": [
+    {
+     "route": 0,
+     "heading_rmse_deg": 2.3181597258022104,
+     "cross_track_rmse": 0.033905151395069895,
+     "steering_jerk_rms": 3.421347601040793,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.29636480683306843,
+     "route_completion": 1.0
+    },
+    {
+     "route": 1,
+     "heading_rmse_deg": 0.4474902222323374,
+     "cross_track_rmse": 0.007335221827566848,
+     "steering_jerk_rms": 0.32167260006921405,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.08264641688275463,
+     "route_completion": 1.0
+    },
+    {
+     "route": 2,
+     "heading_rmse_deg": 2.6529414263670272,
+     "cross_track_rmse": 0.05585154030679423,
+     "steering_jerk_rms": 1.3921211740583381,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.4768689184728527,
+     "route_completion": 1.0
+    },
+    {
+     "route": 3,
+     "heading_rmse_deg": 0.5502943345810074,
+     "cross_track_rmse": 0.013548118708289763,
+     "steering_jerk_rms": 0.38197608976150516,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.11972861986978568,
+     "route_completion": 1.0
+    },
+    {
+     "route": 4,
+     "heading_rmse_deg": 2.7594583522158347,
+     "cross_track_rmse": 0.04429236384499313,
+     "steering_jerk_rms": 1.3866071870747454,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.28894615992060724,
+     "route_completion": 1.0
+    }
+   ],
+   "heading_max_deg": 2.7594583522158347,
+   "cross_track_max": 0.05585154030679423,
+   "jerk_not_worse": false,
+   "feasible": false
+  },
+  {
+   "w_psi": 20,
+   "R_delta0": 100,
+   "routes": [
+    {
+     "route": 0,
+     "heading_rmse_deg": 2.316684535274096,
+     "cross_track_rmse": 0.030084744866396458,
+     "steering_jerk_rms": 2.2587966479826638,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.3079492898225925,
+     "route_completion": 1.0
+    },
+    {
+     "route": 1,
+     "heading_rmse_deg": 0.44823794198356515,
+     "cross_track_rmse": 0.006995283018062788,
+     "steering_jerk_rms": 0.23582964710199228,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.08458781189584338,
+     "route_completion": 1.0
+    },
+    {
+     "route": 2,
+     "heading_rmse_deg": 2.6563747859220976,
+     "cross_track_rmse": 0.05226001291007333,
+     "steering_jerk_rms": 1.054266711152102,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.4838966812825268,
+     "route_completion": 1.0
+    },
+    {
+     "route": 3,
+     "heading_rmse_deg": 0.5518512111520077,
+     "cross_track_rmse": 0.012252337394723119,
+     "steering_jerk_rms": 0.28175429584096867,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.12025967352446827,
+     "route_completion": 1.0
+    },
+    {
+     "route": 4,
+     "heading_rmse_deg": 2.7611259130953067,
+     "cross_track_rmse": 0.03825170611344231,
+     "steering_jerk_rms": 0.9779473694819462,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.2940085819098319,
+     "route_completion": 1.0
+    }
+   ],
+   "heading_max_deg": 2.7611259130953067,
+   "cross_track_max": 0.05226001291007333,
+   "jerk_not_worse": true,
+   "feasible": true
+  },
+  {
+   "w_psi": 20,
+   "R_delta0": 200,
+   "routes": [
+    {
+     "route": 0,
+     "heading_rmse_deg": 2.3150233267480735,
+     "cross_track_rmse": 0.02883247157508539,
+     "steering_jerk_rms": 1.413442731925609,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.32494773357334183,
+     "route_completion": 1.0
+    },
+    {
+     "route": 1,
+     "heading_rmse_deg": 0.44990609625117317,
+     "cross_track_rmse": 0.0067035138695173534,
+     "steering_jerk_rms": 0.19110810638882977,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.08748757032109518,
+     "route_completion": 1.0
+    },
+    {
+     "route": 2,
+     "heading_rmse_deg": 2.6649151219126663,
+     "cross_track_rmse": 0.0501818563728214,
+     "steering_jerk_rms": 0.8356901047165215,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.4935825406783578,
+     "route_completion": 1.0
+    },
+    {
+     "route": 3,
+     "heading_rmse_deg": 0.5548364190377876,
+     "cross_track_rmse": 0.011370904904158733,
+     "steering_jerk_rms": 0.22283038644076125,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.12212369737269771,
+     "route_completion": 1.0
+    },
+    {
+     "route": 4,
+     "heading_rmse_deg": 2.7651429363089215,
+     "cross_track_rmse": 0.03442194713704766,
+     "steering_jerk_rms": 0.7010161264218825,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.3015042490985608,
+     "route_completion": 1.0
+    }
+   ],
+   "heading_max_deg": 2.7651429363089215,
+   "cross_track_max": 0.0501818563728214,
+   "jerk_not_worse": true,
+   "feasible": true
+  },
+  {
+   "w_psi": 40,
+   "R_delta0": 50,
+   "routes": [
+    {
+     "route": 0,
+     "heading_rmse_deg": 2.301722528762806,
+     "cross_track_rmse": 0.03727839777943588,
+     "steering_jerk_rms": 2.7598414293233184,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.28499903416550976,
+     "route_completion": 1.0
+    },
+    {
+     "route": 1,
+     "heading_rmse_deg": 0.4450946775332397,
+     "cross_track_rmse": 0.007717943870676817,
+     "steering_jerk_rms": 0.3499358855746312,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.0847666887684501,
+     "route_completion": 1.0
+    },
+    {
+     "route": 2,
+     "heading_rmse_deg": 2.6418928958993084,
+     "cross_track_rmse": 0.05784580788375216,
+     "steering_jerk_rms": 1.562464915027951,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.4746512849656558,
+     "route_completion": 1.0
+    },
+    {
+     "route": 3,
+     "heading_rmse_deg": 0.5482717140958466,
+     "cross_track_rmse": 0.01409072131972314,
+     "steering_jerk_rms": 0.45205881521024444,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.11975600222655435,
+     "route_completion": 1.0
+    },
+    {
+     "route": 4,
+     "heading_rmse_deg": 2.74606459973213,
+     "cross_track_rmse": 0.04778431461182662,
+     "steering_jerk_rms": 1.8298881759011367,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.2892302646058085,
+     "route_completion": 1.0
+    }
+   ],
+   "heading_max_deg": 2.74606459973213,
+   "cross_track_max": 0.05784580788375216,
+   "jerk_not_worse": false,
+   "feasible": false
+  },
+  {
+   "w_psi": 40,
+   "R_delta0": 100,
+   "routes": [
+    {
+     "route": 0,
+     "heading_rmse_deg": 2.296851436874265,
+     "cross_track_rmse": 0.031951476437758475,
+     "steering_jerk_rms": 1.8112113865799278,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.29271866207112157,
+     "route_completion": 1.0
+    },
+    {
+     "route": 1,
+     "heading_rmse_deg": 0.44582828553773984,
+     "cross_track_rmse": 0.007369462055317246,
+     "steering_jerk_rms": 0.255033266063285,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.08615118651936375,
+     "route_completion": 1.0
+    },
+    {
+     "route": 2,
+     "heading_rmse_deg": 2.6441271732587004,
+     "cross_track_rmse": 0.05321870785426065,
+     "steering_jerk_rms": 1.163453946680162,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.4768938711385383,
+     "route_completion": 1.0
+    },
+    {
+     "route": 3,
+     "heading_rmse_deg": 0.5494737160941108,
+     "cross_track_rmse": 0.012498558652364903,
+     "steering_jerk_rms": 0.33164081377841576,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.11892594956999751,
+     "route_completion": 1.0
+    },
+    {
+     "route": 4,
+     "heading_rmse_deg": 2.7481667696677072,
+     "cross_track_rmse": 0.040512617597245254,
+     "steering_jerk_rms": 1.1106557623910902,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.29055219330633664,
+     "route_completion": 1.0
+    }
+   ],
+   "heading_max_deg": 2.7481667696677072,
+   "cross_track_max": 0.05321870785426065,
+   "jerk_not_worse": true,
+   "feasible": true
+  },
+  {
+   "w_psi": 40,
+   "R_delta0": 200,
+   "routes": [
+    {
+     "route": 0,
+     "heading_rmse_deg": 2.294038680574562,
+     "cross_track_rmse": 0.028928387026938118,
+     "steering_jerk_rms": 1.2273448086981824,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.30519744937291454,
+     "route_completion": 1.0
+    },
+    {
+     "route": 1,
+     "heading_rmse_deg": 0.4470336726859507,
+     "cross_track_rmse": 0.006967111919457178,
+     "steering_jerk_rms": 0.20467116153340406,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.08789107712971117,
+     "route_completion": 1.0
+    },
+    {
+     "route": 2,
+     "heading_rmse_deg": 2.6481043585073323,
+     "cross_track_rmse": 0.049845742315024054,
+     "steering_jerk_rms": 0.934434658887208,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.48212211968251784,
+     "route_completion": 1.0
+    },
+    {
+     "route": 3,
+     "heading_rmse_deg": 0.5519250665172986,
+     "cross_track_rmse": 0.011299105917865418,
+     "steering_jerk_rms": 0.2625793449407608,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.11906540778285193,
+     "route_completion": 1.0
+    },
+    {
+     "route": 4,
+     "heading_rmse_deg": 2.751488744987552,
+     "cross_track_rmse": 0.034994758923663494,
+     "steering_jerk_rms": 0.7767306804120523,
+     "fallback_ticks": 0,
+     "course_error_deg": 0.2944832093828027,
+     "route_completion": 1.0
+    }
+   ],
+   "heading_max_deg": 2.751488744987552,
+   "cross_track_max": 0.049845742315024054,
+   "jerk_not_worse": true,
+   "feasible": true
+  }
+ ],
+ "chosen": {
+  "w_psi": 40,
+  "R_delta0": 100,
+  "routes": [
+   {
+    "route": 0,
+    "heading_rmse_deg": 2.296851436874265,
+    "cross_track_rmse": 0.031951476437758475,
+    "steering_jerk_rms": 1.8112113865799278,
+    "fallback_ticks": 0,
+    "course_error_deg": 0.29271866207112157,
+    "route_completion": 1.0
+   },
+   {
+    "route": 1,
+    "heading_rmse_deg": 0.44582828553773984,
+    "cross_track_rmse": 0.007369462055317246,
+    "steering_jerk_rms": 0.255033266063285,
+    "fallback_ticks": 0,
+    "course_error_deg": 0.08615118651936375,
+    "route_completion": 1.0
+   },
+   {
+    "route": 2,
+    "heading_rmse_deg": 2.6441271732587004,
+    "cross_track_rmse": 0.05321870785426065,
+    "steering_jerk_rms": 1.163453946680162,
+    "fallback_ticks": 0,
+    "course_error_deg": 0.4768938711385383,
+    "route_completion": 1.0
+   },
+   {
+    "route": 3,
+    "heading_rmse_deg": 0.5494737160941108,
+    "cross_track_rmse": 0.012498558652364903,
+    "steering_jerk_rms": 0.33164081377841576,
+    "fallback_ticks": 0,
+    "course_error_deg": 0.11892594956999751,
+    "route_completion": 1.0
+   },
+   {
+    "route": 4,
+    "heading_rmse_deg": 2.7481667696677072,
+    "cross_track_rmse": 0.040512617597245254,
+    "steering_jerk_rms": 1.1106557623910902,
+    "fallback_ticks": 0,
+    "course_error_deg": 0.29055219330633664,
+    "route_completion": 1.0
+   }
+  ],
+  "heading_max_deg": 2.7481667696677072,
+  "cross_track_max": 0.05321870785426065,
+  "jerk_not_worse": true,
+  "feasible": true
+ },
+ "decision": "Chosen w_psi=40, R_delta[0]=100 (smallest worst-route heading RMS among settings with jerk not worse than default on every route and cross-track < 0.12 m; the heading gain is 0.02 deg, i.e. none). Heading bar 1.5 deg NOT met on routes 0, 2, 4 (2.30, 2.64, 2.75). Cause: the heading error is the body sideslip beta = atan(vy/vx) (metric C2, metrics.md:17): a car on the line (cross-track ~0) must point beta away from the tangent, steady-state beta = kappa*(1.6 - 0.032 v^2) for the default VehicleParams, so no weight can remove it. Course error (psi + beta vs the tangent at the projected s, field course_error_deg, reported only) is 0.29 / 0.09 / 0.48 / 0.12 / 0.29 deg on routes 0-4. (An earlier reading, a reference lead of ~0.18 s x yaw rate, was wrong.) Jerk falls by 6-55 % on every route and is 0.3-1.8 rad/s^3 in LiteSim, versus 17-110 measured in CARLA (G2). 0.5 rad/s^3 is not a realistic bar for 20 Hz command differences: a third difference scales with dt^-3 = 8000, so white noise of only 14 microrad (0.0008 deg) on delta already gives 0.5 rad/s^3. Routes 0-4 here are nominal scenarios 0-4 (a proxy, not RouteBuilder routes with the carla_routes.yaml routes 0-4 curvature profile): this run does not speak to G2 issue 4 (CARLA route 3); Task B4 re-measures on real routes."
+}

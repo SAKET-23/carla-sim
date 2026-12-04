@@ -1,0 +1,206 @@
+{
+ "experiment": "C1-03",
+ "bars": "with the bound: gap >= 3 m at mu 1.0, 70 km/h; if without also passes, drop it",
+ "runs": [
+  {
+   "terminal_stop": false,
+   "v_kmh": 70,
+   "mu": 1.0,
+   "seed": 0,
+   "max_lateral": 2.9546098002565767e-20,
+   "gap": 2.066647349556945,
+   "collisions": 0,
+   "peak_decel": 4.500002268660801,
+   "slack_max": 1.1506253600434306e-05,
+   "yield_slack_after_settling": 1.99644273647816e-14,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_term0_mu1.0_s0.mp4"
+  },
+  {
+   "terminal_stop": false,
+   "v_kmh": 70,
+   "mu": 1.0,
+   "seed": 1,
+   "max_lateral": 1.540299553764386e-19,
+   "gap": 2.066804765040281,
+   "collisions": 0,
+   "peak_decel": 4.500056853137897,
+   "slack_max": 1.000822221967075e-05,
+   "yield_slack_after_settling": 9.124149109166916e-14,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_term0_mu1.0_s1.mp4"
+  },
+  {
+   "terminal_stop": false,
+   "v_kmh": 70,
+   "mu": 1.0,
+   "seed": 2,
+   "max_lateral": 2.2655750136202286e-19,
+   "gap": 2.0669381827706133,
+   "collisions": 0,
+   "peak_decel": 4.499995483929825,
+   "slack_max": 1.0013080339096111e-05,
+   "yield_slack_after_settling": -2.0921900886025518e-13,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_term0_mu1.0_s2.mp4"
+  },
+  {
+   "terminal_stop": false,
+   "v_kmh": 70,
+   "mu": 0.35,
+   "seed": 0,
+   "max_lateral": 2.9546098002565767e-20,
+   "gap": 1.9633307682779133,
+   "collisions": 0,
+   "peak_decel": 2.9185313616345083,
+   "slack_max": 0.00017373618559746794,
+   "yield_slack_after_settling": 5.622376772426305e-14,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_term0_mu0.35_s0.mp4"
+  },
+  {
+   "terminal_stop": false,
+   "v_kmh": 70,
+   "mu": 0.35,
+   "seed": 1,
+   "max_lateral": 0.00574499613879694,
+   "gap": 1.1725970289201442,
+   "collisions": 0,
+   "peak_decel": 2.9185775383960273,
+   "slack_max": 0.7158038105730812,
+   "yield_slack_after_settling": 1.2765368270322893e-07,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_term0_mu0.35_s1.mp4"
+  },
+  {
+   "terminal_stop": false,
+   "v_kmh": 70,
+   "mu": 0.35,
+   "seed": 2,
+   "max_lateral": 2.2655750136202286e-19,
+   "gap": 1.9070650032478014,
+   "collisions": 0,
+   "peak_decel": 2.918480239317981,
+   "slack_max": 7.231058381381719e-05,
+   "yield_slack_after_settling": 3.585512324924612e-14,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_term0_mu0.35_s2.mp4"
+  },
+  {
+   "terminal_stop": true,
+   "v_kmh": 70,
+   "mu": 1.0,
+   "seed": 0,
+   "max_lateral": 2.926992077099377e-20,
+   "gap": 2.0668003034153912,
+   "collisions": 0,
+   "peak_decel": 4.500000536554239,
+   "slack_max": 1.6062817773923102e-05,
+   "yield_slack_after_settling": -1.970050613393907e-13,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_term1_mu1.0_s0.mp4"
+  },
+  {
+   "terminal_stop": true,
+   "v_kmh": 70,
+   "mu": 1.0,
+   "seed": 1,
+   "max_lateral": 1.173669425613492e-19,
+   "gap": 2.0663812930287406,
+   "collisions": 0,
+   "peak_decel": 4.50001772254945,
+   "slack_max": 0.00011915198828858531,
+   "yield_slack_after_settling": 4.1197337140144e-14,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_term1_mu1.0_s1.mp4"
+  },
+  {
+   "terminal_stop": true,
+   "v_kmh": 70,
+   "mu": 1.0,
+   "seed": 2,
+   "max_lateral": 1.129749194767546e-19,
+   "gap": 1.9433596669039872,
+   "collisions": 0,
+   "peak_decel": 4.500005314265884,
+   "slack_max": 1.445111168870781e-05,
+   "yield_slack_after_settling": 1.320805506905925e-13,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_term1_mu1.0_s2.mp4"
+  },
+  {
+   "terminal_stop": true,
+   "v_kmh": 70,
+   "mu": 0.35,
+   "seed": 0,
+   "max_lateral": 2.9269920770995064e-20,
+   "gap": 1.8996409270955255,
+   "collisions": 0,
+   "peak_decel": 2.9184951184021872,
+   "slack_max": 0.000260730956024848,
+   "yield_slack_after_settling": 3.312694272323013e-14,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_term1_mu0.35_s0.mp4"
+  },
+  {
+   "terminal_stop": true,
+   "v_kmh": 70,
+   "mu": 0.35,
+   "seed": 1,
+   "max_lateral": 1.173669425613502e-19,
+   "gap": 1.9728198333445377,
+   "collisions": 0,
+   "peak_decel": 2.918577688091098,
+   "slack_max": 0.00013984128619755546,
+   "yield_slack_after_settling": 1.7271498257560227e-13,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_term1_mu0.35_s1.mp4"
+  },
+  {
+   "terminal_stop": true,
+   "v_kmh": 70,
+   "mu": 0.35,
+   "seed": 2,
+   "max_lateral": 1.129749194766184e-19,
+   "gap": 1.8838504778986973,
+   "collisions": 0,
+   "peak_decel": 2.9184804248051446,
+   "slack_max": 0.005488832949094222,
+   "yield_slack_after_settling": 3.03698050075892e-12,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_term1_mu0.35_s2.mp4"
+  }
+ ],
+ "supplementary_reference_ignores_car": [
+  {
+   "terminal_stop": false,
+   "mu": 1.0,
+   "gap": -405.3635494805729,
+   "collision": true,
+   "peak_decel": 4.50000439772605,
+   "final_speed": 19.452358249788208,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_plant_ctl_term0_mu1.0.mp4"
+  },
+  {
+   "terminal_stop": false,
+   "mu": 0.35,
+   "gap": -419.6601523798412,
+   "collision": true,
+   "peak_decel": 2.9184813960461717,
+   "final_speed": 19.44444444444315,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_plant_ctl_term0_mu0.35.mp4"
+  },
+  {
+   "terminal_stop": true,
+   "mu": 1.0,
+   "gap": 1.8241504168088838,
+   "collision": false,
+   "peak_decel": 4.50016010815343,
+   "final_speed": 0.00017000270987026065,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_plant_ctl_term1_mu1.0.mp4"
+  },
+  {
+   "terminal_stop": true,
+   "mu": 0.35,
+   "gap": -356.2115596597457,
+   "collision": true,
+   "peak_decel": 2.9184804652361844,
+   "final_speed": 19.44726463382762,
+   "video": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x2-planning/runs/videos/x2_a9b/c1_03_plant_ctl_term1_mu0.35.mp4"
+  }
+ ],
+ "summary": {
+  "with_bound_gap_pass": false,
+  "without_bound_gap_pass": false,
+  "gap_min_without": 1.1725970289201442,
+  "gap_min_with": 1.8838504778986973
+ }
+}
