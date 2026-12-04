@@ -141,3 +141,18 @@ def test_gate_outlier_box_does_not_birth_duplicate():
 def test_imm_results_unchanged_by_speed_work():
     ref = np.load(make_imm_reference.PATH)["rows"]
     np.testing.assert_allclose(make_imm_reference.replay(), ref, rtol=0, atol=1e-9)
+
+
+def test_coasting_track_does_not_take_new_car_2m_away():
+    tr = Tracker(TrackerConfig(filter="imm"), [FRONT])
+    for k in range(70):
+        tr.predict(k * 0.05)
+        if k < 40:
+            boxes = [Box3D(20.0, 0.0, 0.8, 4.5, 1.8, 1.6, 0.0, ObjectClass.CAR, 1.0)]
+        elif k < 46:  # 0.3 s dropout
+            boxes = []
+        else:  # a different car appears 2 m away
+            boxes = [Box3D(22.0, 0.0, 0.8, 4.5, 1.8, 1.6, 0.0, ObjectClass.CAR, 1.0)]
+        tr.update_boxes(k * 0.05, boxes, EGO)
+        if k == 48:  # 0.2 s after the new car appeared: a new, confirmed ID
+            assert [o.id for o in tr.tracks() if abs(o.x - 22.0) < 0.5] not in ([], [1])

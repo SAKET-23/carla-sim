@@ -283,14 +283,16 @@ class Tracker:
             costs(self._tracks, hi, xy_hi), cost_lo, cfg.gate_chi2, 0.5 * cfg.gate_chi2
         )
         # a true box just outside its own track's gate (1 % at gate_chi2) must not birth a duplicate:
-        # leftover tracks take leftover boxes inside a wider gate
-        free = [j for j in range(len(hi)) if j not in {j for _, j in m_hi}]
-        if unmatched and free:
-            c = costs([self._tracks[i] for i in unmatched], [hi[j] for j in free], xy_hi[free])
+        # confirmed tracks hit on the previous scan take leftover boxes inside a wider gate
+        used = {j for _, j in m_hi}
+        free = [j for j in range(len(hi)) if j not in used]
+        cand = [i for i in unmatched if self._tracks[i].confirmed and self._tracks[i].misses == 0]
+        if cand and free:
+            c = costs([self._tracks[i] for i in cand], [hi[j] for j in free], xy_hi[free])
             extra, _, _ = assign(c, 4 * cfg.gate_chi2)
-            m_hi += [(unmatched[a], free[b]) for a, b in extra]
-            hit = {a for a, _ in extra}
-            unmatched = [i for a, i in enumerate(unmatched) if a not in hit]
+            m_hi += [(cand[a], free[b]) for a, b in extra]
+            hit = {cand[a] for a, _ in extra}
+            unmatched = [i for i in unmatched if i not in hit]
         self._hit_many(
             [(self._tracks[i], hi[j], xy_hi[j], yaw_hi[j]) for i, j in m_hi]
             + [(self._tracks[i], lo[j], xy_lo[j], yaw_lo[j]) for i, j in m_lo],
