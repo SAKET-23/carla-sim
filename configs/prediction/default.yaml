@@ -22,5 +22,7 @@ lane:
   t_lc: 3.0
   max_sequences: 6
   p_drop: 0.05
+  yaw_gain: 2.0
+  yaw_clip: 0.5
   w: [-3.0, 1.0, 1.0, 0.5]
 t_blend: 1.5

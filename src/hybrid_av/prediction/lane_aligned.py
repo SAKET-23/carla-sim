@@ -8,7 +8,7 @@ from hybrid_av.prediction.pedestrian import RoadEdge
 from hybrid_av.prediction.physics import PhysicsConfig
 from hybrid_av.types import Hypothesis, TrackDetail
 
-_PHYS = PhysicsConfig()  # damped longitudinal profile shares the physics time constant
+_PHYS = PhysicsConfig()  # default for lane_hypotheses(physics=...): the profile shares the physics tau_a
 _MARGIN = 1.0  # m beyond the half lane width that still counts as matched
 _MAX_HEADING = np.radians(30.0)
 _R0, _R_SLOPE = 0.3, 0.4  # r_L(t) = r0 + c t, tuned in PRD-04
@@ -22,6 +22,8 @@ class LanePredConfig:
     t_lc: float = 3.0
     max_sequences: int = 6
     p_drop: float = 0.05
+    yaw_gain: float = 2.0  # junction branch score exp(yaw_gain * clip(yaw_rate) * turn sign), PRD-03 fits
+    yaw_clip: float = 0.5
     w: tuple[float, float, float, float] = (
         -3.0,
         1.0,
@@ -73,11 +75,11 @@ def _polyline(graph, chain: list[int]) -> np.ndarray:
     return pts[keep]
 
 
-def _speed_profile(v0: float, a0: float, vmax: float, steps: int, dt: float) -> np.ndarray:
+def _speed_profile(v0: float, a0: float, vmax: float, tau_a: float, steps: int, dt: float) -> np.ndarray:
     s = np.zeros(steps + 1)
     v = v0
     for k in range(steps):
-        v_new = float(np.clip(v + a0 * np.exp(-k * dt / _PHYS.tau_a) * dt, 0.0, vmax))
+        v_new = float(np.clip(v + a0 * np.exp(-k * dt / tau_a) * dt, 0.0, vmax))
         s[k + 1] = s[k] + 0.5 * (v + v_new) * dt
         v = v_new
     return s
@@ -107,7 +109,12 @@ def _path(
 
 
 def lane_hypotheses(
-    detail: TrackDetail, graph, cfg: LanePredConfig, steps: int = 30, dt: float = 0.1
+    detail: TrackDetail,
+    graph,
+    cfg: LanePredConfig,
+    steps: int = 30,
+    dt: float = 0.1,
+    physics: PhysicsConfig = _PHYS,
 ) -> list[Hypothesis]:
     o = detail.obj
     v = float(np.hypot(o.vx, o.vy))
@@ -129,7 +136,7 @@ def lane_hypotheses(
     length = vmax * steps * dt + 10.0
     n = np.array([-np.sin(head), np.cos(head)])
     rate = float(np.array([o.vx, o.vy]) @ n)
-    prof = _speed_profile(v, a0, vmax, steps, dt)
+    prof = _speed_profile(v, a0, vmax, physics.tau_a, steps, dt)
     radius = _R0 + _R_SLOPE * np.arange(steps + 1) * dt
 
     def hypo(chain, start, d, r, t0, tdrift, T):
@@ -139,13 +146,16 @@ def lane_hypotheses(
         turn = float(_wrap(ps[-1] - ps[0]))
         return Hypothesis(1.0, x, y, ps, radius), (np.sign(turn) if abs(turn) > 0.2 else 0.0)
 
+    # same-lane branches share 1 - sum(p_lc), so a lane change can exceed 0.5 (PRD-03's bar)
     scored: list[tuple[float, Hypothesis]] = []
     same = [
         hypo(c, True, d0, rate, 0.0, np.inf, cfg.t_conv)
         for c in _chains(graph, sid, s0, length, cfg.max_sequences)
     ]
-    wgt = np.array([np.exp(2.0 * np.clip(o.yaw_rate, -0.5, 0.5) * turn) for _, turn in same])
-    scored += [(float(w), h) for w, (h, _) in zip(wgt / wgt.sum(), same)]
+    wgt = np.array(
+        [np.exp(cfg.yaw_gain * np.clip(o.yaw_rate, -cfg.yaw_clip, cfg.yaw_clip) * turn) for _, turn in same]
+    )
+    keep_share = wgt / wgt.sum()
     for kind, allowed, sign in (
         ("lane_change_left", seg.change_left, 1.0),
         ("lane_change_right", seg.change_right, -1.0),
@@ -170,6 +180,8 @@ def lane_hypotheses(
                 for c in _chains(graph, nb, ns0, length, cfg.max_sequences)
             ]
             scored += [(float(p_lc) / len(lc), h) for h, _ in lc]
+    lane_keep = max(1.0 - sum(sc for sc, _ in scored), 0.0)
+    scored += [(lane_keep * float(w), h) for w, (h, _) in zip(keep_share, same)]
     total = sum(sc for sc, _ in scored)
     keep = sorted(((sc / total, h) for sc, h in scored if sc / total >= cfg.p_drop), key=lambda t: -t[0])[
         :_TOP

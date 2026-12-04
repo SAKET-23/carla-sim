@@ -3,6 +3,7 @@ import pytest
 
 from hybrid_av.planning.lane_graph import LaneGraph
 from hybrid_av.prediction.lane_aligned import LanePredConfig, lane_hypotheses
+from hybrid_av.prediction.physics import PhysicsConfig
 from hybrid_av.types import ObjectClass, ObjectState, TrackDetail
 
 from .stub_graph import arc, line, stub_graph_from_polylines
@@ -112,3 +113,25 @@ def test_straight_lane_speed_profile(graph):
     h = hs[0]
     assert len(h.x) == 31 and h.radius[0] == pytest.approx(0.3) and h.radius[-1] > h.radius[0]
     assert np.hypot(h.x[-1] - h.x[0], h.y[-1] - h.y[0]) == pytest.approx(30.0, abs=1.0)
+
+
+def test_lane_change_probability_can_exceed_one_half():
+    cfg = LanePredConfig(w=(float(np.log(4.0)), 0.0, 0.0, 0.0))  # p_lc = 0.8
+    hs = lane_hypotheses(car(y=0.9, vlat=1.2), two_lanes(True), cfg)  # lane change reaches the neighbour
+    assert max(h.prob for h in hs if h.y[-1] > 2.0) == pytest.approx(0.8)
+
+
+def test_yaw_rate_gain_is_configurable():
+    hs = lane_hypotheses(car(x=-20.0, w=0.4), fork_graph(), LanePredConfig(yaw_gain=0.0))
+    assert max(h.prob for h in hs) - min(h.prob for h in hs) < 1e-9
+
+
+def test_tau_a_comes_from_the_physics_config():
+    d = car()
+    from dataclasses import replace
+
+    d = replace(d, obj=replace(d.obj, ax=-3.0))
+    g = stub_graph_from_polylines([line(0, 0, 300, 0)])
+    slow = lane_hypotheses(d, g, CFG, physics=PhysicsConfig(tau_a=3.0))[0]
+    fast = lane_hypotheses(d, g, CFG, physics=PhysicsConfig(tau_a=0.5))[0]
+    assert slow.x[-1] < fast.x[-1] - 1.0

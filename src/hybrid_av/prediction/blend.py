@@ -45,6 +45,6 @@ def predict_object(detail: TrackDetail, graph, cfg: PredictionConfig) -> Predict
             detail, None if graph is None else road_edge_from_graph(graph), cfg.pedestrian
         )
     else:
-        lanes = [] if graph is None else lane_hypotheses(detail, graph, cfg.lane)
+        lanes = [] if graph is None else lane_hypotheses(detail, graph, cfg.lane, physics=cfg.physics)
         hyps = blend(rollout_physics(detail, cfg.physics), lanes, cfg.t_blend)
     return PredictedObject(o.id, o.cls, (o.length, o.width, o.height), hyps)
