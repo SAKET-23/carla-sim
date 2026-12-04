@@ -214,9 +214,10 @@ def _sweep(family, seeds, overrides=None, planner="frenet"):
 @pytest.mark.slow
 @pytest.mark.xfail(
     strict=True,
-    reason="clearance min 0.98 m (bar 1.0), return to lane centre 31-56 m past the car, mean 43.3 (bar 40), 11 of 50 seeds "
-    "pass: the 3-4 s lattice trajectories (cheapest under w_d) start the return late; T_set [2, 2.5] returns in 33-35 m "
-    "with 1.7 m clearance (50/50) but breaks test_policy_alpha_v_scales_v_target... and the trajectory-age test. Bar unchanged.",
+    reason="clearance min 0.98 m (bar 1.0), return to lane centre 29.8-43.7 m past the car, mean 37.4 (bar 40), 26 of 50 "
+    "seeds pass: the 3-4 s lattice trajectories (cheapest under w_d) start the return late and the car is passed 0.02 m "
+    "too close on some seeds; T_set [2, 2.5] returned in 33-35 m with 1.7 m clearance but broke two other frenet tests. "
+    "Bar unchanged.",
 )
 def test_stopped_vehicle_free_lane_passes_with_1m_clearance_and_returns_within_40m():
     """P3-E7: 50 development seeds, ExpertPolicy, LiteSim."""
