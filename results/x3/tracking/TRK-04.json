@@ -1,0 +1,34 @@
+{
+ "n_seeds": 200,
+ "inflation_factor_nees_over_dof": 1.1247979919859357,
+ "pooled": {
+  "mean_nis": 1.938358609313771,
+  "mean_nees": 4.499191967943743,
+  "lo": 1.981355566244031,
+  "hi": 2.0187305384280148,
+  "share_inside_nis": 0.948659090909091,
+  "share_inside_nees": 0.8726590909090909
+ },
+ "checks": [
+  {
+   "name": "NIS: seeds with mean inside 95 % bounds",
+   "value": "0.91 (pooled mean 1.94, dof 2)",
+   "bar": ">= 0.90",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "NEES [x, y, v, psi]: seeds with mean inside 95 % bounds",
+   "value": "0.38 (pooled mean 4.50, dof 4)",
+   "bar": ">= 0.90",
+   "outcome": "FAILED",
+   "note": ""
+  }
+ ],
+ "data": "(a) TRK-02 data, tuned imm.yaml",
+ "decision": "covariance inflation factor suggested by pooled mean NEES / dof = 1.12 (not applied: the tracker has no inflation knob)",
+ "exp": "TRK-04",
+ "title": "NIS and NEES consistency",
+ "bar": "NIS and NEES inside the 95 % interval for 90 % of seeds",
+ "verdict": "fail"
+}

@@ -1,0 +1,72 @@
+{
+ "n_seeds": 200,
+ "variants": {
+  "legacy cv": {
+   "IDSW": 727,
+   "MOTA": 0.91162109375,
+   "IDF1": 0.7483164840236456,
+   "HOTA": 0.77521868728604
+  },
+  "imm coast 1.0, lost list 2 s (default)": {
+   "IDSW": 179,
+   "MOTA": 0.9040611979166667,
+   "IDF1": 0.9345944730576156,
+   "HOTA": 0.9000983110645371
+  },
+  "imm coast 1.0, lost list off": {
+   "IDSW": 267,
+   "MOTA": 0.9008229166666668,
+   "IDF1": 0.8942023215676234,
+   "HOTA": 0.8798775907173308
+  },
+  "imm coast 0.25, lost list 2 s": {
+   "IDSW": 204,
+   "MOTA": 0.9166080729166666,
+   "IDF1": 0.9273032058975365,
+   "HOTA": 0.8815513868826353
+  },
+  "imm coast 0.25, lost list off": {
+   "IDSW": 716,
+   "MOTA": 0.9124986979166667,
+   "IDF1": 0.7495711146555434,
+   "HOTA": 0.788755252887955
+  }
+ },
+ "checks": [
+  {
+   "name": "ID switches, default imm vs legacy (total over seeds)",
+   "value": "179 vs 727",
+   "bar": "imm < legacy",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "MOTA, default imm vs legacy (mean)",
+   "value": "0.9041 vs 0.9116",
+   "bar": "imm >= legacy",
+   "outcome": "FAILED",
+   "note": ""
+  },
+  {
+   "name": "lost list reduces ID switches (default coast 1.0)",
+   "value": "179 on vs 267 off",
+   "bar": "on < off",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "lost list reduces ID switches (coast 0.25, where tracks die in the 1 s occlusion)",
+   "value": "204 on vs 716 off",
+   "bar": "on < off",
+   "outcome": "PASSED",
+   "note": ""
+  }
+ ],
+ "data": "(a) 2-8 crossing targets (seed % 4), 10 % dropout, 1 s occlusion, clutter 0.5/scan",
+ "not_run": "greedy and BEV-IoU association variants are not implemented in the tracker (the plan ships them only if they win)",
+ "exp": "TRK-05",
+ "title": "Association and life cycle",
+ "bar": "fewer ID switches than today's tracker, MOTA not lower; lost list reduces switches",
+ "decision": "Association and life-cycle defaults stay as in A7. A MOTA below legacy is not isolated here; the TRK-10 dense scene shows the likely mechanism (a true box outside the 99 % gate births a duplicate while the old track coasts for coast_s).",
+ "verdict": "fail"
+}

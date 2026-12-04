@@ -1,0 +1,64 @@
+{
+ "n_seeds": 200,
+ "cfg": {
+  "q_v": 0.3,
+  "q_psi": 0.9,
+  "q_jerk": 1.0,
+  "q_psidd": 0.09,
+  "q_frozen": 0.0001,
+  "pi_diag": 0.95,
+  "pi_off": 0.025,
+  "dt_ref": 0.05,
+  "v_min": 0.5
+ },
+ "checks": [
+  {
+   "name": "turn speed RMSE imm vs cv (m/s)",
+   "value": "0.159 vs 0.640",
+   "bar": "imm < cv",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "brake speed RMSE imm vs cv (m/s)",
+   "value": "0.804 vs 0.924",
+   "bar": "imm < cv",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "straight speed RMSE imm / cv",
+   "value": "0.324 / 0.557 = 0.581",
+   "bar": "<= 1.05",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "mean mu in 1-4 s: CV dominant",
+   "value": "mu(CV,CA,CTRV) = [0.032, 0.665, 0.303]",
+   "bar": "CV highest",
+   "outcome": "FAILED",
+   "note": ""
+  },
+  {
+   "name": "mean mu in 5-8 s: CTRV dominant",
+   "value": "mu(CV,CA,CTRV) = [0.036, 0.2, 0.763]",
+   "bar": "CTRV highest",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "mean mu in 9-12 s: CA dominant",
+   "value": "mu(CV,CA,CTRV) = [0.047, 0.762, 0.192]",
+   "bar": "CA highest",
+   "outcome": "PASSED",
+   "note": ""
+  }
+ ],
+ "data": "(a) synthetic straight_turn_brake",
+ "exp": "TRK-02",
+ "title": "IMM vs CV on straight-turn-brake",
+ "bar": "speed RMSE IMM < CV in turn and brake, within 5 % on straight; mu switches",
+ "decision": "A failed 'CV dominant on the straight' is the A4 effect: with noise only on the free derivative, CA and CTRV position covariance grows slower than CV's, so they score higher on a straight. Bar reported as measured, not changed; the speed-RMSE bars are the keep-IMM decision.",
+ "verdict": "fail"
+}

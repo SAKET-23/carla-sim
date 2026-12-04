@@ -42,7 +42,7 @@ def _run_stb(seed, filt):
             "brake",
             marks=pytest.mark.xfail(
                 strict=True,
-                reason="imm 1.177 vs cv 0.906 m/s mean RMSE: untuned ImmConfig (q_jerk=4 gives 0.827); A8 tunes",
+                reason="imm 0.919 vs cv 0.906 m/s mean RMSE on seeds 0-19 with the TRK-03 config (200 seeds, TRK-02: 0.804 vs 0.924): 20-seed sample",
             ),
         ),
     ],

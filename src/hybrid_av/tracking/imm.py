@@ -116,15 +116,15 @@ MU_FLOOR = 1e-4
 
 @dataclass(frozen=True, slots=True)
 class ImmConfig:
-    """Starting values are our guess; Task A8 (TRK-03) replaces them."""
+    """Defaults are the TRK-03 grid optimum on synthetic seeds 0-99 (results/x3/tracking/TRK-03.md)."""
 
-    q_v: float = 1.0  # (m/s)^2/s, white-noise density
-    q_psi: float = 0.3  # rad^2/s
+    q_v: float = 0.3  # (m/s)^2/s, white-noise density
+    q_psi: float = 0.9  # rad^2/s
     q_jerk: float = 1.0  # (m/s^2)^2/s
-    q_psidd: float = 0.3  # (rad/s^2)^2/s
+    q_psidd: float = 0.09  # (rad/s^2)^2/s
     q_frozen: float = 1e-4  # variance per step
-    pi_diag: float = 0.9
-    pi_off: float = 0.05
+    pi_diag: float = 0.95
+    pi_off: float = 0.025
     dt_ref: float = 0.05
     v_min: float = 0.5
 

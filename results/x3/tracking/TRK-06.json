@@ -1,0 +1,61 @@
+{
+ "n_seeds": 200,
+ "modes": {
+  "off": {
+   "near": 0.8674180623369772,
+   "far": 1.0265085556902074,
+   "static": 0.7610637650385921
+  },
+  "plain": {
+   "near": 0.5177067852367003,
+   "far": 0.4198420054722719,
+   "static": 0.4322728080806847
+  },
+  "sigma": {
+   "near": 0.5196578048126281,
+   "far": 0.4229646505401982,
+   "static": 0.43187839400766237
+  },
+  "nopose": {
+   "near": 0.42292240735942727,
+   "far": 0.31632411952471984,
+   "static": 0.3074372212660125
+  }
+ },
+ "checks": [
+  {
+   "name": "speed RMSE beyond 30 m, radar on vs off (m/s)",
+   "value": "0.420 vs 1.027",
+   "bar": "on < off",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "speed RMSE beyond 30 m, radar + Sigma_ego vs off (m/s)",
+   "value": "0.423 vs 1.027",
+   "bar": "on < off",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "static-target speed RMSE, ego yaw rate 0.3, radar + Sigma_ego (m/s)",
+   "value": "0.432 (no Sigma_ego 0.432, radar off 0.761; without pose noise 0.307)",
+   "bar": "< 0.2",
+   "outcome": "FAILED",
+   "note": ""
+  },
+  {
+   "name": "Sigma_ego removes bias from pose error: static speed RMSE with vs without",
+   "value": "0.432 vs 0.432",
+   "bar": "with <= without",
+   "outcome": "THEORETICAL FAILURE",
+   "note": "pose noise here is i.i.d., so there is no bias for Sigma_ego to remove"
+  }
+ ],
+ "data": "(a) ego 10 m/s at 0.3 rad/s, pose noise 0.2 m, radar 0.25 m/s, +-60 deg radar, 3 static + 3 moving targets, 4 s",
+ "exp": "TRK-06",
+ "title": "Ego-compensated radar",
+ "bar": "radar lowers speed RMSE beyond 30 m; static-target speed error < 0.2 m/s",
+ "decision": "Radar is kept. The static-target bar is missed even without pose noise (see the check row): box noise of 0.3 m on a 4 s run limits the speed estimate, the radar update alone does not hold it below 0.2 m/s. Sigma_ego changes nothing measurable at 0.2 m pose noise.",
+ "verdict": "fail"
+}
