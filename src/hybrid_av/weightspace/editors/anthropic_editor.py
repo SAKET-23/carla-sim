@@ -166,6 +166,10 @@ def _summ(x, k: int = 16) -> dict:
 def _default_rollout_fn(cfg: WeightSpaceConfig) -> Callable[[CompactPolicy, str, int], dict]:
     if cfg.backend not in ("litesim", "carla"):
         raise ValueError(f"unknown backend {cfg.backend!r}")
+    if cfg.remote:
+        from hybrid_av.weightspace.ws_remote import remote_rollout_fn
+
+        return remote_rollout_fn(cfg)
     if cfg.backend == "carla" and not cfg.servers:
         raise ValueError("backend carla needs WeightSpaceConfig.servers (CARLA RPC ports)")
 
