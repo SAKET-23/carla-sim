@@ -13,7 +13,13 @@ from hybrid_av.perception.base import Box3D, RadarDetection
 from hybrid_av.tracking.association import assign, mahalanobis_cost
 from hybrid_av.tracking.ekf import cv_predict, update_position, update_radar
 from hybrid_av.tracking.imm import ImmConfig, ImmState, imm_combine, imm_predict, imm_update
-from hybrid_av.tracking.radar import RadarExtrinsic, compensated_range_rate, detection_to_base
+from hybrid_av.tracking.radar import (
+    RadarExtrinsic,
+    compensated_range_rate,
+    detection_to_base,
+    radar_h7,
+    radar_jacobian7,
+)
 from hybrid_av.types import EgoState, ObjectClass, ObjectState, TrackDetail
 
 __all__ = ["RadarExtrinsic", "Tracker", "TrackerConfig"]
@@ -44,6 +50,9 @@ class TrackerConfig:
     class_compat: tuple[tuple[str, str], ...] = (("CAR", "TRUCK"),)
     filter: Literal["cv", "imm"] = "cv"
     sigma_yaw: float = 0.15  # box yaw measurement sigma, rad (imm only)
+    radar_sigma_range: float = 0.5  # radar position gate, m (imm only)
+    radar_sigma_az: float = 0.1  # large on purpose: radar bearing is poor, rad (imm only)
+    radar_rr_gate: float = 3.0  # range-rate gate, sigmas (imm only)
 
 
 class _Track:
@@ -172,7 +181,69 @@ class Tracker:
             tr.imm, np.array([xy[0], xy[1], ref + d]), lambda s: s[[0, 1, 4]], lambda s: H, R, wrap=(2,)
         )
 
-    def update_radar(self, t: float, dets: Sequence[RadarDetection], ego: EgoState) -> None:
+    def _update_radar_imm(self, dets: Sequence[RadarDetection], ego: EgoState, ego_cov) -> None:
+        cfg = self.cfg
+        max_alt = math.radians(cfg.radar_max_altitude_deg)
+        groups: dict[int, list[tuple[float, np.ndarray]]] = {}
+        for det in dets:
+            ext = self._radars.get(det.sensor_id)
+            if ext is None or abs(det.altitude) > max_alt or not self._tracks:
+                continue
+            p = detection_to_base(det, ext)
+            if not cfg.radar_min_height <= p[2] <= cfg.radar_max_height:
+                continue
+            pw, sw = base_to_world(np.array([p[:2], [ext.x, ext.y]]), ego)
+            th = math.atan2(*(pw - sw)[::-1])
+            c, s = math.cos(th), math.sin(th)
+            rot = np.array([[c, -s], [s, c]])
+            Rp = rot @ np.diag([cfg.radar_sigma_range, det.depth * cfg.radar_sigma_az]) ** 2 @ rot.T
+            cost = mahalanobis_cost(
+                np.array([tr.pos for tr in self._tracks]),
+                np.array([tr.pos_cov for tr in self._tracks]),
+                pw[None],
+                Rp[None],
+            )[:, 0]
+            k = int(np.argmin(cost))
+            if cost[k] > cfg.gate_chi2:  # radar never births: an unmatched return is dropped
+                continue
+            tr, rr = self._tracks[k], compensated_range_rate(det, ext, ego)
+            if tr.imm is None:  # pedestrian: 4-state CV EKF
+                try:
+                    tr.x, tr.P, _ = update_radar(tr.x, tr.P, rr, sw, cfg.sigma_radar_rr**2)
+                except ValueError:
+                    pass
+                continue
+            x, P = imm_combine(tr.imm, self._imm_cfg.v_min)
+            try:
+                J = radar_jacobian7(x, sw)
+            except ValueError:  # track within 0.5 m of the radar
+                continue
+            S = float((J @ P @ J.T)[0, 0]) + cfg.sigma_radar_rr**2
+            if (rr - radar_h7(x, sw)) ** 2 > cfg.radar_rr_gate**2 * S:
+                continue
+            groups.setdefault(k, []).append((rr, sw))
+        for k, g in groups.items():
+            tr, sw = self._tracks[k], g[0][1]
+            rr = float(np.mean([r for r, _ in g]))  # several returns on one track make one update
+            x = imm_combine(tr.imm, self._imm_cfg.v_min)[0]
+            J = radar_jacobian7(x, sw)
+            R = cfg.sigma_radar_rr**2
+            if ego_cov is not None:  # ego pose error moves the track's world position: R += J_pos S J_pos'
+                Jp = J[:, :2]
+                R += float((Jp @ np.asarray(ego_cov)[:2, :2] @ Jp.T)[0, 0])
+            tr.imm = imm_update(
+                tr.imm,
+                np.array([rr]),
+                lambda s, sw=sw: np.array([radar_h7(s, sw)]),
+                lambda s, sw=sw: radar_jacobian7(s, sw),
+                np.array([[R]]),
+            )
+
+    def update_radar(
+        self, t: float, dets: Sequence[RadarDetection], ego: EgoState, ego_cov: np.ndarray | None = None
+    ) -> None:
+        if self.cfg.filter == "imm":
+            return self._update_radar_imm(dets, ego, ego_cov)
         cfg = self.cfg
         max_alt = math.radians(cfg.radar_max_altitude_deg)
         for det in dets:
@@ -188,8 +259,6 @@ class Tracker:
             if dists[k] > cfg.radar_gate_m:
                 continue
             tr = self._tracks[k]
-            if tr.imm is not None:  # the 7-state radar update is Task A6
-                continue
             try:
                 tr.x, tr.P, _ = update_radar(
                     tr.x, tr.P, compensated_range_rate(det, ext, ego), sw, cfg.sigma_radar_rr**2

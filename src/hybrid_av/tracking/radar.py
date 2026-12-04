@@ -41,3 +41,28 @@ def compensated_range_rate(det: RadarDetection, ext: RadarExtrinsic, ego: EgoSta
     a = ext.yaw + det.azimuth
     u = np.array([math.cos(a), math.sin(a)])
     return float(det.velocity / math.cos(det.altitude) + sensor_velocity_base(ext, ego) @ u)
+
+
+def _los7(x: np.ndarray, sensor_xy: np.ndarray) -> tuple[np.ndarray, float]:
+    d = x[:2] - sensor_xy
+    rho = float(np.hypot(*d))
+    if rho < 0.5:
+        raise ValueError(f"track {rho:.2f} m from the radar; cannot be associated")
+    return d, rho
+
+
+def radar_h7(x: np.ndarray, sensor_xy: np.ndarray) -> float:
+    """Range rate (away positive) of the 7-state: v cos(psi - theta), theta = bearing sensor to track."""
+    d, _ = _los7(x, sensor_xy)
+    return float(x[3] * math.cos(x[4] - math.atan2(d[1], d[0])))
+
+
+def radar_jacobian7(x: np.ndarray, sensor_xy: np.ndarray) -> np.ndarray:
+    """(1, 7) analytic Jacobian of `radar_h7`."""
+    d, rho = _los7(x, sensor_xy)
+    delta = x[4] - math.atan2(d[1], d[0])
+    vs = x[3] * math.sin(delta)
+    J = np.zeros((1, 7))
+    J[0, 0], J[0, 1] = vs * -d[1] / rho**2, vs * d[0] / rho**2
+    J[0, 3], J[0, 4] = math.cos(delta), -vs
+    return J
