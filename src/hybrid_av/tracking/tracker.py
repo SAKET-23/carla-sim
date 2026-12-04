@@ -225,6 +225,15 @@ class Tracker:
         m_hi, m_lo, unmatched = assign_two_stage(
             costs(self._tracks, hi, xy_hi), cost_lo, cfg.gate_chi2, 0.5 * cfg.gate_chi2
         )
+        # a true box just outside its own track's gate (1 % at gate_chi2) must not birth a duplicate:
+        # leftover tracks take leftover boxes inside a wider gate
+        free = [j for j in range(len(hi)) if j not in {j for _, j in m_hi}]
+        if unmatched and free:
+            c = costs([self._tracks[i] for i in unmatched], [hi[j] for j in free], xy_hi[free])
+            extra, _, _ = assign(c, 4 * cfg.gate_chi2)
+            m_hi += [(unmatched[a], free[b]) for a, b in extra]
+            hit = {a for a, _ in extra}
+            unmatched = [i for a, i in enumerate(unmatched) if a not in hit]
         for i, j in m_hi:
             self._hit_imm(self._tracks[i], hi[j], xy_hi[j], yaw_hi[j], t)
         for i, j in m_lo:

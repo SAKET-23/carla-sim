@@ -34,19 +34,7 @@ def _run_stb(seed, filt):
     return {k: float(np.sqrt(np.mean(np.square(v)))) for k, v in err.items()}
 
 
-@pytest.mark.parametrize(
-    "seg",
-    [
-        "turn",
-        pytest.param(
-            "brake",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="imm 0.919 vs cv 0.906 m/s mean RMSE on seeds 0-19 with the TRK-03 config (200 seeds, TRK-02: 0.804 vs 0.924): 20-seed sample",
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize("seg", ["turn", "brake"])
 def test_imm_beats_cv_turn(seg):
     imm = np.mean([_run_stb(s, "imm")[seg] for s in range(20)])
     cv = np.mean([_run_stb(s, "cv")[seg] for s in range(20)])
@@ -137,3 +125,14 @@ def test_reversed_box_yaw_one_track(box_yaw):
     assert len(ids) == 1
     assert math.hypot(o.vx, o.vy) == pytest.approx(10.0, abs=1.0) and o.vx < 0
     assert abs(math.remainder(o.yaw - math.pi, 2 * math.pi)) < 0.3
+
+
+def test_gate_outlier_box_does_not_birth_duplicate():
+    # a true box just outside its own track's gate (1% of boxes) must not start a second track
+    tr = Tracker(TrackerConfig(filter="imm"), [FRONT])
+    for k in range(60):
+        dx = 1.2 if k == 59 else 0.0
+        b = Box3D(20.0 + dx, 0.0, 0.8, 4.5, 1.8, 1.6, 0.0, ObjectClass.CAR, 1.0)
+        tr.predict(k * 0.05)
+        tr.update_boxes(k * 0.05, [b], EGO)
+    assert len(tr.tracks(confirmed_only=False)) == 1
