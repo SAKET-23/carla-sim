@@ -36,7 +36,24 @@ def test_kerb_is_not_ground():
     m = segment_ground(p, r)
     rng = np.hypot(p[:, 0], p[:, 1])
     assert m[rng < 5.9].all()
-    assert not m[rng > 5.9 + 0.2].any()
+    assert not m[np.abs(rng - 6.0) < 0.1].any()  # the kerb face (first point up the step)
+
+
+def test_pavement_beyond_kerb_is_ground():
+    p, r = scene(kerb_at=6.0)
+    m = segment_ground(p, r)
+    rng = np.hypot(p[:, 0], p[:, 1])
+    assert m[rng > 7.1].all()
+
+
+def test_slope_10deg_with_realistic_ring_spacing():
+    az = np.linspace(-np.pi, np.pi, NAZ, endpoint=False)
+    rng = np.cumsum(np.r_[3.0, 0.5 + 0.05 * np.arange(40) ** 1.2])  # >= 1 m near 20 m
+    assert np.diff(rng)[np.searchsorted(rng, 20.0)] >= 1.0
+    z = -H + np.tan(np.radians(10.0)) * rng
+    p = np.vstack([np.c_[d * np.cos(az), d * np.sin(az), np.full(NAZ, zz)] for d, zz in zip(rng, z)])
+    r = np.repeat(np.arange(len(rng)), NAZ).astype(np.uint16)
+    assert segment_ground(p, r).all()
 
 
 def test_slope_10deg_is_ground():
