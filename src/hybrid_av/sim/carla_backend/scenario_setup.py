@@ -317,6 +317,10 @@ class ActorDirector:
                 speed = math.hypot(vx, vy)
                 direction = carla.Vector3D(vx / speed, vy / speed, 0.0) if speed > 0 else carla.Vector3D()
                 walker.apply_control(carla.WalkerControl(direction, speed))
+            elif a.kind == "cut_in":
+                actor.set_target_velocity(
+                    carla.Vector3D(vx, vy, 0.0)
+                )  # velocity incl. the lateral blend, every tick
             elif a.kind == "lead":
                 p = a.params
                 # LiteSim timing: the hold starts when brake_to is reached, then the lead recovers to cruise

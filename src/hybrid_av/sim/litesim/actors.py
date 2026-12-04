@@ -57,6 +57,7 @@ class ActorManager:
         self._fired = set()  # (actor id, step index) of script steps already run
         self._onc = {}  # oncoming_stream id -> dict(next, spawns, n)
         self._cut = {}  # actor id -> s
+        self._cut_t = {}  # cut_in id -> blend start time set by a "cut_in" step
         self._cross = []  # per lane: dict(actor, dir, s, speed, next_spawn, spawns [(t, n)], n)
         for a in self.sc.actors:
             if a.kind == "lead":
@@ -96,6 +97,8 @@ class ActorManager:
             return self._lead[a.id][0]
         if a.kind == "idm_vehicle":
             return self._idm[a.id][0]
+        if a.kind == "cut_in":
+            return self._cut[a.id]
         if a.kind == "cross_stream":
             return self.sc.junction_s[int(a.params["junction_index"])][0] + a.params["path_offset"]
         return a.params["s"]
@@ -108,13 +111,15 @@ class ActorManager:
             for i, step in enumerate(a.script):
                 if (a.id, i) not in self._fired and fired(step.when, t, ego_s, ego.vx, conflict):
                     self._fired.add((a.id, i))  # a step runs once
-                    self._apply(a, step.action, step.params)
+                    self._apply(a, step.action, step.params, t)
 
-    def _apply(self, a: ScriptedActor, action: str, q: dict[str, float]) -> None:
+    def _apply(self, a: ScriptedActor, action: str, q: dict[str, float], t: float) -> None:
         if a.kind == "pedestrian_crossing" and action == "walk":
             self._ped[a.id][0] = True
             if "speed" in q:
                 self._walk_speed[a.id] = q["speed"]
+        elif a.kind == "cut_in" and action == "cut_in":
+            self._cut_t[a.id] = t
         elif a.kind == "lead" and action in ("brake", "stop", "go", "set_speed"):
             self._cmd[a.id] = {
                 "brake": (q.get("to", 0.0), q.get("decel", 4.0)),
@@ -168,7 +173,7 @@ class ActorManager:
             elif a.kind == "cut_in":  # constant speed; lateral offset ramps from its lane to the route lane
                 self._cut[a.id] += p["v"] * dt
                 lw = float(np.interp(self._cut[a.id], self.route.s, self.route.lane_width))
-                frac = min(max((te - p["t_cut"]) / p["t_lc"], 0.0), 1.0)
+                frac = min(max((te - self._cut_t.get(a.id, p["t_cut"])) / p["t_lc"], 0.0), 1.0)
                 x, y, psi, nx, ny = self._pose(self._cut[a.id], p["lane"] * lw * (1.0 - frac))
                 vl = (
                     -p["lane"] * lw / p["t_lc"] if 0.0 < frac < 1.0 else 0.0

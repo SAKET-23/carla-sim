@@ -245,3 +245,13 @@ def test_director_lead_braking_is_enforced_by_velocity(fake_carla):
         director.tick(0.05 * k, 0.0, EGO)
     vel = car.target_velocity  # 6 m/s^2 for 0.5 s from 8 m/s
     assert math.hypot(vel.x, vel.y) == pytest.approx(8.0 - 6.0 * 0.5, abs=0.1)
+
+
+def test_director_cut_in_is_velocity_driven_with_lateral_component(fake_carla):
+    cutter = ScriptedActor(7, ObjectClass.CAR, "cut_in", {"s0": 20.0, "v": 10.0, "lane": 1.0, "t_cut": 0.0, "t_lc": 2.0})  # fmt: skip
+    _, director = _director(fake_carla, cutter)
+    (car,) = director.spawn(EGO)
+    for k in range(1, 21):
+        director.tick(0.05 * k, 0.0, EGO)
+    vel = car.target_velocity  # library lateral speed -1.75 m/s (right) = CARLA +y after the flip
+    assert vel.x == pytest.approx(10.0) and vel.y == pytest.approx(1.75)

@@ -220,3 +220,26 @@ def test_oncoming_stream_flows_against_the_route():
     first = {o.id: o.x for o in objs}
     later = {o.id: o.x for o in m.step(0.05, 0.05, EGO, 0.0)}
     assert all(abs(later[i] - (x - 0.5)) < 1e-9 for i, x in first.items() if i in later)
+
+
+def _cutter(script=(), t_cut=1.0):
+    p = {"s0": 20.0, "v": 10.0, "lane": 1.0, "t_cut": t_cut, "t_lc": 2.0}
+    return ScriptedActor(7, ObjectClass.CAR, "cut_in", p, script)
+
+
+def test_cut_in_lateral_blend_2s():
+    m = _mgr((_cutter(),))
+    ys = [m.step(k * 0.05, 0.05, EGO, 0.0)[0] for k in range(80)]  # state at t = 0.05 ... 4.0
+    assert abs(ys[18].y - 3.5) < 1e-9  # t = 0.95: still in its lane (offset = lane width)
+    assert abs(ys[39].y - 1.75) < 1e-9  # t = 2.0, halfway through the 2 s blend
+    assert abs(ys[59].y) < 1e-9 and abs(ys[79].y) < 1e-9  # t = 3.0: in the route lane, stays
+    assert (
+        abs(ys[39].vy - (-1.75)) < 1e-9 and ys[59].vy == 0.0
+    )  # reported lateral speed = motion (-lw / t_lc)
+
+
+def test_cut_in_script_step_starts_the_blend():
+    step = ScriptStep(Trigger("time", 2.0), "cut_in", {})
+    m = _mgr((_cutter((step,), t_cut=99.0),))
+    ys = [m.step(k * 0.05, 0.05, EGO, 0.0)[0].y for k in range(120)]
+    assert abs(ys[39] - 3.5) < 1e-9 and abs(ys[59] - 1.75) < 1e-9 and abs(ys[79]) < 1e-9  # blend 2.0 -> 4.0 s
