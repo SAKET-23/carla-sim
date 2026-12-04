@@ -14,6 +14,7 @@ from hybrid_av.config import (
     seed_everything,
 )
 from hybrid_av.mpc.controller import MPCConfig
+from hybrid_av.mpc.nmpc import NMPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.rl.ppo import PPOConfig
 from hybrid_av.rl.reward import RewardConfig
@@ -36,6 +37,7 @@ REGISTRY: list[tuple[type, str]] = [
     (VehicleParams, "configs/vehicle/default.yaml"),
     (LongitudinalMap, "configs/vehicle/longitudinal_default.yaml"),
     (MPCConfig, "configs/mpc/default.yaml"),
+    (NMPCConfig, "configs/mpc/nmpc.yaml"),
     (ReferenceConfig, "configs/reference/default.yaml"),
     (RewardConfig, "configs/reward/default.yaml"),
     (PPOConfig, "configs/ppo/litesim_nominal.yaml"),
