@@ -13,6 +13,7 @@ from hybrid_av.config import (
     make_run_dir,
     seed_everything,
 )
+from hybrid_av.mapping.config import MappingConfig
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.prediction.blend import PredictionConfig
@@ -45,6 +46,7 @@ REGISTRY: list[tuple[type, str]] = [
     (WeightSpaceConfig, "configs/weightspace/default.yaml"),
     (ImmConfig, "configs/tracking/imm.yaml"),
     (PredictionConfig, "configs/prediction/default.yaml"),
+    (MappingConfig, "configs/mapping.yaml"),
 ]
 
 

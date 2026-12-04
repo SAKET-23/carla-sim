@@ -1,0 +1,140 @@
+"""Scrolling log-odds voxel grid (topics/mapping-1-online.md task 6).
+
+Storage is a ring buffer in all three axes: world cell (i, j, k) lives at (i % nx, j % ny, k % nz), so a scroll
+only clears the slabs that enter the window and copies nothing.
+"""
+
+import math
+
+import numpy as np
+
+_STEP = 0.35  # cells between free-space samples along a ray (shortcut: finer than 1 so corner cells are not skipped)
+_FLUSH = 1024  # updates between flushes of denormal-sized values (repeated decay would reach them)
+
+
+class VoxelGrid:
+    def __init__(
+        self,
+        size_xyz=(80.0, 80.0, 6.4),
+        res=0.2,
+        origin_z=-1.6,
+        l_occ=0.85,
+        l_free=-0.4,
+        l_min=-2.0,
+        l_max=3.5,
+        decay=0.98,
+    ):
+        self.res, self.origin_z, self.decay = res, origin_z, decay
+        self.l_occ, self.l_free, self.l_min, self.l_max = l_occ, l_free, l_min, l_max
+        self._n = tuple(round(s / res) for s in size_xyz)
+        self._L = np.zeros(self._n, np.float32)
+        # scratch: free cells of one update by window-local linear index; the pad absorbs a float32 sample that
+        # lands one cell past the window edge
+        self._F = np.zeros(self._L.size + self._n[1] * self._n[2] + self._n[2] + 1, bool)
+        self._i0 = self._window(0.0, 0.0, 0.0)  # world cell index of the window's low corner
+        self._updates = 0
+
+    def _window(self, x, y, z):
+        c = (x, y, z + self.origin_z)
+        return tuple(
+            math.floor(v / self.res + 0.5) - (n // 2 if a < 2 else 0)
+            for a, (v, n) in enumerate(zip(c, self._n, strict=True))
+        )
+
+    def scroll(self, ego_xyz):
+        """Move the window to follow the ego by whole cells in x, y and z; entering slabs are cleared."""
+        new = self._window(*ego_xyz)
+        d = [a - b for a, b in zip(new, self._i0, strict=True)]
+        if any(abs(v) >= n for v, n in zip(d, self._n, strict=True)):
+            self._L.fill(0.0)
+        else:
+            for ax, (v, n) in enumerate(zip(d, self._n, strict=True)):
+                if v:
+                    lo = self._i0[ax] + n if v > 0 else new[ax]
+                    self._L[(slice(None),) * ax + (np.arange(lo, lo + abs(v)) % n,)] = 0.0
+        self._i0 = new
+
+    def update(self, points_odom, origin_odom, hit_mask=None):
+        """Decay, carve free space from origin to every point, then add hits.
+
+        Points outside the window or not finite are dropped; with none left the update is a no-op (the map does not
+        age on an empty frame). hit_mask False: the ray still carves up to the point but no hit is added.
+        """
+        nx, ny, nz = self._n
+        pts = np.asarray(points_odom, np.float64).reshape(-1, 3)
+        lo = np.array(self._i0, np.float64) * self.res
+        p = (pts - lo) / self.res  # window-local cell coordinates
+        keep = ((p >= 0) & (p < (nx, ny, nz))).all(1)  # NaN and inf fail the comparison
+        if not keep.any():
+            return
+        hit = keep if hit_mask is None else keep & np.asarray(hit_mask, bool)
+        p, hit = p[keep], hit[keep]
+
+        self._L *= np.float32(self.decay)
+        self._updates += 1
+        if self._updates % _FLUSH == 0:
+            self._L[np.abs(self._L) < 1e-9] = 0.0
+
+        hit_lin = np.unique(self._lin(p[hit].astype(np.int32)))
+        o = (np.asarray(origin_odom, np.float64) - lo) / self.res
+        if ((o >= 0) & (o < (nx, ny, nz))).all():  # no origin in the window: no carving, hits only
+            self._carve(p, o)
+            self._F[hit_lin] = False  # a hit beats a free pass through the same cell
+        free = np.flatnonzero(self._F)
+        self._F[free] = False
+        free = free[free < self._L.size]
+        Lf = self._L.reshape(-1)
+        free, hit_lin = self._storage(free), self._storage(hit_lin)
+        Lf[free] = np.maximum(Lf[free] + np.float32(self.l_free), self.l_min)
+        Lf[hit_lin] = np.minimum(Lf[hit_lin] + np.float32(self.l_occ), self.l_max)
+
+    def _lin(self, c):
+        _, ny, nz = self._n
+        return (c[..., 0] * ny + c[..., 1]) * nz + c[..., 2]
+
+    def _storage(self, lin):
+        """Window-local linear index to ring-buffer linear index."""
+        nx, ny, nz = self._n
+        cx, rest = np.divmod(lin, ny * nz)
+        cy, cz = np.divmod(rest, nz)
+        i0 = self._i0
+        return (((cx + i0[0]) % nx) * ny + (cy + i0[1]) % ny) * nz + (cz + i0[2]) % nz
+
+    def _carve(self, p, o):
+        """Mark free cells into the scratch grid: one ray per endpoint cell, sampled from the origin up to that cell."""
+        _, ny, nz = self._n
+        end = p.astype(np.int32)
+        _, first = np.unique(self._lin(end), return_index=True)
+        v = p[first] - o
+        r = np.linalg.norm(v, axis=1)
+        ok = r > 1e-6
+        v, r = v[ok], r[ok]
+        cnt = np.floor(r / _STEP).astype(np.int64)  # samples at (k + 0.5) * _STEP, all before the end cell
+        by_len = np.argsort(-cnt)
+        cnt, v, r = cnt[by_len], v[by_len], r[by_len]
+        d = (v / r[:, None]).astype(np.float32)
+        inc = d * np.float32(_STEP)
+        pos = (o + 0.5 * _STEP * d).astype(np.float32)
+        px, py, pz = (np.ascontiguousarray(pos[:, a]) for a in range(3))
+        ix, iy, iz = (np.ascontiguousarray(inc[:, a]) for a in range(3))
+        alive = np.searchsorted(
+            -cnt, -np.arange(int(cnt[0]) if len(cnt) else 0)
+        )  # rays with more than k samples
+        F = self._F
+        for k, m in enumerate(alive):
+            F[
+                px[:m].astype(np.int32) * (ny * nz) + py[:m].astype(np.int32) * nz + pz[:m].astype(np.int32)
+            ] = True
+            px[:m] += ix[:m]
+            py[:m] += iy[:m]
+            pz[:m] += iz[:m]
+
+    def log_odds(self):
+        """float32 copy in window order (index 0 is the low corner)."""
+        return np.roll(self._L, tuple(-v for v in self._i0), axis=(0, 1, 2))
+
+    def occupied(self, threshold=0.4):
+        return self.log_odds() > threshold
+
+    def unknown(self, band=0.2):
+        return np.abs(self.log_odds()) < band
