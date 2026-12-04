@@ -69,31 +69,40 @@ def _step(model, x, dt):
     return out
 
 
+def _wrap(x):
+    x[_PSI] = (x[_PSI] + np.pi) % (2 * np.pi) - np.pi
+    return x
+
+
+def _block(q, dt, i, j):
+    """Continuous white-noise block on (i, j) = (state, its derivative), density q."""
+    return {(i, i): q * dt**3 / 3, (i, j): q * dt**2 / 2, (j, i): q * dt**2 / 2, (j, j): q * dt}
+
+
 def _predict(model, x, P, dt, noise, frozen, q_frozen):
     F = motion_jacobian(model, x, dt)
     for i in frozen:
         F[i] = 0.0
     Q = np.zeros((7, 7))
-    for i, var in noise.items():
-        Q[i, i] = var
+    for (i, j), var in noise.items():
+        Q[i, j] = var
     for i in frozen:
         Q[i, i] = q_frozen
-    return _step(model, x, dt), F @ P @ F.T + Q
+    P = F @ P @ F.T + Q
+    return _wrap(_step(model, x, dt)), 0.5 * (P + P.T)
 
 
 def cv7_predict(x, P, dt, q, q_frozen=Q_FROZEN):
-    """CV; q = (q_v, q_psi) white-noise densities on v and psi."""
+    """CV; q = (q_v, q_psi) white-noise densities, (m/s)^2/s and rad^2/s. q_frozen: variance per step."""
     q_v, q_psi = q
-    return _predict("cv", x, P, dt, {_V: (q_v * dt) ** 2, _PSI: (q_psi * dt) ** 2}, (_W, _A), q_frozen)
+    return _predict("cv", x, P, dt, {(_V, _V): q_v * dt, (_PSI, _PSI): q_psi * dt}, (_W, _A), q_frozen)
 
 
 def ca_predict(x, P, dt, q, q_frozen=Q_FROZEN):
-    """CA; q = q_jerk (white jerk density)."""
-    noise = {_A: (q * dt) ** 2, _V: (q * dt**2 / 2) ** 2}
-    return _predict("ca", x, P, dt, noise, (_W,), q_frozen)
+    """CA; q = q_jerk white-noise density, (m/s^2)^2/s, block on (v, a). q_frozen: variance per step."""
+    return _predict("ca", x, P, dt, _block(q, dt, _V, _A), (_W,), q_frozen)
 
 
 def ctrv_predict(x, P, dt, q, q_frozen=Q_FROZEN):
-    """CTRV; q = q_psidd (white yaw-acceleration density)."""
-    noise = {_W: (q * dt) ** 2, _PSI: (q * dt**2 / 2) ** 2}
-    return _predict("ctrv", x, P, dt, noise, (_A,), q_frozen)
+    """CTRV; q = q_psidd density, (rad/s^2)^2/s, block on (psi, psi_dot). q_frozen: variance per step."""
+    return _predict("ctrv", x, P, dt, _block(q, dt, _PSI, _W), (_A,), q_frozen)
