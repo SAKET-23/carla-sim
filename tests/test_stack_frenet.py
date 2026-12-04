@@ -201,6 +201,7 @@ def _episode(args):
     }
     if family == "stopped_vehicle":
         row.update(outcome(scn, tr), passed=pass_rule(res, scn))
+        row.update(overshoot=float(max(0.0, -tr["y"].min())), final_y=float(tr["y"][-1]))
     return row
 
 
@@ -214,10 +215,10 @@ def _sweep(family, seeds, overrides=None, planner="frenet"):
 @pytest.mark.slow
 @pytest.mark.xfail(
     strict=True,
-    reason="clearance min 0.98 m (bar 1.0), return to lane centre 29.8-43.7 m past the car, mean 37.4 (bar 40), 26 of 50 "
-    "seeds pass: the 3-4 s lattice trajectories (cheapest under w_d) start the return late and the car is passed 0.02 m "
-    "too close on some seeds; T_set [2, 2.5] returned in 33-35 m with 1.7 m clearance but broke two other frenet tests. "
-    "Bar unchanged.",
+    reason="clearance min 0.98 m (bar 1.0), return to lane centre 31.5-55.4 m past the car, mean 42.7 (bar 40), 11 of 50 "
+    "seeds pass, overshoot past the centre max 0.32 m: the 3-4 s lattice trajectories (cheapest under w_d) start the return "
+    "late and the car is passed 0.02 m too close on some seeds; T_set [2, 2.5] returned in 33-35 m with 1.7 m clearance "
+    "but broke two other frenet tests. Bar unchanged.",
 )
 def test_stopped_vehicle_free_lane_passes_with_1m_clearance_and_returns_within_40m():
     """P3-E7: 50 development seeds, ExpertPolicy, LiteSim."""
@@ -303,16 +304,20 @@ def test_overtake_override_only_for_the_object_being_overtaken():
     assert st._overtaking(a, feats(7)) == a  # a higher-priority state keeps the policy's brake
 
 
-def test_plan_starts_from_the_measured_state_once_the_ego_is_0p2m_off_the_plan_laterally():
-    r = RouteBuilder.straight(300, 13.89)
-    st = _stack(r)
-    o0 = _obs_on(r, s=10.0, vx=10.0)
-    st.act(o0, NOMINAL)  # plan at t0 = 0 along y = 0
-    ego = replace(o0.ego, t=0.1, x=11.0)
-    assert st._plan_start(replace(ego, y=0.1)).y == pytest.approx(
-        0.0, abs=0.02
-    )  # small error: on the plan (no weave)
-    assert st._plan_start(replace(ego, y=-0.3)).y == -0.3  # a persistent offset is seen and corrected
-    assert st._plan_start(replace(ego, x=11.0 + 1.0)).y == pytest.approx(
-        0.0, abs=0.02
-    )  # longitudinal lag is not
+@pytest.mark.slow
+def test_stopped_vehicle_free_lane_return_does_not_overshoot_the_lane_centre():
+    """Seed 7 returned to -1.6 m when the plan start was reset to the measured state in the middle of the return."""
+    r = _episode(("stopped_vehicle", 7, {"adjacent": "free"}, "frenet"))
+    assert r["overshoot"] < 0.3, r["overshoot"]
+
+
+@pytest.mark.slow
+@pytest.mark.xfail(
+    strict=True,
+    reason="seed 7 ends 0.16 m off the lane centre (bar 0.1; 50 seeds: up to 0.32): the plan is never replanned from the "
+    "measured state. Resetting the plan start to it (0.15 m lateral threshold, also gated on heading or on lane keeping) "
+    "fixes the offset but overshoots the return by 0.4-1.6 m, so it was removed. Bar unchanged.",
+)
+def test_stopped_vehicle_free_lane_ends_within_0p1m_of_the_lane_centre():
+    r = _episode(("stopped_vehicle", 7, {"adjacent": "free"}, "frenet"))
+    assert abs(r["final_y"]) < 0.1, r["final_y"]
