@@ -46,7 +46,9 @@ def at_fault(trace: dict, actor_id: int, delay_s: float = 0.2, a_max: float = 8.
     hit = [i for i in ids if not np.isnan(b := _box(trace, i, ic + 1, dt))[0] and obb_overlap(ego_c, b)]
     if actor_id not in hit:
         return False
-    if actor_id in trace.get("right_of_way_ids", ()):
+    if actor_id in trace.get("right_of_way_ids", ()) or actor_id in trace.get(
+        "occluder_ids", ()
+    ):  # parked: never hidden
         return bool(trace["vx"][ic] > 0.1)
     fv = dict(zip(trace["fv_ids"], trace["fv_t"], strict=True)).get(actor_id, np.nan)
     if np.isnan(fv):

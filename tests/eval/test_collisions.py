@@ -95,3 +95,11 @@ def test_rss_longitudinal_textbook():
     p = {"rho": 0.5, "a_max_accel": 3.0, "b_min": 4.0, "b_max": 8.0}
     d_min = 20 * 0.5 + 0.5 * 3 * 0.5**2 + (20 + 0.5 * 3) ** 2 / (2 * 4) - 20**2 / (2 * 8)  # 43.15625
     assert rss_longitudinal(20.0, 20.0, 50.0, p) == pytest.approx(50.0 - d_min)  # margin: gap - d_min
+
+
+def test_at_fault_striking_a_parked_actor():  # occluders have no first_visible_t but are never hidden
+    tr = _trace(5.0, 7.25, 30, fv=np.nan, code=3)
+    tr["occluder_ids"] = np.array([1])
+    assert at_fault(tr, 1) is True
+    tr["vx"][:] = 0.0  # ego already stationary
+    assert at_fault(tr, 1) is False
