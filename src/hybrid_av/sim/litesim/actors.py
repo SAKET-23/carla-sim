@@ -119,9 +119,21 @@ class ActorManager:
                 self._cut[a.id] += p["v"] * dt
                 lw = float(np.interp(self._cut[a.id], self.route.s, self.route.lane_width))
                 frac = min(max((te - p["t_cut"]) / p["t_lc"], 0.0), 1.0)
-                x, y, psi, _, _ = self._pose(self._cut[a.id], p["lane"] * lw * (1.0 - frac))
+                x, y, psi, nx, ny = self._pose(self._cut[a.id], p["lane"] * lw * (1.0 - frac))
+                vl = (
+                    -p["lane"] * lw / p["t_lc"] if 0.0 < frac < 1.0 else 0.0
+                )  # lateral speed along the left normal
                 out.append(
-                    self._obj(a.id, a.cls, x, y, psi, _CAR, p["v"] * math.cos(psi), p["v"] * math.sin(psi))
+                    self._obj(
+                        a.id,
+                        a.cls,
+                        x,
+                        y,
+                        psi,
+                        _CAR,
+                        p["v"] * math.cos(psi) + vl * nx,
+                        p["v"] * math.sin(psi) + vl * ny,
+                    )
                 )
             elif a.kind == "pedestrian_crossing":
                 st = self._ped[a.id]

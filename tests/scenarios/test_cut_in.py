@@ -25,3 +25,24 @@ def test_cut_in_pass_rule_detects_collision():
     assert pass_rule(ok) and not pass_rule(
         SimpleNamespace(infractions={"collision_vehicle": 1}, route_completion=1.0)
     )
+
+
+def test_cut_in_reports_lateral_velocity_during_the_lane_change():
+    from hybrid_av.sim.litesim.actors import ActorManager
+    from hybrid_av.types import EgoState
+
+    scn = make_scenario("cut_in", 3)
+    p, dt, ego = scn.actors[0].params, 0.05, EgoState(0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0)
+    am = ActorManager(scn, scn.route, np.random.default_rng(0))
+    t = 0.0
+    states = []
+    while t < p["t_cut"] + p["t_lc"] + 0.5:
+        (o,) = am.step(t, dt, ego, 0.0)
+        states.append((t + dt, o))
+        t += dt
+    n = 0
+    for (_, a), (te, b) in zip(states, states[1:]):
+        if p["t_cut"] + dt < te < p["t_cut"] + p["t_lc"]:  # mid lane change
+            n += 1
+            assert np.hypot((b.x - a.x) / dt - b.vx, (b.y - a.y) / dt - b.vy) < 0.05
+    assert n > 10
