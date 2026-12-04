@@ -56,6 +56,7 @@ def export_segmenter(cfg: dict, precision: str = "fp16") -> Path:
 def build_engines(det: dict, seg: dict, precision: str = "fp16") -> None:
     from hybrid_av.perception.build_engine import build_engine
     from hybrid_av.perception.pillars import PillarConfig
+    from hybrid_av.perception.trt_common import engine_path
 
     pc = PillarConfig.from_dict(det.get("pillars", {}))
     f = pc.max_points
@@ -64,8 +65,8 @@ def build_engines(det: dict, seg: dict, precision: str = "fp16") -> None:
         "coords": ((1, 2), (6000, 2), (pc.max_pillars, 2)),
         "num_points": ((1,), (6000,), (pc.max_pillars,)),
     }
-    build_engine(_onnx_path(det), Path(det["engine"]), fp16=precision == "fp16", profiles=profiles)
-    build_engine(_onnx_path(seg), Path(seg["engine"]), fp16=precision == "fp16")
+    build_engine(_onnx_path(det), engine_path(det), fp16=precision == "fp16", profiles=profiles)
+    build_engine(_onnx_path(seg), engine_path(seg), fp16=precision == "fp16")
 
 
 def main() -> None:
