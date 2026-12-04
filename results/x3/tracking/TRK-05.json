@@ -8,55 +8,55 @@
    "HOTA": 0.77521868728604
   },
   "imm coast 1.0, lost list 2 s (default)": {
-   "IDSW": 102,
-   "MOTA": 0.9547265625,
-   "IDF1": 0.9382370906049513,
-   "HOTA": 0.9141348269419004
+   "IDSW": 78,
+   "MOTA": 0.9585729166666667,
+   "IDF1": 0.9595470398529676,
+   "HOTA": 0.92705262883856
   },
   "imm coast 1.0, lost list off": {
-   "IDSW": 153,
-   "MOTA": 0.9540651041666667,
-   "IDF1": 0.9100445681028535,
-   "HOTA": 0.9003797163005228
+   "IDSW": 152,
+   "MOTA": 0.9573333333333334,
+   "IDF1": 0.9205393042459643,
+   "HOTA": 0.9077570750693548
   },
   "imm coast 0.25, lost list 2 s": {
-   "IDSW": 63,
-   "MOTA": 0.9289934895833334,
-   "IDF1": 0.9388235257019986,
-   "HOTA": 0.8934949474744479
+   "IDSW": 84,
+   "MOTA": 0.92681640625,
+   "IDF1": 0.9351885166795181,
+   "HOTA": 0.890141989865196
   },
   "imm coast 0.25, lost list off": {
-   "IDSW": 514,
-   "MOTA": 0.9261549479166666,
-   "IDF1": 0.7586167697122037,
-   "HOTA": 0.7998128931735599
+   "IDSW": 545,
+   "MOTA": 0.9230729166666667,
+   "IDF1": 0.756582970085297,
+   "HOTA": 0.7969234216897177
   }
  },
  "checks": [
   {
    "name": "ID switches, default imm vs legacy (total over seeds)",
-   "value": "102 vs 727",
+   "value": "78 vs 727",
    "bar": "imm < legacy",
    "outcome": "PASSED",
    "note": ""
   },
   {
    "name": "MOTA, default imm vs legacy (mean)",
-   "value": "0.9547 vs 0.9116",
+   "value": "0.9586 vs 0.9116",
    "bar": "imm >= legacy",
    "outcome": "PASSED",
    "note": ""
   },
   {
    "name": "lost list reduces ID switches (default coast 1.0)",
-   "value": "102 on vs 153 off",
+   "value": "78 on vs 152 off",
    "bar": "on < off",
    "outcome": "PASSED",
    "note": ""
   },
   {
    "name": "lost list reduces ID switches (coast 0.25, where tracks die in the 1 s occlusion)",
-   "value": "63 on vs 514 off",
+   "value": "84 on vs 545 off",
    "bar": "on < off",
    "outcome": "PASSED",
    "note": ""

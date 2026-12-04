@@ -1,32 +1,32 @@
 {
  "timing": {
   "cv": {
-   "p50_ms": 3.731249482370913,
-   "p99_ms": 3.9598550484515718,
+   "p50_ms": 3.813896037172526,
+   "p99_ms": 14.22835967037823,
    "tracks": 54
   },
   "imm": {
-   "p50_ms": 3.167874994687736,
-   "p99_ms": 3.4085004008375104,
-   "tracks": 74
+   "p50_ms": 2.975770505145192,
+   "p99_ms": 3.1779583997558802,
+   "tracks": 65
   },
   "imm0": {
-   "p50_ms": 2.2687079617753625,
-   "p99_ms": 2.5470850430428977,
+   "p50_ms": 2.203896001446992,
+   "p99_ms": 2.3485310981050125,
    "tracks": 50
   }
  },
  "checks": [
   {
    "name": "tracker p99, filter imm, 50 targets + 10 clutter boxes + 20 radar returns (ms, Mac, one process)",
-   "value": "3.41 (p50 3.17, 74 confirmed tracks: clutter ghosts)",
+   "value": "3.18 (p50 2.98, 65 confirmed tracks, 50 targets)",
    "bar": "< 3",
    "outcome": "FAILED",
-   "note": "legacy cv p99 3.96 ms"
+   "note": "legacy cv p99 14.23 ms"
   },
   {
    "name": "tracker p99, filter imm, exactly 50 boxes on 50 targets + 20 radar returns (ms)",
-   "value": "2.55 (p50 2.27, 50 tracks)",
+   "value": "2.35 (p50 2.20, 50 tracks)",
    "bar": "< 3",
    "outcome": "PASSED",
    "note": ""
@@ -36,6 +36,6 @@
  "exp": "TRK-10",
  "title": "Runtime",
  "bar": "tracker p99 < 3 ms for 50 tracks",
- "decision": "Speed work: batched IMM predict/update/combine, cached pi_at. The exact-50-box scene is inside the bar; with 10 clutter boxes per scan p99 stays above it (legacy cv also does) and the extra confirmed tracks are clutter ghosts. Timings were taken on a Mac that may be shared with other jobs.",
+ "decision": "Speed work: batched IMM predict/update/combine, cached pi_at. The exact-50-box scene is inside the bar; with 10 clutter boxes per scan p99 stays above it (legacy cv also does). Clutter boxes have score 0.9 (> min_score 0.4), so they birth tentative tracks by design; part of the excess confirmed tracks (about 15 above 50) are ghosts that absorb later clutter boxes, the rest is not explained (some are near-duplicates of real targets). Timings were taken on a Mac that may be shared with other jobs.",
  "verdict": "fail"
 }

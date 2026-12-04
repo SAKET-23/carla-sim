@@ -872,7 +872,7 @@ def trk10(seeds, plots, jobs=1) -> dict:
     cks = [
         check(
             "tracker p99, filter imm, 50 targets + 10 clutter boxes + 20 radar returns (ms, Mac, one process)",
-            f"{res['imm']['p99_ms']:.2f} (p50 {res['imm']['p50_ms']:.2f}, {res['imm']['tracks']} confirmed tracks: clutter ghosts)",
+            f"{res['imm']['p99_ms']:.2f} (p50 {res['imm']['p50_ms']:.2f}, {res['imm']['tracks']} confirmed tracks, 50 targets)",
             "< 3",
             res["imm"]["p99_ms"] < 3.0,
             f"legacy cv p99 {res['cv']['p99_ms']:.2f} ms",
@@ -935,7 +935,7 @@ NOTES = {
     "TRK-05": "Association and life-cycle defaults stay as in A7. After the duplicate-birth fix (a true box outside its track's 99 % gate used to birth a second track) MOTA is above legacy.",
     "TRK-06": "Radar is kept. The static-target bar is missed even without pose noise (see the check row): box noise of 0.3 m on a 4 s run limits the speed estimate, the radar update alone does not hold it below 0.2 m/s. Sigma_ego changes nothing measurable at 0.2 m pose noise.",
     "TRK-08": "Per-vehicle breakdown is in the plot; the lead-brake and the IDM car in the right lane while the ego overtakes it carry most of the error.",
-    "TRK-10": "Speed work: batched IMM predict/update/combine, cached pi_at. The exact-50-box scene is inside the bar; with 10 clutter boxes per scan p99 stays above it (legacy cv also does) and the extra confirmed tracks are clutter ghosts. Timings were taken on a Mac that may be shared with other jobs.",
+    "TRK-10": "Speed work: batched IMM predict/update/combine, cached pi_at. The exact-50-box scene is inside the bar; with 10 clutter boxes per scan p99 stays above it (legacy cv also does). Clutter boxes have score 0.9 (> min_score 0.4), so they birth tentative tracks by design; part of the excess confirmed tracks (about 15 above 50) are ghosts that absorb later clutter boxes, the rest is not explained (some are near-duplicates of real targets). Timings were taken on a Mac that may be shared with other jobs.",
 }
 
 
