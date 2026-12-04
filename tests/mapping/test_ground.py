@@ -85,3 +85,16 @@ def test_ring_dtype_uint16_accepted():
     p, r = scene()
     assert r.dtype == np.uint16
     assert segment_ground(p, r).all()
+
+
+def test_lying_pedestrian_top_is_not_ground():
+    az = np.linspace(-np.pi, np.pi, NAZ, endpoint=False)
+    rng = np.cumsum(np.r_[3.0, 0.5 + 0.05 * np.arange(40) ** 1.2])
+    on = (rng >= 8.0) & (rng <= 11.5)  # 0.3 m high, 3.5 m long object, rings 1.5 m apart
+    assert on.sum() >= 2
+    z = -H + 0.3 * on
+    p = np.vstack([np.c_[d * np.cos(az), d * np.sin(az), np.full(NAZ, zz)] for d, zz in zip(rng, z)])
+    r = np.repeat(np.arange(len(rng)), NAZ).astype(np.uint16)
+    m = segment_ground(p, r)
+    assert not m[np.repeat(on, NAZ)].any()
+    assert m[np.repeat(rng > 11.6, NAZ)].all()

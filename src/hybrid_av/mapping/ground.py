@@ -8,6 +8,7 @@ MAX_SLOPE = np.tan(np.radians(10.0))
 MAX_STEP = 0.15  # m rise allowed regardless of range gap
 SEED_BAND = 0.5  # m above the lowest point: a column's nearest point seeds ground only this low
 SAME_RING_TOL = 0.05  # m above the ring's lowest point still counts as ground
+KERB_STEP = 0.2  # m: largest step that re-acquires ground after an obstacle
 AZ_BINS = 360
 FALLBACK_RANGE_BIN = 1.0  # m; stands in for the ring index when `ring` is None
 
@@ -16,10 +17,10 @@ def segment_ground(points: np.ndarray, ring: np.ndarray | None) -> np.ndarray:
     """Bool (N,) ground mask for `points` (N, 3) in base_link.
 
     Per azimuth column the lowest point of each ring (or, without `ring`, of each 1 m range
-    bin: grid-fit fallback) is chained outward by range; the chain stays ground while the
-    a rep is ground if it is within max(0.15 m, tan(10 deg) * range gap) of the last ground rep
-    of its column, so a kerb is skipped and pavement beyond it is re-acquired. The first ground
-    rep must be near the cloud's lowest height. Other points are ground if within 5 cm of
+    bin: grid-fit fallback) is chained outward by range. A rep is ground if it is within
+    max(0.15 m, tan(10 deg) * range gap) of the last ground rep of its column; after a
+    non-ground rep only a kerb-sized step (<= 0.2 m) re-acquires ground, so an object's top
+    never does. The first ground rep must be near the cloud's lowest height. Other points are ground if within 5 cm of
     their ring's lowest point.
     """
     n = len(points)
@@ -53,14 +54,16 @@ def segment_ground(points: np.ndarray, ring: np.ndarray | None) -> np.ndarray:
     g = np.zeros(H.shape, dtype=bool)
     last_h = np.full(ncol, np.nan)  # height and range of the last ground rep per column
     last_r = np.full(ncol, np.nan)
+    prev_g = np.ones(ncol, dtype=bool)
     for k in range(H.shape[1]):
         hk, rk = H[:, k], R[:, k]
         dz = np.round(np.abs(hk - last_h), 6)
         allowed = np.round(MAX_SLOPE * (rk - last_r), 6)
-        near = (dz < MAX_STEP) | (dz <= allowed)
+        near = (dz < MAX_STEP) | ((dz <= allowed) & (prev_g | (dz <= KERB_STEP)))
         # a column without ground yet is seeded by a point near the cloud's lowest height
         gk = np.where(np.isnan(last_h), hk < low, near) & ~np.isnan(hk)
         g[:, k] = gk
+        prev_g = gk | np.isnan(hk)
         last_h = np.where(gk, hk, last_h)
         last_r = np.where(gk, rk, last_r)
     rep_ground = g[colid, rank]
