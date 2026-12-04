@@ -1,0 +1,59 @@
+"""At-fault collision rule (K-3): would braking at a_rule after a 0.2 s delay from first visibility have avoided contact?"""
+
+import numpy as np
+
+from hybrid_av.geometry import obb_overlap
+from hybrid_av.sim.litesim.rules import ego_box_offset
+from hybrid_av.vehicle.params import VehicleParams
+
+G = 9.81
+_P = VehicleParams()
+_DEFAULT_BOX = (_P.length, _P.width, ego_box_offset(_P))
+_COLLISION_CODES = (1, 2, 3)  # eval.runner.INFRACTION_KEYS: collision_pedestrian, _vehicle, _static
+
+
+def _box(trace: dict, i: int, k: int, dt: float) -> tuple[float, float, float, float, float]:
+    """Actor box at row k; one row past the log it is extrapolated at its last velocity."""
+    j, extra = min(k, len(trace["t"]) - 1), max(k - len(trace["t"]) + 1, 0) * dt
+    g = lambda f: float(trace[f"act{i}_{f}"][j])
+    return g("x") + extra * g("vx"), g("y") + extra * g("vy"), g("yaw"), g("length"), g("width")
+
+
+def at_fault(trace: dict, actor_id: int, delay_s: float = 0.2, a_max: float = 8.0) -> bool:
+    """True if the ego struck `actor_id` and the oracle brake (a_rule = min(a_max, mu * g)) would have avoided it.
+
+    Struck = a collision infraction row whose nearest actor is `actor_id`. An actor in
+    `trace["right_of_way_ids"]` struck by a moving ego is always at fault. The replay drives the ego straight
+    along its heading at first visibility (shortcut: ignores steering, upgrade if curved cases matter).
+    """
+    rows = np.flatnonzero(np.isin(trace["infraction"], _COLLISION_CODES))
+    if rows.size == 0:
+        return False
+    ic = int(rows[0])
+    ids = sorted(int(k[3:-2]) for k in trace if k.startswith("act") and k.endswith("_x"))
+    dist = {
+        i: np.hypot(trace[f"act{i}_x"][ic] - trace["x"][ic], trace[f"act{i}_y"][ic] - trace["y"][ic])
+        for i in ids
+    }
+    dist = {i: d for i, d in dist.items() if not np.isnan(d)}
+    if not dist or min(dist, key=dist.get) != actor_id:
+        return False
+    if actor_id in trace.get("right_of_way_ids", ()):
+        return bool(trace["vx"][ic] > 0.1)
+    fv = dict(zip(trace["fv_ids"], trace["fv_t"], strict=True)).get(actor_id, np.nan)
+    if np.isnan(fv):
+        return False  # never visible: unavoidable
+    iv = int(np.searchsorted(trace["t"], fv - 1e-9))
+    a = min(a_max, float(trace["mu_true"][iv]) * G)
+    v0, (x0, y0, psi) = float(trace["vx"][iv]), (trace["x"][iv], trace["y"][iv], trace["psi"][iv])
+    length, width, off = trace.get("ego_box", _DEFAULT_BOX)
+    dt = float(trace["t"][1] - trace["t"][0])
+    for k in range(iv, ic + 2):  # row ic is pre-step: contact happens at ic + 1, where the logs end
+        tau = (k - iv) * dt
+        tb = min(max(tau - delay_s, 0.0), v0 / a)  # braking time, capped at standstill
+        d = v0 * min(tau, delay_s) + v0 * tb - 0.5 * a * tb**2 + off
+        ego = (x0 + d * np.cos(psi), y0 + d * np.sin(psi), psi, length, width)
+        box = _box(trace, actor_id, k, dt)
+        if not np.isnan(box[0]) and obb_overlap(ego, box):
+            return False
+    return True

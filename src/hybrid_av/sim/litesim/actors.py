@@ -10,6 +10,7 @@ from hybrid_av.sim.base import Scenario, ScriptedActor
 from hybrid_av.sim.litesim.idm import IdmParams, idm_step
 from hybrid_av.sim.litesim.lanes import LaneSet
 from hybrid_av.sim.litesim.rules import ego_box_offset
+from hybrid_av.sim.triggers import fired
 from hybrid_av.types import EgoState, ObjectState
 from hybrid_av.vehicle.params import VehicleParams
 
@@ -24,6 +25,7 @@ class ActorManager:
     def __init__(self, scenario: Scenario, route: Route, rng: np.random.Generator) -> None:
         self.sc, self.route = scenario, route
         self.lanes = LaneSet(route, *scenario.lanes)
+        self._scripted = [a for a in scenario.actors if a.script]
         self._ego_p = VehicleParams()  # shortcut: default ego box, upgrade if the sim gets other params
         self._rng0 = copy.deepcopy(rng)
         self.reset()
@@ -50,6 +52,10 @@ class ActorManager:
         self._lead = {}  # actor id -> [s, v, brake_started]
         self._ped = {}  # actor id -> [triggered, lateral]
         self._idm = {}  # actor id -> [s, v]
+        self._cmd = {}  # lead id -> (target speed, rate) set by a script step
+        self._walk_speed = {}  # pedestrian id -> speed set by a "walk" step
+        self._fired = set()  # (actor id, step index) of script steps already run
+        self._onc = {}  # oncoming_stream id -> dict(next, spawns, n)
         self._cross = []  # per lane: dict(actor, dir, s, speed, next_spawn, spawns [(t, n)], n)
         for a in self.sc.actors:
             if a.kind == "lead":
@@ -59,6 +65,12 @@ class ActorManager:
             elif a.kind == "pedestrian_crossing":
                 lw = float(self.route.sample(np.array([a.params["s"]]))["lane_width"][0])
                 self._ped[a.id] = [False, a.params["side"] * (lw / 2 + _PED_MARGIN)]
+            elif a.kind == "oncoming_stream":  # pre-rolled so the stream is already flowing at t = 0
+                self._onc[a.id] = {
+                    "next": -a.params["s"] / a.params["speed"] + self._gap(a),
+                    "spawns": [],
+                    "n": 0,
+                }
             elif a.kind == "cross_stream":
                 for d, s in self._streams(a):
                     lane = {"actor": a, "dir": d, "s": s, "spawns": [], "n": 0}
@@ -76,16 +88,54 @@ class ActorManager:
         rng = np.random.default_rng([self.sc.seed, 1, stream_index])
         return np.array([self._gap(a, rng) for _ in range(n)])
 
+    def _conflict_s(self, a: ScriptedActor) -> float:
+        if a.kind == "lead":
+            return self._lead[a.id][0]
+        if a.kind == "idm_vehicle":
+            return self._idm[a.id][0]
+        if a.kind == "cross_stream":
+            return self.sc.junction_s[int(a.params["junction_index"])][0] + a.params["path_offset"]
+        return a.params["s"]
+
+    def _run_scripts(self, t: float, ego: EgoState, ego_s: float) -> None:
+        if not self._scripted:
+            return
+        conflict = {a.id: self._conflict_s(a) for a in self.sc.actors}
+        for a in self._scripted:
+            for i, step in enumerate(a.script):
+                if (a.id, i) not in self._fired and fired(step.when, t, ego_s, ego.vx, conflict):
+                    self._fired.add((a.id, i))  # a step runs once
+                    self._apply(a, step.action, step.params)
+
+    def _apply(self, a: ScriptedActor, action: str, q: dict[str, float]) -> None:
+        if a.kind == "pedestrian_crossing" and action == "walk":
+            self._ped[a.id][0] = True
+            if "speed" in q:
+                self._walk_speed[a.id] = q["speed"]
+        elif a.kind == "lead" and action in ("brake", "stop", "go", "set_speed"):
+            self._cmd[a.id] = {
+                "brake": (q.get("to", 0.0), q.get("decel", 4.0)),
+                "stop": (0.0, q.get("decel", 4.0)),
+                "go": (a.params["v_cruise"], q.get("accel", 1.5)),
+                "set_speed": (q.get("v", 0.0), q.get("rate", 2.0)),
+            }[action]
+        else:
+            raise ValueError(f"script action {action!r} is not supported for actor kind {a.kind!r}")
+
     def step(self, t: float, dt: float, ego: EgoState, ego_s: float) -> tuple[ObjectState, ...]:
         """Actor states at time t + dt."""
         te, out = t + dt, []
+        self._run_scripts(t, ego, ego_s)
         self._step_idm(dt, ego, ego_s)
         lanes = iter(self._cross)
         for a in self.sc.actors:
             p = a.params
             if a.kind == "lead":
                 st = self._lead[a.id]
-                if p["brake_t"] >= 0 and t >= p["brake_t"]:
+                if a.id in self._cmd:
+                    tgt, rate = self._cmd[a.id]
+                    st[1] += max(-rate * dt, min(rate * dt, tgt - st[1]))
+                elif p["brake_t"] >= 0 and t >= p["brake_t"]:
                     t_hold = p["brake_t"] + (p["v_cruise"] - p["brake_to"]) / p["brake_decel"]
                     if t >= t_hold + p.get("brake_hold", math.inf):
                         st[1] = min(st[1] + p.get("recover_accel", 1.5) * dt, p["v_cruise"])
@@ -116,12 +166,14 @@ class ActorManager:
                 st = self._ped[a.id]
                 lw = float(self.route.sample(np.array([p["s"]]))["lane_width"][0])
                 edge = lw / 2 + _PED_MARGIN
-                st[0] = st[0] or p["s"] - ego_s <= p["trigger_dist"]
-                v = 0.0
+                st[0] = st[0] or p["s"] - ego_s <= p.get(
+                    "trigger_dist", -math.inf
+                )  # scripted: no distance trigger
+                v, speed = 0.0, self._walk_speed.get(a.id, p["speed"])
                 if st[0] and st[1] * p["side"] > -edge + 1e-12:
-                    step = min(p["speed"] * dt, st[1] * p["side"] + edge)
+                    step = min(speed * dt, st[1] * p["side"] + edge)
                     st[1] -= p["side"] * step
-                    v = p["speed"]
+                    v = speed
                 x, y, psi, nx, ny = self._pose(p["s"], st[1])
                 out.append(self._obj(a.id, a.cls, x, y, psi, _PED, -p["side"] * v * nx, -p["side"] * v * ny))
             elif a.kind in ("parked", "static_obstacle"):
@@ -130,7 +182,26 @@ class ActorManager:
             elif a.kind == "cross_stream":
                 for _ in self._streams(a):
                     out.extend(self._cross_lane(next(lanes), te))
+            elif a.kind == "oncoming_stream":
+                out.extend(self._oncoming(a, self._onc[a.id], te))
         return tuple(out)
+
+    def _oncoming(self, a: ScriptedActor, lane: dict, te: float) -> list[ObjectState]:
+        """Vehicles spawning at route s = params["s"] and driving back along the route at `lateral`."""
+        p = a.params
+        while lane["next"] <= te:
+            lane["spawns"].append((lane["next"], lane["n"]))
+            lane["n"] += 1
+            lane["next"] += self._gap(a)
+        lane["spawns"] = [
+            (ts, n) for ts, n in lane["spawns"] if p["s"] - p["speed"] * (te - ts) >= -_SPAWN_DIST
+        ]
+        res = []
+        for ts, n in lane["spawns"]:
+            x, y, psi, _, _ = self._pose(p["s"] - p["speed"] * (te - ts), p["lateral"])
+            vx, vy = -p["speed"] * math.cos(psi), -p["speed"] * math.sin(psi)
+            res.append(self._obj(1000 * a.id + n, a.cls, x, y, psi + math.pi, _CAR, vx, vy))
+        return res
 
     def _step_idm(self, dt: float, ego: EgoState, ego_s: float) -> None:
         """Advance IDM vehicles; leader = nearest object ahead in the same lane (all from the start-of-step state)."""

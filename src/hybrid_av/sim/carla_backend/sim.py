@@ -197,7 +197,15 @@ class CarlaSim:
         self._director = ActorDirector(
             self.world, self.tm, sc, self._route, np.random.default_rng(sc.seed), s.actors
         )
-        self._director.spawn()
+        ego0 = convert.ego_from_actor(
+            ego.get_transform(),
+            ego.get_velocity(),
+            ego.get_angular_velocity(),
+            ego.get_acceleration(),
+            0.0,
+            float,
+        )  # spawn-time pose; _unwrap is not live yet
+        self._director.spawn(ego0)
         if cfg.n_bg_vehicles or cfg.n_bg_walkers:  # all in s.actors, so _observe lists them in objects
             spawn_background(s, random.Random(sc.seed), cfg.n_bg_vehicles, cfg.n_bg_walkers)
         collision = self.world.spawn_actor(
@@ -316,7 +324,7 @@ class CarlaSim:
         )
         proj = route.project(state.x, state.y, s_hint=self._s if stepped else None)
         self._s = s = proj.s
-        self._director.tick(t, s)
+        self._director.tick(t, s, state)
         front = s + self._front
         objects = tuple(self._object(actor) for actor in self._director.actors if self._is_traffic(actor))
 

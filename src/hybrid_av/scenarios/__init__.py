@@ -1,8 +1,11 @@
 """Seeded scenario builders; ranges live in configs/scenarios/*.yaml (Plan/02-system-design/scenarios.md)."""
 
+import dataclasses
+import hashlib
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
 import yaml
 
 from hybrid_av.sim.base import Scenario
@@ -33,3 +36,24 @@ def make_scenario(
         "cross_red": cross_red,
     }[family].build
     return build(seed, load_config(family, overrides))
+
+
+def _plain(v):
+    """Dataclasses, enums and tuples as YAML-safe builtins."""
+    if dataclasses.is_dataclass(v):
+        return {f.name: _plain(getattr(v, f.name)) for f in dataclasses.fields(v)}
+    if isinstance(v, dict):
+        return {k: _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return v.name if hasattr(v, "name") and hasattr(v, "value") else v
+
+
+def dump_concrete(scenario: Scenario) -> str:
+    """YAML of the values a seed drew; the route is its length and a hash of its (x, y)."""
+    d = {f.name: _plain(getattr(scenario, f.name)) for f in dataclasses.fields(scenario) if f.name != "route"}
+    if scenario.route is not None:
+        r = scenario.route
+        xy = np.ascontiguousarray(np.column_stack([r.x, r.y]))
+        d["route"] = {"length": float(r.length), "sha256": hashlib.sha256(xy.tobytes()).hexdigest()}
+    return yaml.safe_dump(d, sort_keys=False)

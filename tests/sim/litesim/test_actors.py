@@ -3,6 +3,7 @@ import numpy as np
 from hybrid_av.planning.route import RouteBuilder
 from hybrid_av.sim.base import Scenario, ScriptedActor
 from hybrid_av.sim.litesim.actors import ActorManager
+from hybrid_av.sim.triggers import ScriptStep, Trigger
 from hybrid_av.types import EgoState, ObjectClass
 
 R = RouteBuilder.straight(400, 13.89)
@@ -172,3 +173,50 @@ def test_static_obstacle_is_stationary_at_lateral_offset():
     )
     o = _mgr((a,)).step(0.0, 0.05, EGO, 0.0)[0]
     assert (o.x, o.y, o.vx, o.vy) == (50.0, 3.5, 0.0, 0.0)
+
+
+def test_scripted_pedestrian_walks_on_time_trigger():
+    ped = ScriptedActor(
+        3, ObjectClass.PEDESTRIAN, "pedestrian_crossing", {"s": 60, "speed": 1.2, "side": 1},
+        (ScriptStep(Trigger("time", 1.0), "walk", {}),),
+    )  # fmt: skip
+    m = _mgr((ped,))
+    speeds = [np.hypot(o.vx, o.vy) for o in (m.step(k * 0.05, 0.05, EGO, 59.0)[0] for k in range(40))]
+    assert (
+        speeds[19] == 0.0 and abs(speeds[20] - 1.2) < 1e-9
+    )  # t >= 1.0 at the 21st step; ego 1 m away does not trigger
+
+
+def test_scripted_walk_on_ego_dist_of_actor():
+    ped = ScriptedActor(
+        3, ObjectClass.PEDESTRIAN, "pedestrian_crossing", {"s": 100, "speed": 1.0, "side": -1},
+        (ScriptStep(Trigger("ego_dist", 30.0, 3), "walk", {"speed": 2.0}),),
+    )  # fmt: skip
+    m = _mgr((ped,))
+    far = m.step(0.0, 0.05, EGO, 60.0)[0]
+    near = m.step(0.05, 0.05, EGO, 70.0)[0]  # gap 30
+    assert far.vy == 0.0 and abs(np.hypot(near.vx, near.vy) - 2.0) < 1e-9  # the step's params override speed
+
+
+def test_scripted_lead_brakes_once_then_goes():
+    lead = ScriptedActor(
+        1, ObjectClass.CAR, "lead", {"s0": 30, "v_cruise": 10, "brake_t": -1.0, "brake_to": 0.0, "brake_decel": 1.0},
+        (ScriptStep(Trigger("time", 1.0), "brake", {"to": 2.0, "decel": 4.0}),
+         ScriptStep(Trigger("time", 4.0), "go", {})),
+    )  # fmt: skip
+    m = _mgr((lead,))
+    v = [np.hypot(o.vx, o.vy) for o in (m.step(k * 0.05, 0.05, EGO, 0.0)[0] for k in range(120))]
+    assert v[19] == 10.0 and abs(v[59] - 2.0) < 1e-9  # 8 m/s at 4 m/s^2: done after 2 s (steps 20-59)
+    assert min(np.diff(v[:60])) >= -4.0 * 0.05 - 1e-9 and v[-1] > 2.0  # then "go" recovers towards cruise
+
+
+def test_oncoming_stream_flows_against_the_route():
+    s = ScriptedActor(
+        5, ObjectClass.CAR, "oncoming_stream", {"s": 200, "lateral": 3.5, "speed": 10, "gap_mean": 3.5, "gap_min": 2.5},
+    )  # fmt: skip
+    m = _mgr((s,))
+    objs = m.step(0.0, 0.05, EGO, 0.0)
+    assert objs and all(abs(o.vx + 10) < 1e-9 and abs(o.y - 3.5) < 1e-9 for o in objs)  # flowing at t = 0, -x
+    first = {o.id: o.x for o in objs}
+    later = {o.id: o.x for o in m.step(0.05, 0.05, EGO, 0.0)}
+    assert all(abs(later[i] - (x - 0.5)) < 1e-9 for i, x in first.items() if i in later)

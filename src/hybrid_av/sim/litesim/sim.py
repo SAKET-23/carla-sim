@@ -7,10 +7,12 @@ import numpy as np
 from hybrid_av.planning.route import Route
 from hybrid_av.sim.base import Scenario, StepInfo
 from hybrid_av.sim.litesim.actors import ActorManager
+from hybrid_av.sim.litesim.occlusion import visible
 from hybrid_av.sim.litesim.rules import RuleChecker, light_state, surface_roughness
 from hybrid_av.types import (
     ActuatorCommand,
     EgoState,
+    ObjectState,
     Observation,
     TrafficContext,
     TrafficLightState,
@@ -100,6 +102,10 @@ class LiteSim:
         vx, vy, r, X, Y, psi, _, a = self._x
         return EgoState(self._t, X, Y, psi, vx, vy, r, a)
 
+    def ground_truth(self) -> tuple[ObjectState, ...]:
+        """Every actor, including those hidden from `Observation.objects` by occluders."""
+        return self._objects
+
     def steer_angle(self) -> float:
         return self._x[6]
 
@@ -131,7 +137,16 @@ class LiteSim:
             float(d["speed_limit"][0]), float(d["lane_width"][0]), 0.0,
             surface_roughness(sc, self._s),
         )  # fmt: skip
-        return Observation(self.ego_state(), self._objects, ctx, self.mu_at(self._s), "ground_truth")
+        return Observation(self.ego_state(), self._seen(), ctx, self.mu_at(self._s), "ground_truth")
+
+    def _seen(self) -> tuple[ObjectState, ...]:
+        """Objects in line of sight of the ego; parked cars and static obstacles occlude, and are always seen."""
+        occ = {a.id for a in self._scn.actors if a.kind in ("parked", "static_obstacle")}
+        if not occ:
+            return self._objects
+        boxes = [(o.x, o.y, o.length, o.width, o.yaw) for o in self._objects if o.id in occ]
+        e = self.ego_state()
+        return tuple(o for o in self._objects if o.id in occ or visible((e.x, e.y), (o.x, o.y), boxes))
 
     def _f(self, x: list[float], mu: float, req: float) -> list[float]:
         p = self.p
