@@ -204,7 +204,11 @@ class AutonomyStack:
         )  # shortcut: stale/short flag unused, the fallback chain is X6
         corridor = corridor_from_trajectory(traj, t_nodes) if c.use_corridor else None
         if traj.status == "ok":
-            specs, obstacles = traj.specs, ()  # the plan's decisions; () means "no conflicts"
+            off = (
+                ego.t + c.dt - traj.t0
+            )  # spec windows count from the plan's t0, the controller's from t_nodes[0]
+            specs = tuple(replace(sp, t_from=sp.t_from - off, t_to=sp.t_to - off) for sp in traj.specs)
+            obstacles = ()  # the plan's decisions; () means "no conflicts"
         else:  # stop_trajectory carries specs=() whatever is around: decide from the reference, as route mode does
             specs, obstacles = None, self._obstacles(obs, feats.route_s, 0.0)
         res = self.mpc.solve(

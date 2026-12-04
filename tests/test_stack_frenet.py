@@ -267,3 +267,18 @@ def test_stop_positions_within_0p5m_of_legacy():
     route, fren = (_sweep("cross_red", range(20), planner=p) for p in ("route", "frenet"))
     pairs = [(r["seed"], r["stop_x"], f["stop_x"]) for r, f in zip(route, fren)]
     assert all(a and b and abs(a - b) < 0.5 for _, a, b in pairs), pairs
+
+
+def test_spec_windows_are_shifted_to_the_mpc_node_times_not_the_plan_t0(monkeypatch):
+    """ConstraintSpec windows count from LocalTrajectory.t0; the controller counts from t_nodes[0] = ego.t + dt."""
+    r = RouteBuilder.straight(300, 13.89)
+    st = _stack(r)
+    seen = _spy_solve(st, monkeypatch)
+    st.act(_obs_on(r, s=0.0, vx=5.0, objects=[_car(7, 40.0, 0.0)]), NOMINAL)  # tick 0 plans at t0 = 0
+    o1 = _obs_on(r, s=0.25, vx=5.0, objects=[_car(7, 40.0, 0.0)])
+    st.act(replace(o1, ego=replace(o1.ego, t=0.05)), NOMINAL)  # tick 1: 0.05 s old plan
+    plan = st.traj.specs
+    assert plan and st.traj.t0 == 0.0 and len(seen["specs"]) == len(plan)
+    off = 0.05 + 0.05 - st.traj.t0  # ego.t + dt - t0
+    for got, sp in zip(seen["specs"], plan):
+        assert got.t_from == pytest.approx(sp.t_from - off) and got.t_to == pytest.approx(sp.t_to - off)
