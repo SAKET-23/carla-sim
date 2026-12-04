@@ -300,3 +300,18 @@ def test_overtake_override_only_for_the_object_being_overtaken():
     assert st._overtaking(a, SimpleNamespace(lead=None)) == a
     st.behavior = SimpleNamespace(state="STOP_FOR_SIGNAL", _d={"ob": SimpleNamespace(id=7)})
     assert st._overtaking(a, feats(7)) == a  # a higher-priority state keeps the policy's brake
+
+
+def test_plan_starts_from_the_measured_state_once_the_ego_is_0p2m_off_the_plan_laterally():
+    r = RouteBuilder.straight(300, 13.89)
+    st = _stack(r)
+    o0 = _obs_on(r, s=10.0, vx=10.0)
+    st.act(o0, NOMINAL)  # plan at t0 = 0 along y = 0
+    ego = replace(o0.ego, t=0.1, x=11.0)
+    assert st._plan_start(replace(ego, y=0.1)).y == pytest.approx(
+        0.0, abs=0.02
+    )  # small error: on the plan (no weave)
+    assert st._plan_start(replace(ego, y=-0.3)).y == -0.3  # a persistent offset is seen and corrected
+    assert st._plan_start(replace(ego, x=11.0 + 1.0)).y == pytest.approx(
+        0.0, abs=0.02
+    )  # longitudinal lag is not

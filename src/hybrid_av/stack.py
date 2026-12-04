@@ -44,6 +44,7 @@ _RESET_M, _RESET_V = (
     1.5,
     3.0,
 )  # m, m/s: planning restarts from the measured state beyond this distance from the plan
+_RESET_LAT = 0.15  # m: ... or this far to the side of it (a smaller error would be planned away and persist)
 
 
 @dataclass
@@ -239,7 +240,8 @@ class AutonomyStack:
         tq = ego.t - prev.t0
         ip = lambda f: float(np.interp(tq, prev.t, f))
         x, y, psi, v = ip(prev.x), ip(prev.y), float(np.interp(tq, prev.t, np.unwrap(prev.psi))), ip(prev.v)
-        if np.hypot(x - ego.x, y - ego.y) > _RESET_M or abs(v - ego.vx) > _RESET_V:
+        lat = -(ego.x - x) * np.sin(psi) + (ego.y - y) * np.cos(psi)
+        if np.hypot(x - ego.x, y - ego.y) > _RESET_M or abs(v - ego.vx) > _RESET_V or abs(lat) > _RESET_LAT:
             return ego
         return replace(ego, x=x, y=y, psi=psi, vx=v, vy=0.0, r=v * ip(prev.kappa), ax=ip(prev.a))
 
