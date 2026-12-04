@@ -30,6 +30,7 @@ class ScriptedActor:
         "idm_vehicle",
         "static_obstacle",
         "oncoming_stream",
+        "cut_in",
     ]
     params: dict[str, float]  # documented per kind in scenarios.md
     script: tuple[ScriptStep, ...] = ()

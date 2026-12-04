@@ -23,17 +23,39 @@ def load_config(family: str, overrides: dict | None) -> dict:
 
 
 def make_scenario(
-    family: Literal["nominal", "wet_curve", "merge_deadlock", "cross_red"],
+    family: Literal[
+        "nominal",
+        "wet_curve",
+        "merge_deadlock",
+        "cross_red",
+        "stopped_vehicle",
+        "cut_in",
+        "lane_change_gap",
+        "unprotected_left",
+    ],
     seed: int,
     overrides: dict | None = None,
 ) -> Scenario:
-    from hybrid_av.scenarios import cross_red, merge_deadlock, nominal, wet_curve
+    from hybrid_av.scenarios import (
+        cross_red,
+        cut_in,
+        lane_change_gap,
+        merge_deadlock,
+        nominal,
+        stopped_vehicle,
+        unprotected_left,
+        wet_curve,
+    )
 
     build = {
         "nominal": nominal,
         "wet_curve": wet_curve,
         "merge_deadlock": merge_deadlock,
         "cross_red": cross_red,
+        "stopped_vehicle": stopped_vehicle,
+        "cut_in": cut_in,
+        "lane_change_gap": lane_change_gap,
+        "unprotected_left": unprotected_left,
     }[family].build
     return build(seed, load_config(family, overrides))
 

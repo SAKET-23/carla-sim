@@ -1,0 +1,12 @@
+# S2: a car from the adjacent lane cuts in ahead of the ego (ranges are [lo, hi])
+route_length: 300.0
+speed_limits: [8.33, 11.11, 13.89]
+lane_width: 3.5
+roughness: [0.0, 0.3]
+start_speed_frac: 1.0  # the ego starts at the limit so the relative speeds below are meaningful
+gap: [5.0, 20.0]  # m bumper gap at the start of the manoeuvre, assuming the ego holds its start speed
+rel_speed: [-5.0, 3.0]  # cutter speed minus ego start speed
+t_cut: [2.0, 5.0]  # s, start of the lane change
+t_lc: 2.0  # s, duration of the lateral move
+side: [-1, 1]  # cutter comes from the left (+1) or right (-1)
+time_limit: 60.0
