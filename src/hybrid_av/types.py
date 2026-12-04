@@ -60,6 +60,18 @@ class ObjectState:
 
 
 @dataclass(frozen=True, slots=True)
+class TrackDetail:
+    """Tracker internals for prediction: 7-state [x, y, z, v, psi, psi_dot, a], covariance, model probabilities."""
+
+    obj: ObjectState
+    x: np.ndarray  # (7,)
+    P: np.ndarray  # (7, 7)
+    mu: np.ndarray  # (3,) over [CV, CA, CTRV]
+    score: float
+    coasting: bool
+
+
+@dataclass(frozen=True, slots=True)
 class TrafficContext:
     light_state: TrafficLightState
     dist_to_stop_line: float  # m along route to the stop line governing the light; inf if none

@@ -4,6 +4,7 @@ import math
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 
@@ -11,8 +12,9 @@ from hybrid_av.geometry import base_to_world, wrap_angle
 from hybrid_av.perception.base import Box3D, RadarDetection
 from hybrid_av.tracking.association import assign, mahalanobis_cost
 from hybrid_av.tracking.ekf import cv_predict, update_position, update_radar
+from hybrid_av.tracking.imm import ImmConfig, ImmState, imm_combine, imm_predict, imm_update
 from hybrid_av.tracking.radar import RadarExtrinsic, compensated_range_rate, detection_to_base
-from hybrid_av.types import EgoState, ObjectClass, ObjectState
+from hybrid_av.types import EgoState, ObjectClass, ObjectState, TrackDetail
 
 __all__ = ["RadarExtrinsic", "Tracker", "TrackerConfig"]
 
@@ -40,6 +42,8 @@ class TrackerConfig:
     alpha_size: float = 0.3
     max_range: float = 70.0
     class_compat: tuple[tuple[str, str], ...] = (("CAR", "TRUCK"),)
+    filter: Literal["cv", "imm"] = "cv"
+    sigma_yaw: float = 0.15  # box yaw measurement sigma, rad (imm only)
 
 
 class _Track:
@@ -52,6 +56,16 @@ class _Track:
         self.hits: deque[bool] = deque([True], maxlen=cfg.confirm_n)
         self.misses = 0
         self.confirmed = cfg.confirm_m <= 1
+        self.score = box.score
+        self.imm: ImmState | None = None  # set for non-pedestrians when filter == "imm"
+
+    @property
+    def pos(self) -> np.ndarray:
+        return self.x[:2] if self.imm is None else imm_combine(self.imm)[0][:2]
+
+    @property
+    def pos_cov(self) -> np.ndarray:
+        return self.P[:2, :2] if self.imm is None else imm_combine(self.imm)[1][:2, :2]
 
     def blend(self, box: Box3D, yaw: float, a: float) -> None:
         self.z += a * (box.z - self.z)
@@ -63,8 +77,11 @@ class _Track:
 
 
 class Tracker:
-    def __init__(self, cfg: TrackerConfig, radars: Sequence[RadarExtrinsic]) -> None:
+    def __init__(
+        self, cfg: TrackerConfig, radars: Sequence[RadarExtrinsic], imm: ImmConfig | None = None
+    ) -> None:
         self.cfg = cfg
+        self._imm_cfg = imm or ImmConfig()
         self._radars = {r.sensor_id: r for r in radars}
         self._compat = {frozenset(p) for p in cfg.class_compat}
         self.reset()
@@ -80,6 +97,9 @@ class Tracker:
         if dt <= 0:
             return
         for tr in self._tracks:
+            if tr.imm is not None:
+                tr.imm = imm_predict(tr.imm, dt, self._imm_cfg)
+                continue
             q = self.cfg.q_accel_pedestrian if tr.cls == ObjectClass.PEDESTRIAN else self.cfg.q_accel
             tr.x, tr.P = cv_predict(tr.x, tr.P, dt, q)
 
@@ -94,8 +114,8 @@ class Tracker:
 
         R = np.eye(2) * cfg.sigma_lidar_pos**2
         cost = mahalanobis_cost(
-            np.array([tr.x[:2] for tr in self._tracks]).reshape(-1, 2),
-            np.array([tr.P[:2, :2] for tr in self._tracks]).reshape(-1, 2, 2),
+            np.array([tr.pos for tr in self._tracks]).reshape(-1, 2),
+            np.array([tr.pos_cov for tr in self._tracks]).reshape(-1, 2, 2),
             xy,
             np.broadcast_to(R, (len(boxes), 2, 2)),
         )
@@ -107,8 +127,14 @@ class Tracker:
 
         for i, j in matches:
             tr = self._tracks[i]
-            tr.x, tr.P, _ = update_position(tr.x, tr.P, xy[j], R)
-            tr.blend(boxes[j], yaws[j], cfg.alpha_size)
+            if tr.imm is None:
+                tr.x, tr.P, _ = update_position(tr.x, tr.P, xy[j], R)
+                tr.blend(boxes[j], yaws[j], cfg.alpha_size)
+            else:
+                self._update_imm(tr, xy[j], yaws[j])
+                tr.blend(boxes[j], yaws[j], cfg.alpha_size)
+                tr.yaw = float(imm_combine(tr.imm, self._imm_cfg.v_min)[0][4])
+            tr.score = boxes[j].score
             tr.hits.append(True)
             tr.misses = 0
             tr.confirmed = tr.confirmed or sum(tr.hits) >= cfg.confirm_m
@@ -123,8 +149,28 @@ class Tracker:
         ]
         for j in unmatched_dets:
             if boxes[j].score >= cfg.min_score:
-                self._tracks.append(_Track(self._next_id, boxes[j], xy[j], yaws[j], cfg))
+                tr = _Track(self._next_id, boxes[j], xy[j], yaws[j], cfg)
+                if cfg.filter == "imm" and tr.cls != ObjectClass.PEDESTRIAN:
+                    x = np.array([xy[j][0], xy[j][1], boxes[j].z, 0.0, yaws[j], 0.0, 0.0])
+                    sig = [cfg.init_sigma_pos] * 2 + [0.5, cfg.init_sigma_vel, 0.3, 0.5, 2.0]
+                    tr.imm = ImmState(
+                        np.tile(x, (3, 1)), np.tile(np.diag(np.square(sig)), (3, 1, 1)), np.full(3, 1 / 3)
+                    )
+                self._tracks.append(tr)
                 self._next_id += 1
+
+    def _update_imm(self, tr: _Track, xy: np.ndarray, yaw: float) -> None:
+        x = imm_combine(tr.imm, self._imm_cfg.v_min)[0]
+        ref = x[4] + (math.pi if x[3] < -1.0 else 0.0)  # velocity direction when moving, else the heading
+        d = wrap_angle(yaw - ref)
+        if abs(d) > math.pi / 2:  # box yaw has a 180 degree ambiguity
+            d = wrap_angle(d + math.pi)
+        H = np.zeros((3, 7))
+        H[0, 0] = H[1, 1] = H[2, 4] = 1.0
+        R = np.diag([self.cfg.sigma_lidar_pos**2] * 2 + [self.cfg.sigma_yaw**2])
+        tr.imm = imm_update(
+            tr.imm, np.array([xy[0], xy[1], ref + d]), lambda s: s[[0, 1, 4]], lambda s: H, R, wrap=(2,)
+        )
 
     def update_radar(self, t: float, dets: Sequence[RadarDetection], ego: EgoState) -> None:
         cfg = self.cfg
@@ -137,11 +183,13 @@ class Tracker:
             if not cfg.radar_min_height <= p[2] <= cfg.radar_max_height:  # base_link origin is on the ground
                 continue
             pw, sw = base_to_world(np.array([p[:2], [ext.x, ext.y]]), ego)
-            dists = [float(np.hypot(*(tr.x[:2] - pw))) for tr in self._tracks]
+            dists = [float(np.hypot(*(tr.pos - pw))) for tr in self._tracks]
             k = int(np.argmin(dists))
             if dists[k] > cfg.radar_gate_m:
                 continue
             tr = self._tracks[k]
+            if tr.imm is not None:  # the 7-state radar update is Task A6
+                continue
             try:
                 tr.x, tr.P, _ = update_radar(
                     tr.x, tr.P, compensated_range_rate(det, ext, ego), sw, cfg.sigma_radar_rr**2
@@ -149,22 +197,58 @@ class Tracker:
             except ValueError:  # track within 0.5 m of the radar cannot be associated
                 continue
 
+    def _object(self, tr: _Track) -> ObjectState:
+        yaw, w, a = tr.yaw, 0.0, 0.0
+        if tr.imm is None:
+            vx, vy, ax, ay = float(tr.x[2]), float(tr.x[3]), 0.0, 0.0
+            if self.cfg.filter == "imm":  # pedestrian: heading from velocity
+                yaw = math.atan2(vy, vx)
+        else:
+            x = imm_combine(tr.imm, self._imm_cfg.v_min)[0]
+            w, a = float(x[5]), float(x[6])
+            c, s = math.cos(x[4]), math.sin(x[4])
+            vx, vy, ax, ay = float(x[3] * c), float(x[3] * s), a * c, a * s
+        return ObjectState(
+            id=tr.id,
+            cls=tr.cls,
+            x=float(tr.pos[0]),
+            y=float(tr.pos[1]),
+            z=tr.z,
+            yaw=yaw,
+            length=float(tr.size[0]),
+            width=float(tr.size[1]),
+            height=float(tr.size[2]),
+            vx=vx,
+            vy=vy,
+            ax=ax,
+            ay=ay,
+            pos_cov=tr.pos_cov.copy(),
+            yaw_rate=w,
+        )
+
     def tracks(self, confirmed_only: bool = True) -> list[ObjectState]:
-        return [
-            ObjectState(
-                id=tr.id,
-                cls=tr.cls,
-                x=float(tr.x[0]),
-                y=float(tr.x[1]),
-                z=tr.z,
-                yaw=tr.yaw,
-                length=float(tr.size[0]),
-                width=float(tr.size[1]),
-                height=float(tr.size[2]),
-                vx=float(tr.x[2]),
-                vy=float(tr.x[3]),
-                pos_cov=tr.P[:2, :2].copy(),
-            )
-            for tr in self._tracks
-            if tr.confirmed or not confirmed_only
-        ]
+        return [self._object(tr) for tr in self._tracks if tr.confirmed or not confirmed_only]
+
+    def track_details(self, confirmed_only: bool = True) -> list[TrackDetail]:
+        out = []
+        for tr in self._tracks:
+            if not (tr.confirmed or not confirmed_only):
+                continue
+            obj = self._object(tr)
+            if tr.imm is None:  # 4-state CV track embedded in the 7-state [x, y, z, v, psi, 0, 0]
+                v = math.hypot(obj.vx, obj.vy)
+                u = np.array([obj.vx, obj.vy]) / v if v > 1e-6 else np.array([1.0, 0.0])
+                n = np.array([-u[1], u[0]])
+                x = np.array([obj.x, obj.y, obj.z, v, math.atan2(obj.vy, obj.vx), 0.0, 0.0])
+                P = np.zeros((7, 7))
+                P[:2, :2] = tr.P[:2, :2]
+                P[3, 3] = u @ tr.P[2:, 2:] @ u
+                P[4, 4] = n @ tr.P[2:, 2:] @ n / max(v, self._imm_cfg.v_min) ** 2
+                mu = np.array([1.0, 0.0, 0.0])
+            else:
+                x, P = imm_combine(tr.imm, self._imm_cfg.v_min)
+                x = x.copy()
+                x[4] = tr.yaw
+                mu = tr.imm.mu.copy()
+            out.append(TrackDetail(obj, x, P, mu, tr.score, tr.misses > 0))
+        return out
