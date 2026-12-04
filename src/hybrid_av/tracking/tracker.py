@@ -146,13 +146,8 @@ class Tracker:
 
         for i, j in matches:
             tr = self._tracks[i]
-            if tr.imm is None:
-                tr.x, tr.P, _ = update_position(tr.x, tr.P, xy[j], R)
-                tr.blend(boxes[j], yaws[j], cfg.alpha_size)
-            else:
-                self._update_imm(tr, xy[j], yaws[j])
-                tr.blend(boxes[j], yaws[j], cfg.alpha_size)
-                tr.yaw = float(imm_combine(tr.imm, self._imm_cfg.v_min)[0][4])
+            tr.x, tr.P, _ = update_position(tr.x, tr.P, xy[j], R)
+            tr.blend(boxes[j], yaws[j], cfg.alpha_size)
             tr.score = boxes[j].score
             tr.hits.append(True)
             tr.misses = 0
@@ -169,12 +164,6 @@ class Tracker:
         for j in unmatched_dets:
             if boxes[j].score >= cfg.min_score:
                 tr = _Track(self._next_id, boxes[j], xy[j], yaws[j], cfg)
-                if cfg.filter == "imm" and tr.cls != ObjectClass.PEDESTRIAN:
-                    x = np.array([xy[j][0], xy[j][1], boxes[j].z, 0.0, yaws[j], 0.0, 0.0])
-                    sig = [cfg.init_sigma_pos] * 2 + [0.5, cfg.init_sigma_vel, 0.3, 0.5, 2.0]
-                    tr.imm = ImmState(
-                        np.tile(x, (3, 1)), np.tile(np.diag(np.square(sig)), (3, 1, 1)), np.full(3, 1 / 3)
-                    )
                 self._tracks.append(tr)
                 self._next_id += 1
 
