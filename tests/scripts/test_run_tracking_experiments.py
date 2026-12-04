@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("trackeval")  # eval extra
+
 from hybrid_av.config import load_dataclass
 from hybrid_av.tracking.imm import ImmConfig
 
