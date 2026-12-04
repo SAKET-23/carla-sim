@@ -41,8 +41,7 @@ def _ego_frame(d: dict, actor: int) -> tuple[np.ndarray, np.ndarray]:
 
 
 def occluded_pedestrian(d: dict) -> bool:
-    """A car or obstacle is never hidden, so hitting one is the ego's fault; the pedestrian goes by K-3."""
-    if np.isin(d["infraction"], _COLLISIONS[1:]).any() or at_fault(d, _PED_ID):
+    if any(at_fault(d, i) for i in (_PED_ID, *d.get("occluder_ids", ()))):
         return False
     u, w = _ego_frame(d, _PED_ID)
     length, width, _ = d["ego_box"]

@@ -207,7 +207,11 @@ def test_family_pass_rule(f):
 
 
 def test_occluded_pedestrian_hitting_a_parked_car_fails():
-    assert PASS_RULES["occluded_pedestrian"](_trace(stop_x=20.0, code=3)) is False
+    tr = _lead_trace(3) | {"occluder_ids": np.array([1]), "fv_ids": np.array([], int), "fv_t": np.array([])}
+    tr["act3_x"] = np.full_like(
+        tr["act3_x"], 500.0
+    )  # the pedestrian is far away; the ego strikes parked car 1
+    assert PASS_RULES["occluded_pedestrian"](tr) is False
 
 
 def test_unprotected_left_collision_while_moving_fails_even_when_completed():
