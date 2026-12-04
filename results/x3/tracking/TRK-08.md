@@ -4,11 +4,11 @@ Data: (b) LiteSim ActorManager (lead brake, 2 IDM cars, pedestrian_crossing), gr
 
 Pass bar: speed RMSE < 0.5 m/s within 50 m; pedestrian confirmed within 0.3 s
 
-Verdict: **fail**
+Verdict: **pass**
 
 | Check | Measured | Pass bar | Outcome |
 |---|---|---|---|
-| vehicle speed RMSE within 50 m (m/s; pooled over seeds: sqrt of mean per-seed MSE; worst seed in note) | 0.775 (worst seed 1.422) | < 0.5 | FAILED |
+| vehicle speed RMSE within 50 m (m/s; pooled over seeds: sqrt of mean per-seed MSE; worst seed in note) | 0.443 (worst seed 0.743) | < 0.5 | PASSED |
 | pedestrian confirmed after first box (s; max over seeds) | 0.15 (mean 0.10, never confirmed: 0) | <= 0.3 | PASSED |
 
 Decision: Per-vehicle breakdown is in the plot; the lead-brake and the IDM car in the right lane while the ego overtakes it carry most of the error.

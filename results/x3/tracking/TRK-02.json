@@ -14,42 +14,42 @@
  "checks": [
   {
    "name": "turn speed RMSE imm vs cv (m/s)",
-   "value": "0.159 vs 0.640",
+   "value": "0.120 vs 0.640",
    "bar": "imm < cv",
    "outcome": "PASSED",
    "note": ""
   },
   {
    "name": "brake speed RMSE imm vs cv (m/s)",
-   "value": "0.804 vs 0.924",
+   "value": "0.706 vs 0.924",
    "bar": "imm < cv",
    "outcome": "PASSED",
    "note": ""
   },
   {
    "name": "straight speed RMSE imm / cv",
-   "value": "0.324 / 0.557 = 0.581",
+   "value": "0.291 / 0.557 = 0.522",
    "bar": "<= 1.05",
    "outcome": "PASSED",
    "note": ""
   },
   {
    "name": "mean mu in 1-4 s: CV dominant",
-   "value": "mu(CV,CA,CTRV) = [0.032, 0.665, 0.303]",
+   "value": "mu(CV,CA,CTRV) = [0.031, 0.669, 0.301]",
    "bar": "CV highest",
    "outcome": "FAILED",
    "note": ""
   },
   {
    "name": "mean mu in 5-8 s: CTRV dominant",
-   "value": "mu(CV,CA,CTRV) = [0.036, 0.2, 0.763]",
+   "value": "mu(CV,CA,CTRV) = [0.035, 0.196, 0.769]",
    "bar": "CTRV highest",
    "outcome": "PASSED",
    "note": ""
   },
   {
    "name": "mean mu in 9-12 s: CA dominant",
-   "value": "mu(CV,CA,CTRV) = [0.047, 0.762, 0.192]",
+   "value": "mu(CV,CA,CTRV) = [0.044, 0.777, 0.179]",
    "bar": "CA highest",
    "outcome": "PASSED",
    "note": ""

@@ -3,10 +3,10 @@
  "checks": [
   {
    "name": "vehicle speed RMSE within 50 m (m/s; pooled over seeds: sqrt of mean per-seed MSE; worst seed in note)",
-   "value": "0.775",
+   "value": "0.443",
    "bar": "< 0.5",
-   "outcome": "FAILED",
-   "note": "worst seed 1.422"
+   "outcome": "PASSED",
+   "note": "worst seed 0.743"
   },
   {
    "name": "pedestrian confirmed after first box (s; max over seeds)",
@@ -21,5 +21,5 @@
  "title": "LiteSim traffic and pedestrian",
  "bar": "speed RMSE < 0.5 m/s within 50 m; pedestrian confirmed within 0.3 s",
  "decision": "Per-vehicle breakdown is in the plot; the lead-brake and the IDM car in the right lane while the ego overtakes it carry most of the error.",
- "verdict": "fail"
+ "verdict": "pass"
 }
