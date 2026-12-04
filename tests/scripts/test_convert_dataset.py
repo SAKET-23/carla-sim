@@ -50,3 +50,37 @@ def test_conversion_roundtrip(tmp_path):
     assert np.allclose(gt_x, 0.5 * np.arange(10))
     g = np.loadtxt(tum)
     assert g.shape == (10, 8) and np.allclose(g[:, 0], stamps) and np.allclose(g[:, 1], gt_x)
+
+
+def test_read_pcd_real_spires_header(tmp_path):
+    # header copied from a real Oxford Spires lidar-clouds/*.pcd (keble-college-03): padding fields `_`, mixed types, 48 B/point
+    dt = np.dtype([("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("p0", "V4"), ("i", "<f4"), ("p1", "V4"),
+                   ("t", "<f8"), ("ring", "<u2"), ("p2", "V14")])  # fmt: skip
+    a = np.zeros(3, dt)
+    a["x"], a["y"], a["z"], a["i"] = [1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]
+    head = (
+        "# .PCD v0.7 - Point Cloud Data file format\nVERSION 0.7\nFIELDS x y z _ intensity _ timestamp ring _\n"
+        "SIZE 4 4 4 1 4 1 8 2 1\nTYPE F F F U F U F U U\nCOUNT 1 1 1 4 1 4 1 1 14\nWIDTH 3\nHEIGHT 1\n"
+        "VIEWPOINT 0 0 0 1 0 0 0\nPOINTS 3\nDATA binary\n"
+    )
+    p = tmp_path / "a.pcd"
+    p.write_bytes(head.encode() + a.tobytes())
+    out = cd.read_pcd(p)
+    assert (
+        np.allclose(out["x"], [1, 2, 3])
+        and np.allclose(out["z"], [7, 8, 9])
+        and np.allclose(out["intensity"], [10, 11, 12])
+    )
+
+
+def test_spires_gt_is_lidar_pose(tmp_path):
+    # gt-tum.txt holds base-frame poses (wiki "Ground Truth"); configs/sensor.yaml: T_base_lidar = t (0, 0, 0.124), q (0, 0, 1, 0)
+    src = tmp_path / "sp"
+    (src / "lidar-clouds").mkdir(parents=True)
+    _write_pcd(src / "lidar-clouds" / "1000.000000000.pcd", np.ones((5, 4)))
+    (src / "gt-tum.txt").write_text("1000.0 1 2 3 0 0 0 1\n")
+    cd.main(
+        ["spires", "--src", str(src), "--out", str(tmp_path / "bag"), "--gt-out", str(tmp_path / "gt.tum")]
+    )
+    g = np.loadtxt(tmp_path / "gt.tum")
+    assert np.allclose(g[1:4], [1, 2, 3.124]) and np.allclose(np.abs(g[4:8]), [0, 0, 1, 0])

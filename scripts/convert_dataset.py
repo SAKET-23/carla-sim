@@ -2,7 +2,7 @@
 
 ncd:    <src>/clouds/<sec>_<nsec>.pcd + <src>/registered_poses.csv (sec,nsec,x,y,z,qx,qy,qz,qw; Newer College)
 spires: <src>/lidar-clouds/<sec>.<frac>.pcd + <src>/gt-tum.txt (TUM; Oxford Spires)
-Layouts are the documented ones, unverified against the real downloads until A5. Only binary PCDs with float32 x y z [intensity].
+Spires layout checked against the real download (A5): PCDs carry padding fields, per-point `timestamp` and `ring`; gt-tum.txt poses are the base frame and are converted to LiDAR poses (T_base_lidar from configs/sensor.yaml).
 """
 
 import argparse
@@ -10,6 +10,7 @@ import importlib.util
 from pathlib import Path
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 CLOUD_TOPIC, GT_TOPIC = "/lidar/points", "/gtruth/odom"
 _X0 = importlib.util.spec_from_file_location("kitti_to_bag", Path(__file__).with_name("kitti_to_bag.py"))
@@ -17,20 +18,34 @@ k2b = importlib.util.module_from_spec(_X0)
 _X0.loader.exec_module(k2b)  # reuse X0's XYZI dtype, PointField map and quaternion helper
 
 
+_PCD_TYPES = {
+    ("F", 4): "<f4",
+    ("F", 8): "<f8",
+    ("U", 1): "u1",
+    ("U", 2): "<u2",
+    ("U", 4): "<u4",
+    ("I", 4): "<i4",
+}
+
+
 def read_pcd(path: Path) -> np.ndarray:
+    """Binary PCD to (N,) XYZI. Any field layout: SIZE/TYPE/COUNT build the record dtype, `_` padding is skipped."""
     raw = Path(path).read_bytes()
-    head, _, body = raw.partition(b"DATA binary\n")
-    if not body and raw.count(b"DATA binary\n") == 0:
+    head, sep, body = raw.partition(b"DATA binary\n")
+    if not sep:
         raise ValueError(f"{path}: only binary PCD is supported")
     kv = {l.split()[0]: l.split()[1:] for l in head.decode().splitlines() if l and not l.startswith("#")}
-    names = [n.decode() if isinstance(n, bytes) else n for n in kv["FIELDS"]]
-    if kv["TYPE"] != ["F"] * len(names) or kv["SIZE"] != ["4"] * len(names):
-        raise ValueError(f"{path}: only float32 fields are supported")
-    a = np.frombuffer(body, "<f4").reshape(-1, len(names))[: int(kv["POINTS"][0])]
+    fields = []
+    for i, (n, s, t, c) in enumerate(zip(kv["FIELDS"], kv["SIZE"], kv["TYPE"], kv["COUNT"], strict=True)):
+        if n == "_":  # padding: an opaque blob of COUNT bytes
+            fields.append((f"pad{i}", f"V{int(c) * int(s)}"))
+        else:
+            fields.append((n, _PCD_TYPES[t, int(s)] if c == "1" else (_PCD_TYPES[t, int(s)], int(c))))
+    a = np.frombuffer(body, np.dtype(fields), count=int(kv["POINTS"][0]))
     out = np.zeros(len(a), k2b.XYZI)
-    for n in names:
-        if n in k2b.XYZI.names:
-            out[n] = a[:, names.index(n)]
+    for n in k2b.XYZI.names:
+        if n in a.dtype.names:
+            out[n] = a[n]
     return out
 
 
@@ -53,6 +68,9 @@ def _load(kind: str, src: Path):
         gt = np.c_[c[:, 0] + c[:, 1] * 1e-9, c[:, 2:]]
     else:
         gt = np.loadtxt(src / "gt-tum.txt", ndmin=2)
+        # configs/sensor.yaml T_base_lidar: t (0, 0, 0.124), q (0, 0, 1, 0); lidar pose = T_world_base @ T_base_lidar
+        R = Rotation.from_quat(gt[:, 4:8]) * Rotation.from_quat([0, 0, 1, 0])
+        gt = np.c_[gt[:, 0], gt[:, 1:4] + Rotation.from_quat(gt[:, 4:8]).apply([0, 0, 0.124]), R.as_quat()]
     return files, ns, gt
 
 
