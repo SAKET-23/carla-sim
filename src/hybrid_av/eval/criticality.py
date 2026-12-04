@@ -42,7 +42,7 @@ def pet(trace: dict, conflict: tuple[float, float]) -> float:
 
 
 def rss_longitudinal(v_r: float, v_f: float, gap: float, params: dict) -> float:
-    """RSS longitudinal safety margin `gap - d_min` (m); negative means the RSS distance is violated."""
+    """Returns the margin gap - d_min in m (not d_min); negative means the RSS distance is violated."""
     rho, a, b_min, b_max = params["rho"], params["a_max_accel"], params["b_min"], params["b_max"]
     d_min = v_r * rho + 0.5 * a * rho**2 + (v_r + rho * a) ** 2 / (2 * b_min) - v_f**2 / (2 * b_max)
     return gap - max(d_min, 0.0)

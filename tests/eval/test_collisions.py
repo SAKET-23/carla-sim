@@ -8,10 +8,10 @@ from hybrid_av.eval.runner import INFRACTION_KEYS
 DT = 0.05
 
 
-def _actor(n, x, y, vx=0.0, vy=0.0, length=0.5, width=0.5):
+def _actor(n, x, y, vx=0.0, vy=0.0, length=0.5, width=0.5, i=1):
     full = lambda v: np.broadcast_to(np.asarray(v, float), (n,)).copy()
     fields = {"x": x, "y": y, "yaw": 0.0, "vx": vx, "vy": vy, "length": length, "width": width}
-    return {f"act1_{k}": full(v) for k, v in fields.items()}
+    return {f"act{i}_{k}": full(v) for k, v in fields.items()}
 
 
 def _trace(v, ped_x, n, mu=1.0, fv=0.0, code=1, row=()):
@@ -26,6 +26,17 @@ def _trace(v, ped_x, n, mu=1.0, fv=0.0, code=1, row=()):
         **_actor(n, ped_x, 0.0),
     }  # fmt: skip
     return tr
+
+
+def test_at_fault_picks_the_actor_overlapping_at_contact():
+    # parked car (box x 30..34.5, y 1.3..3.3) is nearer the ego CG at contact than the pedestrian that the
+    # ego's left front corner clips at (35, 1.0)
+    n = 131
+    tr = _trace(5.0, 35.0, n, code=1)
+    tr |= _actor(n, 32.25, 2.3, length=4.5, width=2.0, i=2)
+    tr["act1_y"][:] = 1.0
+    tr["fv_ids"], tr["fv_t"] = np.array([1, 2]), np.array([0.0, 0.0])
+    assert at_fault(tr, 1) is True and at_fault(tr, 2) is False
 
 
 def test_collision_codes_match_runner():

@@ -22,7 +22,8 @@ def _box(trace: dict, i: int, k: int, dt: float) -> tuple[float, float, float, f
 def at_fault(trace: dict, actor_id: int, delay_s: float = 0.2, a_max: float = 8.0) -> bool:
     """True if the ego struck `actor_id` and the oracle brake (a_rule = min(a_max, mu * g)) would have avoided it.
 
-    Struck = a collision infraction row whose nearest actor is `actor_id`. An actor in
+    Struck = a collision infraction row and `actor_id`'s box overlaps the ego box at the contact pose
+    (shortcut: the infraction class is not matched to the actor class). An actor in
     `trace["right_of_way_ids"]` struck by a moving ego is always at fault. The replay drives the ego straight
     along its heading at first visibility (shortcut: ignores steering, upgrade if curved cases matter).
     """
@@ -31,12 +32,19 @@ def at_fault(trace: dict, actor_id: int, delay_s: float = 0.2, a_max: float = 8.
         return False
     ic = int(rows[0])
     ids = sorted(int(k[3:-2]) for k in trace if k.startswith("act") and k.endswith("_x"))
-    dist = {
-        i: np.hypot(trace[f"act{i}_x"][ic] - trace["x"][ic], trace[f"act{i}_y"][ic] - trace["y"][ic])
-        for i in ids
-    }
-    dist = {i: d for i, d in dist.items() if not np.isnan(d)}
-    if not dist or min(dist, key=dist.get) != actor_id:
+    dt = float(trace["t"][1] - trace["t"][0])
+    length, width, off = trace.get("ego_box", _DEFAULT_BOX)
+    if "final_pose" in trace:  # the runner's post-step contact pose
+        _, cx, cy, cpsi = trace["final_pose"]
+    else:  # row ic is pre-step: contact is one step later
+        cpsi = float(trace["psi"][ic])
+        cx, cy = (
+            trace["x"][ic] + trace["vx"][ic] * dt * np.cos(cpsi),
+            trace["y"][ic] + trace["vx"][ic] * dt * np.sin(cpsi),
+        )
+    ego_c = (cx + off * np.cos(cpsi), cy + off * np.sin(cpsi), cpsi, length, width)
+    hit = [i for i in ids if not np.isnan(b := _box(trace, i, ic + 1, dt))[0] and obb_overlap(ego_c, b)]
+    if actor_id not in hit:
         return False
     if actor_id in trace.get("right_of_way_ids", ()):
         return bool(trace["vx"][ic] > 0.1)
@@ -46,8 +54,6 @@ def at_fault(trace: dict, actor_id: int, delay_s: float = 0.2, a_max: float = 8.
     iv = int(np.searchsorted(trace["t"], fv - 1e-9))
     a = min(a_max, float(trace["mu_true"][iv]) * G)
     v0, (x0, y0, psi) = float(trace["vx"][iv]), (trace["x"][iv], trace["y"][iv], trace["psi"][iv])
-    length, width, off = trace.get("ego_box", _DEFAULT_BOX)
-    dt = float(trace["t"][1] - trace["t"][0])
     for k in range(iv, ic + 2):  # row ic is pre-step: contact happens at ic + 1, where the logs end
         tau = (k - iv) * dt
         tb = min(max(tau - delay_s, 0.0), v0 / a)  # braking time, capped at standstill
