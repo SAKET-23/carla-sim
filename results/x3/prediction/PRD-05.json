@@ -1,0 +1,93 @@
+{
+ "rows": {
+  "pedestrian model / pedestrian / cross": {
+   "n": 6798,
+   "ADE@1": 0.4216214115434092,
+   "FDE@1": 0.6254047430842931,
+   "ADE@2": 0.6676483344898573,
+   "FDE@2": 1.1599265532064373,
+   "ADE@3": 0.9376862413796546,
+   "FDE@3": 1.742182209737974,
+   "minADE@3": 0.797476941977294,
+   "minFDE@3": 1.3976527895518238,
+   "miss": 0.1641659311562224,
+   "NLL": 0.5058979489666248,
+   "Brier": 0.18299953906514949,
+   "ms/tick": null
+  },
+  "pedestrian model / pedestrian / stop": {
+   "n": 6798,
+   "ADE@1": 0.37592154405625755,
+   "FDE@1": 0.5266627734385969,
+   "ADE@2": 0.5534762136252951,
+   "FDE@2": 0.9019698643446278,
+   "ADE@3": 0.7400407126619758,
+   "FDE@3": 1.2861924837073313,
+   "minADE@3": 0.6684467452606108,
+   "minFDE@3": 1.1390976588645065,
+   "miss": 0.30376581347455134,
+   "NLL": 0.37649771133315696,
+   "Brier": 0.11447609687409786,
+   "ms/tick": null
+  },
+  "pedestrian model / pedestrian / along": {
+   "n": 6798,
+   "ADE@1": 0.699086034430993,
+   "FDE@1": 1.1443354845606524,
+   "ADE@2": 1.1988877373805324,
+   "FDE@2": 2.1531234253879816,
+   "ADE@3": 1.7024366992052666,
+   "FDE@3": 3.164990612670079,
+   "minADE@3": 0.9121979715073046,
+   "minFDE@3": 1.5941293688709592,
+   "miss": 0.2490438364224772,
+   "NLL": 0.7596143683059607,
+   "Brier": 0.3066003891008337,
+   "ms/tick": null
+  },
+  "pedestrian model / pedestrian / away": {
+   "n": 6798,
+   "ADE@1": 0.45165785647208156,
+   "FDE@1": 0.6606571916929286,
+   "ADE@2": 0.687221843019285,
+   "FDE@2": 1.138161742712475,
+   "ADE@3": 0.925649088989261,
+   "FDE@3": 1.6190295994271977,
+   "minADE@3": 0.9223761244404154,
+   "minFDE@3": 1.6124527755421822,
+   "miss": 0.2497793468667255,
+   "NLL": 0.02283994802663087,
+   "Brier": 0.00810245502279019,
+   "ms/tick": null
+  }
+ },
+ "checks": [
+  {
+   "name": "cross hypothesis prob > 0.2, share of (crossing, scan) pairs in the 3 s before crossing starts, synthetic walkers",
+   "value": "0.682 (1375 pairs; at 1 s before the start, per crossing: 0.686)",
+   "bar": ">= 0.90",
+   "outcome": "FAILED",
+   "note": ""
+  },
+  {
+   "name": "false cross hypotheses on walkers moving away, share of walker-scans",
+   "value": "0.009 (walkers with any: 0.540)",
+   "bar": "< 0.10",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "cross hypothesis prob > 0.2 before the crossing, LiteSim pedestrian_crossing, share of (crossing, scan) pairs",
+   "value": "0.766 (1177 pairs, 20 crossings)",
+   "bar": ">= 0.90",
+   "outcome": "FAILED",
+   "note": ""
+  }
+ ],
+ "data": "(a) synthetic start/stop/turn walkers (cross, stop, along, away; dev seeds 0-99 fit, test 100-199) next to a stub two-edge road; (b) LiteSim pedestrian_crossing through the ActorManager, kinematic ego (not a full LiteSim episode, no MP4); LiteSim walkers are scripted",
+ "decision": "p_cross = 0.220, p_stop = 0.680, p_continue = 0.100 (outcome frequencies among 8061 dev walkers that receive all three hypotheses: a result about our generator's mix); slow_speed = 0.5, cross_angle = 1.571 (dev grid: most recall with false cross < 0.10); cross_speed = 1.0, r_slope = 0.8 (grid: best minFDE@3 on crossers among coverage >= 0.9 at 1, 2, 3 s)",
+ "exp": "PRD-05",
+ "title": "Pedestrian hypotheses",
+ "bar": "cross present with prob > 0.2 for >= 90 % of crossings starting within 3 s; false cross on walkers moving away < 10 %",
+ "verdict": "fail"
+}

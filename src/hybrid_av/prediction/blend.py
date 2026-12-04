@@ -16,7 +16,7 @@ class PredictionConfig:
     physics: PhysicsConfig = field(default_factory=PhysicsConfig)
     pedestrian: PedestrianConfig = field(default_factory=PedestrianConfig)
     lane: LanePredConfig = field(default_factory=LanePredConfig)
-    t_blend: float = 1.5
+    t_blend: float = 1.0  # PRD-04
 
 
 def blend(

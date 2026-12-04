@@ -8,7 +8,9 @@ from hybrid_av.types import ObjectClass, ObjectState, TrackDetail
 
 from .stub_graph import arc, line, stub_graph_from_polylines
 
-CFG = LanePredConfig()
+CFG = LanePredConfig(
+    r0=0.3, r_slope=0.4
+)  # the A5 design values for the radius, independent of the fitted defaults
 
 
 def car(x=0.0, y=0.0, v=10.0, psi=0.0, w=0.0, vlat=0.0):

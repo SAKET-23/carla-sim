@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from hybrid_av.prediction.blend import PredictionConfig, blend, predict_object
+from hybrid_av.prediction.pedestrian import PedestrianConfig
 from hybrid_av.prediction.physics import rollout_physics
 from hybrid_av.types import Hypothesis, ObjectClass, ObjectState, TrackDetail
 
@@ -56,7 +57,9 @@ def test_pedestrian_dispatch_uses_road_edge():
     obj = ObjectState(2, ObjectClass.PEDESTRIAN, 20.0, -3.0, 0.0, 0.0, 0.5, 0.5, 1.7, 0.0, 0.0)
     d = TrackDetail(obj, np.zeros(7), np.eye(7) * 0.1, np.array([1.0, 0, 0]), 0.9, False)
     g = stub_graph_from_polylines([line(0, 0, 100, 0)])
-    po = predict_object(d, g, PredictionConfig())
+    po = predict_object(
+        d, g, PredictionConfig(pedestrian=PedestrianConfig(cross_speed=1.4, cross_angle=np.pi / 4))
+    )
     assert len(po.hypotheses) == 3  # waiting at the kerb: continue, stop, cross
     cross = po.hypotheses[2]
     assert cross.y[-1] > -3.0 + 3.0 and cross.x[-1] == pytest.approx(20.0, abs=0.1)

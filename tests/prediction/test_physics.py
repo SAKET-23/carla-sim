@@ -3,7 +3,7 @@ import numpy as np
 from hybrid_av.prediction.physics import PhysicsConfig, rollout_physics
 from hybrid_av.types import ObjectClass, ObjectState, TrackDetail
 
-CFG = PhysicsConfig()
+CFG = PhysicsConfig(tau_a=1.5, tau_psi=1.5)  # the A5 design values, independent of the fitted defaults
 
 
 def detail(v=10.0, psi=0.0, w=0.0, a=0.0, mu=(1.0, 0.0, 0.0), cls=ObjectClass.CAR, x0=(0.0, 0.0)):

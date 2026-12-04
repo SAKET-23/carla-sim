@@ -11,7 +11,7 @@ from hybrid_av.types import Hypothesis, TrackDetail
 _PHYS = PhysicsConfig()  # default for lane_hypotheses(physics=...): the profile shares the physics tau_a
 _MARGIN = 1.0  # m beyond the half lane width that still counts as matched
 _MAX_HEADING = np.radians(30.0)
-_R0, _R_SLOPE = 0.3, 0.4  # r_L(t) = r0 + c t, tuned in PRD-04
+_DECEL_CLIP = 3.0  # m/s^2, deceleration beyond this adds nothing to the junction re-weighting
 _FOLLOW = ("successor", "junction")
 _TOP = 3
 
@@ -22,14 +22,48 @@ class LanePredConfig:
     t_lc: float = 3.0
     max_sequences: int = 6
     p_drop: float = 0.05
-    yaw_gain: float = 2.0  # junction branch score exp(yaw_gain * clip(yaw_rate) * turn sign), PRD-03 fits
+    yaw_gain: float = 16.487840647179368  # PRD-03 fit; junction branch score exp(yaw_gain * clip(yaw_rate) * turn sign), PRD-03 fits
     yaw_clip: float = 0.5
+    decel_gain: float = (
+        0.5632238350670069  # junction branch score adds decel_gain * decel * |turn|, PRD-03 fits
+    )
+    r0: float = 0.8  # r_L(t) = r0 + r_slope t, PRD-04 fits
+    r_slope: float = 1.2
     w: tuple[float, float, float, float] = (
-        -3.0,
-        1.0,
-        1.0,
-        0.5,
-    )  # logistic weights: placeholders, PRD-03 fits them
+        -5.314742865096608,
+        -0.055265936815552766,
+        11.048183302503224,
+        1.070894520216731,
+    )  # logistic weights, PRD-03 fit
+
+
+def _match(graph, p: np.ndarray, psi: float) -> int:
+    """The heading-compatible segment closest to p. graph.nearest_segment(x, y, psi) breaks the heading tie between
+    parallel lanes by index, so a car drifting toward its marking was matched to the neighbour lane (PRD-03)."""
+    sid, closest = graph.nearest_segment(p[0], p[1], psi), graph.nearest_segment(p[0], p[1])
+    if closest != sid and abs(_wrap(psi - _project(graph.segments[closest].center, p)[2])) <= _MAX_HEADING:
+        return closest
+    return sid
+
+
+def lane_change_features(
+    half_width: float, d0: float, rate: float, sign: float
+) -> tuple[float, float, float]:
+    """(lateral speed toward the neighbour, offset toward it over half width, urgency u = 1 / max(TTL, 0.1 s))."""
+    toward, toward_rate = sign * d0, sign * rate
+    dist = half_width - toward  # to the marking
+    u = 1.0 / max(dist / toward_rate, 0.1) if toward_rate > 0 else 0.0
+    return toward_rate, toward / half_width, u
+
+
+def branch_weights(turns, yaw_rate: float, decel: float, cfg: LanePredConfig) -> np.ndarray:
+    """Junction branch shares: exp(yaw_gain clip(yaw_rate) turn + decel_gain clip(decel) |turn|), normalised."""
+    turns = np.asarray(turns, float)
+    z = cfg.yaw_gain * np.clip(yaw_rate, -cfg.yaw_clip, cfg.yaw_clip) * turns + cfg.decel_gain * np.clip(
+        decel, 0.0, _DECEL_CLIP
+    ) * np.abs(turns)
+    w = np.exp(z)
+    return w / w.sum()
 
 
 def _wrap(a):
@@ -122,7 +156,7 @@ def lane_hypotheses(
         return []  # a stopped object is the physics hypothesis's job
     p = np.array([o.x, o.y])
     psi = float(np.arctan2(o.vy, o.vx)) if v > 1.0 else o.yaw
-    sid = graph.nearest_segment(o.x, o.y, psi)
+    sid = _match(graph, p, psi)
     seg = graph.segments[sid]
     s0, d0, head = _project(seg.center, p)
     if (
@@ -137,7 +171,7 @@ def lane_hypotheses(
     n = np.array([-np.sin(head), np.cos(head)])
     rate = float(np.array([o.vx, o.vy]) @ n)
     prof = _speed_profile(v, a0, vmax, physics.tau_a, steps, dt)
-    radius = _R0 + _R_SLOPE * np.arange(steps + 1) * dt
+    radius = cfg.r0 + cfg.r_slope * np.arange(steps + 1) * dt
 
     def hypo(chain, start, d, r, t0, tdrift, T):
         poly = _polyline(graph, chain)
@@ -152,10 +186,7 @@ def lane_hypotheses(
         hypo(c, True, d0, rate, 0.0, np.inf, cfg.t_conv)
         for c in _chains(graph, sid, s0, length, cfg.max_sequences)
     ]
-    wgt = np.array(
-        [np.exp(cfg.yaw_gain * np.clip(o.yaw_rate, -cfg.yaw_clip, cfg.yaw_clip) * turn) for _, turn in same]
-    )
-    keep_share = wgt / wgt.sum()
+    keep_share = branch_weights([turn for _, turn in same], o.yaw_rate, -a0, cfg)
     for kind, allowed, sign in (
         ("lane_change_left", seg.change_left, 1.0),
         ("lane_change_right", seg.change_right, -1.0),
@@ -167,13 +198,10 @@ def lane_hypotheses(
                 continue
             nseg = graph.segments[nb]
             ns0, nd0, _ = _project(nseg.center, p)
-            toward, toward_rate = sign * d0, sign * rate
-            dist = seg.width[0] / 2 - toward  # to the marking
-            u = 1.0 / max(dist / toward_rate, 0.1) if toward_rate > 0 else 0.0
+            toward_rate, toward_n, u = lane_change_features(seg.width[0] / 2, d0, rate, sign)
+            dist = seg.width[0] / 2 - sign * d0  # to the marking
             w = cfg.w
-            p_lc = 1.0 / (
-                1.0 + np.exp(-(w[0] + w[1] * toward_rate + w[2] * toward / (seg.width[0] / 2) + w[3] * u))
-            )
+            p_lc = 1.0 / (1.0 + np.exp(-(w[0] + w[1] * toward_rate + w[2] * toward_n + w[3] * u)))
             t0 = 0.0 if dist <= 0 else (dist / toward_rate if toward_rate > 0 else np.inf)
             lc = [
                 hypo(c, True, nd0, rate, t0, t0, cfg.t_lc)

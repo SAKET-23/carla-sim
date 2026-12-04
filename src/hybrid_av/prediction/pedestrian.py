@@ -22,14 +22,14 @@ class PedestrianConfig:
     r_slope: float = 0.8
     r_cap: float = 2.5
     r_stop: float = 0.3
-    cross_speed: float = 1.4  # unverified, tuned in PRD-05
+    cross_speed: float = 1.0  # PRD-05 grid
     edge_dist: float = 3.0
     slow_speed: float = 0.5
     decel: float = 0.2  # m/s^2 along the velocity counted as decelerating
-    cross_angle: float = np.pi / 4
-    p_continue: float = 0.6  # fixed table until PRD-05 fits the logistic
-    p_stop: float = 0.2
-    p_cross: float = 0.2
+    cross_angle: float = 1.5707963267948966  # PRD-05
+    p_continue: float = 0.09999999999999998  # PRD-05 outcome frequencies
+    p_stop: float = 0.6799261733169274
+    p_cross: float = 0.2200738266830726
 
 
 def predict_pedestrian(

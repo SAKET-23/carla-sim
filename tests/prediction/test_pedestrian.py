@@ -3,7 +3,9 @@ import numpy as np
 from hybrid_av.prediction.pedestrian import PedestrianConfig, RoadEdge, predict_pedestrian
 from hybrid_av.types import ObjectClass, ObjectState, TrackDetail
 
-CFG = PedestrianConfig()
+CFG = PedestrianConfig(
+    cross_speed=1.4, cross_angle=np.pi / 4
+)  # the A5 design values, independent of the fitted defaults
 
 
 # road occupies y > 0, pedestrians stand at y < 0; normal points from the pedestrian towards the road

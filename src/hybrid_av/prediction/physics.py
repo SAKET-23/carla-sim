@@ -13,11 +13,12 @@ _MODELS = ("cv", "ca", "ctrv")
 
 @dataclass(frozen=True, slots=True)
 class PhysicsConfig:
-    tau_a: float = 1.5
-    tau_psi: float = 1.5
+    tau_a: float = 3.0
+    tau_psi: float = 3.0
     v_max: float = 40.0
     r_max: float = 4.0
     v_stationary: float = 0.3
+    q_scale: float = 0.3  # prediction-time process noise over the tracker's, PRD-04 fits
 
 
 def _radius(P: np.ndarray, r_max: float) -> float:
@@ -34,7 +35,7 @@ def rollout_physics(detail: TrackDetail, cfg: PhysicsConfig, steps: int = 30, dt
         "ca": (_block(noise.q_jerk, dt, _V, _A), (_W,)),
         "ctrv": (_block(noise.q_psidd, dt, _PSI, _W), (_A,)),
     }[model]
-    q = _noise(q_noise, frozen, noise.q_frozen)
+    q = cfg.q_scale * _noise(q_noise, frozen, noise.q_frozen)
     px, py, ppsi, rad = np.empty((4, steps + 1))
     v, psi, a0, w0 = x[3], x[4], x[6], x[5]
     px[0], py[0], ppsi[0], rad[0] = x[0], x[1], psi, _radius(P, cfg.r_max)

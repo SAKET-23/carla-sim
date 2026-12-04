@@ -1,0 +1,100 @@
+import importlib.util
+import json
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from hybrid_av.config import load_dataclass
+from hybrid_av.prediction.blend import PredictionConfig
+
+_SPEC = importlib.util.spec_from_file_location(
+    "eval_prediction", Path(__file__).resolve().parents[2] / "scripts/eval_prediction.py"
+)
+ep = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(ep)
+
+COLUMNS = (
+    "ADE@1",
+    "ADE@2",
+    "ADE@3",
+    "FDE@1",
+    "FDE@2",
+    "FDE@3",
+    "minADE@3",
+    "minFDE@3",
+    "miss",
+    "NLL",
+    "Brier",
+    "cut-in rec",
+    "FN rate",
+    "FA rate",
+    "ms/tick",
+)
+
+
+def test_eval_prediction_on_synthetic(tmp_path):
+    ep.main(
+        [
+            "--source",
+            "synthetic",
+            "--exp",
+            "PRD-01",
+            "--out",
+            str(tmp_path),
+            "--plots",
+            str(tmp_path / "p"),
+            "--seeds",
+            "0:2",
+        ]
+    )
+    md = (tmp_path / "PRD-01.md").read_text()
+    assert all(c in md for c in COLUMNS) and "Pass bar" in md
+    assert json.loads((tmp_path / "PRD-01.json").read_text())["exp"] == "PRD-01"
+
+
+def test_logistic_fit_reproducible():
+    a = ep.fit_cutin_logistic(range(6), range(6, 10))
+    b = ep.fit_cutin_logistic(range(6), range(6, 10))
+    assert a == b and len(a) == 4
+
+
+def test_fit_writes_yaml_matching_dataclass(tmp_path):
+    cfg = ep.PredictionConfig()
+    ep.write_config(cfg, tmp_path / "default.yaml")
+    assert load_dataclass(PredictionConfig, tmp_path / "default.yaml") == cfg
+
+
+def test_logistic_recovers_known_weights():
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(4000, 3))
+    w = np.array([-1.0, 2.0, -1.0, 0.5])
+    y = (rng.random(4000) < 1 / (1 + np.exp(-(w[0] + X @ w[1:])))).astype(float)
+    assert np.allclose(ep.logistic_fit(X, y), w, atol=0.25)
+
+
+@pytest.mark.skipif(bool(os.environ.get("CI")), reason="timing budget is a Mac measurement")
+@pytest.mark.xfail(
+    strict=True,
+    reason="PRD-09 measured p99 about 61 ms with a lane graph and about 15 ms physics only for 50 objects vs the 2 ms bar: "
+    "the python rollout and lane search cost about 0.3 ms per object; the plan's remedy is numba or fewer hypotheses",
+)
+def test_prd09_budget_assertion(tmp_path):
+    r = ep.prd09(range(1), tmp_path)
+    assert all(c["outcome"] == ep.PASSED for c in r["checks"]), r["checks"]
+
+
+def test_radius_grid_matches_predict_object():
+    _t, pairs, gtxy, g, _ = ep.curve_seed(0)
+    i, j, d = pairs[len(pairs) // 2]
+    cfg = ep.replace(
+        ep.PredictionConfig(),
+        physics={"q_scale": 0.3, "r_max": 3.0},
+        lane={"r0": 0.5, "r_slope": 0.6},
+        t_blend=1.0,
+    )
+    po = ep.predict_object(d, g, cfg)
+    rs = ep.radius_set([(d, g, gtxy[j][i : i + 31], "all")], ep.PredictionConfig())
+    got = ep.rad(rs, 1.0, 0.3, 3.0, 0.5, 0.6)[0]
+    assert np.allclose(got, po.hypotheses[0].radius, atol=1e-9)

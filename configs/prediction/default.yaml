@@ -1,28 +1,36 @@
 physics:
-  tau_a: 1.5
-  tau_psi: 1.5
+  tau_a: 3.0
+  tau_psi: 3.0
   v_max: 40.0
   r_max: 4.0
   v_stationary: 0.3
+  q_scale: 0.3
 pedestrian:
   r0: 0.3
   r_slope: 0.8
   r_cap: 2.5
   r_stop: 0.3
-  cross_speed: 1.4
+  cross_speed: 1.0
   edge_dist: 3.0
   slow_speed: 0.5
   decel: 0.2
-  cross_angle: 0.7853981633974483
-  p_continue: 0.6
-  p_stop: 0.2
-  p_cross: 0.2
+  cross_angle: 1.5707963267948966
+  p_continue: 0.09999999999999998
+  p_stop: 0.6799261733169274
+  p_cross: 0.2200738266830726
 lane:
   t_conv: 2.0
   t_lc: 3.0
   max_sequences: 6
   p_drop: 0.05
-  yaw_gain: 2.0
+  yaw_gain: 16.487840647179368
   yaw_clip: 0.5
-  w: [-3.0, 1.0, 1.0, 0.5]
-t_blend: 1.5
+  decel_gain: 0.5632238350670069
+  r0: 0.8
+  r_slope: 1.2
+  w:
+  - -5.314742865096608
+  - -0.055265936815552766
+  - 11.048183302503224
+  - 1.070894520216731
+t_blend: 1.0
