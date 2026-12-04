@@ -1,3 +1,77 @@
 {
-  "acados_build": {"mac": "ok", "container": "failed:unverified (docker down)", "acados": "v0.6.1", "arch": "arm64"}
+  "acados_build": {
+    "mac": "ok",
+    "container": "failed:unverified (docker down)",
+    "acados": "v0.6.1",
+    "arch": "arm64"
+  },
+  "stage_C": "settable",
+  "stage_C_detail": {
+    "outcome": "PASSED",
+    "C_route": {
+      "free_x3": 0.6677483407316436,
+      "constrained_x3": 0.36000000000055177,
+      "works": true
+    },
+    "h_route": {
+      "free_x3": 0.6677483467201725,
+      "constrained_x3": 0.36000000000052534,
+      "works": true
+    }
+  },
+  "rti_phase": "present",
+  "rti_phase_detail": {
+    "outcome": "PASSED",
+    "u0_diff": 0.0,
+    "prep_ms_median": 0.00458303838968277,
+    "feedback_ms_median": 0.03004202153533697,
+    "n_solves": 1000
+  },
+  "cbf_sub": "ok",
+  "cbf_sub_detail": {
+    "outcome": "PASSED",
+    "first_status": 0,
+    "min_h": 5.120703199078635,
+    "solve_ms": 0.38147898158058524,
+    "ok": true,
+    "end_x": 21.430648438187276
+  },
+  "cbf_extra": "ok",
+  "cbf_extra_detail": {
+    "outcome": "PASSED",
+    "first_status": 0,
+    "min_h": 4.852430791872731,
+    "solve_ms": 0.4220000118948519,
+    "ok": true,
+    "end_x": 21.41846350996528
+  },
+  "cbf_none": "failed",
+  "cbf_none_detail": {
+    "outcome": "FAILED",
+    "first_status": 0,
+    "min_h": -3.9013474184697,
+    "solve_ms": 0.03506254870444536,
+    "ok": false,
+    "end_x": 21.541484242408035
+  },
+  "cbf_coupling": "substitution_ok",
+  "cbf_coupling_detail": {
+    "outcome": "PASSED",
+    "substitution": {
+      "outcome": "PASSED",
+      "first_status": 0,
+      "min_h": 5.120703199078635,
+      "solve_ms": 0.38147898158058524,
+      "ok": true,
+      "end_x": 21.430648438187276
+    },
+    "extra_state": {
+      "outcome": "PASSED",
+      "first_status": 0,
+      "min_h": 4.852430791872731,
+      "solve_ms": 0.4220000118948519,
+      "ok": true,
+      "end_x": 21.41846350996528
+    }
+  }
 }
