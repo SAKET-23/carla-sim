@@ -90,23 +90,11 @@ def test_pi_dt_invariance():
     assert np.allclose(pi_at(CFG, 0.1), pi_at(CFG, 0.05) @ pi_at(CFG, 0.05), atol=1e-9)
 
 
-def _mean_mu():
-    runs = [run_scenario(seed) for seed in range(20)]
-    return runs[0][0], np.mean([r[1] for r in runs], axis=0)
-
-
 def test_probabilities_switch():
-    t, mu = _mean_mu()
+    runs = [run_scenario(seed) for seed in range(20)]
+    t = runs[0][0]
+    mu = np.mean([r[1] for r in runs], axis=0)
     assert (mu[(t >= 5.0) & (t < 8.0), 2] > 0.5).all()  # CTRV from 1 s after the turn starts
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="mu_CA first exceeds 0.5 at t=10.4 s vs bar 9.0 s: CV wins 8-9 s (heading constant) and "
-    "CA needs ~2 s to learn the deceleration from 0.3 m position noise; not fixable by q_v/q_jerk/pi alone",
-)
-def test_probabilities_switch_braking():
-    t, mu = _mean_mu()
     assert (mu[t >= 9.0, 1] > 0.5).all()  # CA from 1 s after braking starts
 
 
