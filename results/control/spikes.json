@@ -73,5 +73,13 @@
       "ok": true,
       "end_x": 21.41846350996528
     }
+  },
+  "osqp_update": "reuses",
+  "osqp_update_detail": {
+    "unchanged_median_us": 62.770500000000006,
+    "changed_median_us": 62.958000000000006,
+    "ratio": 1.002987071952589,
+    "n_calls": 500,
+    "osqp": "1.1.3"
   }
 }

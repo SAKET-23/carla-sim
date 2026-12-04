@@ -205,6 +205,7 @@ class BicycleMPC:
         if cold:
             self._prob.update_settings(time_limit=c.time_limit * c.cold_start_time_factor)
         res = self._prob.solve(raise_error=False)
+        self.osqp_times = (res.info.update_time, res.info.solve_time)  # s, read by scripts/bench_mpc.py
         if cold:
             self._prob.update_settings(time_limit=c.time_limit)
         if res.info.status_val not in (1, 2) or not np.all(np.isfinite(res.x)):
