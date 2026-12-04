@@ -1,0 +1,11 @@
+# S3 stop variant: a row of cones closes the ego lane and the adjacent lane (adjacent: blocked); ranges are [lo, hi]
+route_length: 220.0
+speed_limits: [8.33, 11.11, 13.89]
+lane_width: 3.5
+roughness: [0.0, 0.3]
+start_speed_frac: 0.5
+first_cone_s: [60.0, 100.0]
+closure: [10.0, 40.0]  # m from the first to the last cone
+cone_spacing: 5.0
+cone_size: 0.4
+time_limit: 60.0
