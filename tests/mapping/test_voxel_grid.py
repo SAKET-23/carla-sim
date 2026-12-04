@@ -211,16 +211,22 @@ def test_nan_points_ignored():
     assert np.array_equal(a.log_odds(), b.log_odds())
 
 
-def test_points_outside_window_ignored():
+def test_points_outside_window_record_no_hit():
     org = np.array([0.1, 0.1, 0.1])
     out = np.array([[50.0, 0.0, 0.0], [0.0, -41.0, 0.0], [0.0, 0.0, 10.0], [0.0, 0.0, -2.0]])
     g = VoxelGrid()
     g.update(out, org)
-    assert not g.log_odds().any()
-    a, b = VoxelGrid(), VoxelGrid()
-    a.update(np.vstack([out, pt(10.1, 0.1, 0.1)]), org)
-    b.update(pt(10.1, 0.1, 0.1), org)
-    assert np.array_equal(a.log_odds(), b.log_odds())
+    assert not (g.log_odds() > 0).any()
+
+
+def test_hit_just_outside_window_carves_the_in_window_ray():
+    org = np.array([0.1, 0.1, 0.1])
+    g = VoxelGrid()
+    g.update(pt(40.5, 0.1, 0.1), org)  # window edge is x = 40
+    L = g.log_odds()
+    i0, j, k = cell(0.1, 0.1, 0.1)
+    assert np.all(L[i0 + 1 : 398, j, k] == np.float32(-0.4))
+    assert not (L > 0).any()
 
 
 def test_masked_points_carve_but_do_not_hit():

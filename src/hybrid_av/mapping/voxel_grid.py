@@ -57,17 +57,28 @@ class VoxelGrid:
     def update(self, points_odom, origin_odom, hit_mask=None):
         """Decay, carve free space from origin to every point, then add hits.
 
-        Points outside the window or not finite are dropped; with none left the update is a no-op (the map does not
-        age on an empty frame). hit_mask False: the ray still carves up to the point but no hit is added.
+        Points not finite are dropped. A point outside the window records no hit but its ray is clipped at the window
+        edge and carves the in-window part (needs the origin inside the window). With nothing left the update is a
+        no-op (the map does not age on an empty frame). hit_mask False: the ray still carves but no hit is added.
         """
         nx, ny, nz = self._n
         pts = np.asarray(points_odom, np.float64).reshape(-1, 3)
         lo = np.array(self._i0, np.float64) * self.res
         p = (pts - lo) / self.res  # window-local cell coordinates
-        keep = ((p >= 0) & (p < (nx, ny, nz))).all(1)  # NaN and inf fail the comparison
+        o = (np.asarray(origin_odom, np.float64) - lo) / self.res
+        n3 = np.array((nx, ny, nz), np.float64)
+        inside = ((p >= 0) & (p < n3)).all(1)  # NaN and inf fail the comparison
+        hit = inside if hit_mask is None else inside & np.asarray(hit_mask, bool)
+        keep = inside
+        if ((o >= 0) & (o < n3)).all():
+            keep = np.isfinite(p).all(1)
+            out = keep & ~inside
+            v = p[out] - o
+            with np.errstate(divide="ignore", invalid="ignore"):
+                t = np.where(v > 0, (n3 - o) / v, np.where(v < 0, -o / v, np.inf)).min(1)
+            p[out] = o + v * (t * (1 - 1e-6))[:, None]  # strictly inside the window
         if not keep.any():
             return
-        hit = keep if hit_mask is None else keep & np.asarray(hit_mask, bool)
         p, hit = p[keep], hit[keep]
 
         self._L *= np.float32(self.decay)
@@ -76,7 +87,6 @@ class VoxelGrid:
             self._L[np.abs(self._L) < 1e-9] = 0.0
 
         hit_lin = np.unique(self._lin(p[hit].astype(np.int32)))
-        o = (np.asarray(origin_odom, np.float64) - lo) / self.res
         if ((o >= 0) & (o < (nx, ny, nz))).all():  # no origin in the window: no carving, hits only
             self._carve(p, o)
             self._F[hit_lin] = False  # a hit beats a free pass through the same cell
