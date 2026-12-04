@@ -103,3 +103,21 @@ def test_x0_prev_command_in_state(monkeypatch):
     m.solve(ego, straight_reference(ego, 10.0, CFG.N), mu=1.0)
     assert x0s[0][6:8].tolist() == [0.0, 0.0]
     assert x0s[1][6:8].tolist() == [r1.control.delta, r1.control.ax]
+
+
+def test_warm_start_unwrapped_at_heading_wrap():
+    def ego_at(psi):
+        return EgoState(0.0, 0.0, 0.0, psi, 10.0, 0.0, 0.0)
+
+    def ref_at(psi):
+        s = 10.0 * 0.05 * np.arange(CFG.N + 1)
+        return Reference(
+            s * np.cos(psi), s * np.sin(psi), np.full_like(s, psi), np.full_like(s, 10.0), np.zeros_like(s), s
+        )
+
+    m = _nmpc()
+    m.solve(ego_at(3.13), ref_at(3.13), 1.0)
+    psi = 3.15 - 2 * np.pi  # the same heading wrapped to about -3.13
+    res = m.solve(ego_at(psi), ref_at(psi), 1.0)
+    assert res.status != "fallback_brake"
+    assert max(v["solver"].stats()["iter_count"] for v in nmpc._NLP_CACHE.values()) <= 10

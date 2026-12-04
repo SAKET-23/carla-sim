@@ -202,7 +202,11 @@ class BicycleNMPC:
         x0 = np.concatenate([s[3:6], s[0:3], self._u_applied])  # [X, Y, psi, vx, vy, r, delta, ax]
         shift = unwrap_near(ref.psi[0], x0[2]) - ref.psi[0]
         ref = Reference(ref.x, ref.y, ref.psi + shift, ref.v, ref.kappa, ref.s)
-        X, U, status = solve_ipopt(self.model, c, self.tyre, x0, ref, mu, self._warm)
+        warm = self._warm
+        if warm is not None:  # the previous plan's heading may sit a lap away from the wrapped ego heading
+            warm = warm.copy()
+            warm[2 : 8 * (N + 1) : 8] += unwrap_near(warm[2], x0[2]) - warm[2]
+        X, U, status = solve_ipopt(self.model, c, self.tyre, x0, ref, mu, warm)
         if status in _OK and np.all(np.isfinite(X)) and np.all(np.isfinite(U)):
             self._warm = np.concatenate(
                 [np.vstack([X[1:], X[-1:]]).ravel(), np.vstack([U[1:], U[-1:]]).ravel()]
