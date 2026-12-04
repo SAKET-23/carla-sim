@@ -1,0 +1,99 @@
+"""CV, CA and CTRV motion models on the shared 7-state [x, y, z, v, psi, psi_dot, a].
+
+A frozen component (CV: psi_dot, a; CA: psi_dot; CTRV: a) has a zero row in F and
+gets variance `q_frozen` per step so P stays positive definite (topics/tracking.md 4.1).
+"""
+
+from typing import Literal
+
+import numpy as np
+
+Q_FROZEN = 0.01**2
+_TAYLOR_W = 1e-6
+_X, _Y, _Z, _V, _PSI, _W, _A = range(7)
+
+
+def _ctrv_xy(v, psi, w, dt):
+    """Displacement (dx, dy), d/dv, d/dpsi, d/dw of it; Taylor branch for |w| < 1e-6."""
+    if abs(w) < _TAYLOR_W:
+        c, s = np.cos(psi), np.sin(psi)
+        d = np.array([dt * c - s * w * dt**2 / 2, dt * s + c * w * dt**2 / 2])
+        dpsi = np.array([-v * dt * s - v * c * w * dt**2 / 2, v * dt * c - v * s * w * dt**2 / 2])
+        dw = np.array([-v * s * dt**2 / 2, v * c * dt**2 / 2])
+        return v * d, d, dpsi, dw
+    p2 = psi + w * dt
+    # product form of v/w * (sin p2 - sin psi): no cancellation for small w
+    pm, sc = psi + w * dt / 2, v * dt * np.sinc(w * dt / 2 / np.pi)
+    dx, dy = sc * np.cos(pm), sc * np.sin(pm)
+    d = np.array([(np.sin(p2) - np.sin(psi)) / w, (np.cos(psi) - np.cos(p2)) / w])
+    dpsi = np.array([v / w * (np.cos(p2) - np.cos(psi)), v / w * (np.sin(p2) - np.sin(psi))])
+    dw = np.array([dt * v / w * np.cos(p2) - dx / w, dt * v / w * np.sin(p2) - dy / w])
+    return np.array([dx, dy]), d, dpsi, dw
+
+
+def motion_jacobian(model: Literal["cv", "ca", "ctrv"], x: np.ndarray, dt: float) -> np.ndarray:
+    """Analytic (7, 7) Jacobian of the model transition at x."""
+    v, psi, w, a = x[_V], x[_PSI], x[_W], x[_A]
+    J = np.zeros((7, 7))
+    J[_X, _X] = J[_Y, _Y] = J[_Z, _Z] = J[_V, _V] = J[_PSI, _PSI] = 1.0
+    if model == "ctrv":
+        _, dv, dpsi, dw = _ctrv_xy(v, psi, w, dt)
+        J[_X, _V], J[_Y, _V] = dv
+        J[_X, _PSI], J[_Y, _PSI] = dpsi
+        J[_X, _W], J[_Y, _W] = dw
+        J[_PSI, _W], J[_W, _W] = dt, 1.0
+        return J
+    c, s = np.cos(psi), np.sin(psi)
+    ds = v * dt + (a * dt**2 / 2 if model == "ca" else 0.0)
+    J[_X, _V], J[_Y, _V] = dt * c, dt * s
+    J[_X, _PSI], J[_Y, _PSI] = -ds * s, ds * c
+    if model == "ca":
+        J[_X, _A], J[_Y, _A] = dt**2 / 2 * c, dt**2 / 2 * s
+        J[_V, _A], J[_A, _A] = dt, 1.0
+    return J
+
+
+def _step(model, x, dt):
+    v, psi, w, a = x[_V], x[_PSI], x[_W], x[_A]
+    out = x.copy()
+    if model == "ctrv":
+        out[[_X, _Y]] += _ctrv_xy(v, psi, w, dt)[0]
+        out[_PSI], out[_A] = psi + w * dt, 0.0
+        return out
+    ds = v * dt + (a * dt**2 / 2 if model == "ca" else 0.0)
+    out[_X] += ds * np.cos(psi)
+    out[_Y] += ds * np.sin(psi)
+    out[_V] = v + (a * dt if model == "ca" else 0.0)
+    out[_W] = 0.0
+    out[_A] = a if model == "ca" else 0.0
+    return out
+
+
+def _predict(model, x, P, dt, noise, frozen, q_frozen):
+    F = motion_jacobian(model, x, dt)
+    for i in frozen:
+        F[i] = 0.0
+    Q = np.zeros((7, 7))
+    for i, var in noise.items():
+        Q[i, i] = var
+    for i in frozen:
+        Q[i, i] = q_frozen
+    return _step(model, x, dt), F @ P @ F.T + Q
+
+
+def cv7_predict(x, P, dt, q, q_frozen=Q_FROZEN):
+    """CV; q = (q_v, q_psi) white-noise densities on v and psi."""
+    q_v, q_psi = q
+    return _predict("cv", x, P, dt, {_V: (q_v * dt) ** 2, _PSI: (q_psi * dt) ** 2}, (_W, _A), q_frozen)
+
+
+def ca_predict(x, P, dt, q, q_frozen=Q_FROZEN):
+    """CA; q = q_jerk (white jerk density)."""
+    noise = {_A: (q * dt) ** 2, _V: (q * dt**2 / 2) ** 2}
+    return _predict("ca", x, P, dt, noise, (_W,), q_frozen)
+
+
+def ctrv_predict(x, P, dt, q, q_frozen=Q_FROZEN):
+    """CTRV; q = q_psidd (white yaw-acceleration density)."""
+    noise = {_W: (q * dt) ** 2, _PSI: (q * dt**2 / 2) ** 2}
+    return _predict("ctrv", x, P, dt, noise, (_A,), q_frozen)
