@@ -1,3 +1,4 @@
+from itertools import pairwise
 from types import SimpleNamespace
 
 import numpy as np
@@ -41,7 +42,7 @@ def test_cut_in_reports_lateral_velocity_during_the_lane_change():
         states.append((t + dt, o))
         t += dt
     n = 0
-    for (_, a), (te, b) in zip(states, states[1:]):
+    for (_, a), (te, b) in pairwise(states):
         if p["t_cut"] + dt < te < p["t_cut"] + p["t_lc"]:  # mid lane change
             n += 1
             assert np.hypot((b.x - a.x) / dt - b.vx, (b.y - a.y) / dt - b.vy) < 0.05
