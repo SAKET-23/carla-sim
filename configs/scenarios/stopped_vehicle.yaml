@@ -1,5 +1,5 @@
 # S8: a stopped car in the ego lane; adjacent lane (left) free or blocked by a second stopped car (ranges are [lo, hi])
-adjacent: free  # free | blocked
+adjacent_lane: [free, blocked]  # blocked: a second stopped car in the left lane (an override names one)
 route_length: 220.0
 speed_limits: [8.33, 11.11, 13.89]
 lane_width: 3.5

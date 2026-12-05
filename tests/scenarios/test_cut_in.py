@@ -5,6 +5,7 @@ import numpy as np
 
 from hybrid_av.scenarios import make_scenario
 from hybrid_av.scenarios.cut_in import pass_rule
+from hybrid_av.types import EgoState
 
 
 def _same(a, b):
@@ -30,20 +31,19 @@ def test_cut_in_pass_rule_detects_collision():
 
 def test_cut_in_reports_lateral_velocity_during_the_lane_change():
     from hybrid_av.sim.litesim.actors import ActorManager
-    from hybrid_av.types import EgoState
 
     scn = make_scenario("cut_in", 3)
-    p, dt, ego = scn.actors[0].params, 0.05, EgoState(0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0)
+    p, dt, v = scn.actors[0].params, 0.05, scn.ego_start_speed
     am = ActorManager(scn, scn.route, np.random.default_rng(0))
-    t = 0.0
     states = []
-    while t < p["t_cut"] + p["t_lc"] + 0.5:
-        (o,) = am.step(t, dt, ego, 0.0)
-        states.append((t + dt, o))
-        t += dt
+    for k in range(int(30.0 / dt)):  # the ego holds its speed; the trigger fires within t_cut + 0.5 s
+        (o,) = am.step(k * dt, dt, EgoState(v * k * dt, 0.0, 0.0, 0.0, v, 0.0, 0.0), v * k * dt)
+        states.append(((k + 1) * dt, o))
+    y0 = states[0][1].y
+    start = next(te for te, o in states if abs(o.y - y0) > 1e-9)
     n = 0
     for (_, a), (te, b) in pairwise(states):
-        if p["t_cut"] + dt < te < p["t_cut"] + p["t_lc"]:  # mid lane change
+        if start + dt < te < start + p["t_lc"] - 2 * dt:  # mid lane change
             n += 1
             assert np.hypot((b.x - a.x) / dt - b.vx, (b.y - a.y) / dt - b.vy) < 0.05
     assert n > 10

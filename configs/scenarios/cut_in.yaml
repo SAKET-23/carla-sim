@@ -5,8 +5,9 @@ lane_width: 3.5
 roughness: [0.0, 0.3]
 start_speed_frac: 1.0  # the ego starts at the limit so the relative speeds below are meaningful
 gap: [5.0, 20.0]  # m bumper gap at the start of the manoeuvre, assuming the ego holds its start speed
-rel_speed: [-5.0, 3.0]  # cutter speed minus ego start speed
-t_cut: [2.0, 5.0]  # s, start of the lane change
+rel_speed: [-5.0, 3.0]  # cutter speed minus ego start speed; only closing cases are drawn (TTC below needs it < 0)
+ttc: [0.8, 3.0]  # s, gap / closing speed at the trigger
+t_cut: [2.0, 5.0]  # s, when the ego_dist trigger fires if the ego holds its start speed
 t_lc: 2.0  # s, duration of the lateral move
 side: [-1, 1]  # cutter comes from the left (+1) or right (-1)
 time_limit: 60.0

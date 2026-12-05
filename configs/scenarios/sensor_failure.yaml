@@ -1,0 +1,10 @@
+# S5: one sensor fault on a straight road (blind only for the camera; radar:0 is "one radar of four")
+route_length: 300.0
+speed_limit: 11.11
+lane_width: 3.5
+start_speed: 8.0
+pairs: [[camera, dropout], [camera, frozen], [camera, blind], [lidar, dropout], [lidar, frozen], [radar, dropout], [radar, frozen], [radar:0, dropout], [imu, dropout], [imu, frozen]]
+t_start: [2.0, 8.0]  # s
+duration: [2.0, 10.0]  # s
+roughness: [0.0, 0.3]
+time_limit: 40.0

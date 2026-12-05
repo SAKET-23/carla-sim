@@ -1,0 +1,4 @@
+# S11: S1, S2 or S8 at night in fog; weather string "night_fog sun=<deg> fog=<0..100> base=<family>" (ranges are [lo, hi])
+bases: [occluded_pedestrian, cut_in, stopped_vehicle]
+sun_altitude_deg: [-20.0, -5.0]
+fog_density: [20.0, 80.0]

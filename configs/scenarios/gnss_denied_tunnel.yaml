@@ -1,0 +1,9 @@
+# S6: GNSS dropout of dropout_m metres at constant speed (sigma growth is scripted: sigma_per_m)
+speed: 11.11
+lane_width: 3.5
+start_s: [100.0, 200.0]  # m before the tunnel
+dropout_m: [100.0, 1000.0]
+margin: 100.0  # m of route after the tunnel
+sigma_per_m: 0.002  # m of loc_sigma per metre of dropout: the ODD exit (sigma >= 0.5) comes after 250 m
+roughness: [0.0, 0.3]
+time_slack: 30.0

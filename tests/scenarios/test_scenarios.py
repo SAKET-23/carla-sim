@@ -1,3 +1,7 @@
+import hashlib
+import json
+from pathlib import Path
+
 import numpy as np
 
 from hybrid_av.scenarios import make_scenario
@@ -81,3 +85,31 @@ def test_wet_curve_calibrated_tire_friction_scale():
 
     k = yaml.safe_load(Path("configs/scenarios/wet_curve.yaml").read_text())["carla_tire_friction_scale"]
     assert 0.0 < k < 1.0
+
+
+# --- legacy scenarios stay bit-identical (X7 A2) ----------------------------------------------------------------
+
+_LEGACY = Path(__file__).parents[1] / "fixtures" / "x7_legacy_scenarios.json"
+_ARRAYS = ("s", "x", "y", "psi", "kappa", "speed_limit", "lane_width")
+
+
+def legacy_serialise(sc) -> dict:
+    """The pre-X7 Scenario fields as JSON-safe values; route arrays are hashed byte-for-byte."""
+    return {
+        "name": sc.name,
+        "route": {k: hashlib.sha256(np.ascontiguousarray(getattr(sc.route, k)).tobytes()).hexdigest() for k in _ARRAYS},
+        "actors": [[a.id, a.cls.name, a.kind, sorted(a.params.items())] for a in sc.actors],
+        "controls": [[c.kind, c.s, list(c.cycle), c.phase_offset] for c in sc.controls],
+        "friction_zones": [[z.s_start, z.s_end, z.mu] for z in sc.friction_zones],
+        "scalars": [sc.base_mu, sc.base_roughness, sc.time_limit, sc.ego_start_speed, list(sc.lanes)],
+        "junction_s": [list(j) for j in sc.junction_s],
+    }  # fmt: skip
+
+
+def test_existing_scenarios_unchanged():
+    expected = json.loads(_LEGACY.read_text())
+    for fam in ("nominal", "wet_curve", "merge_deadlock"):
+        for seed in range(10):
+            sc = make_scenario(fam, seed)
+            assert json.loads(json.dumps(legacy_serialise(sc))) == expected[f"{fam}/{seed}"], (fam, seed)
+            assert all(a.script == () for a in sc.actors) and sc.faults == () and sc.weather == "default"

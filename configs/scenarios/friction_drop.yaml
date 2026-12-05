@@ -1,0 +1,12 @@
+# S4: wet_curve geometry with a widened mu and radius range (ranges are [lo, hi])
+straight_in: 120.0
+angle_deg: 90.0
+straight_out: 100.0
+speed_limit: 13.89
+lane_width: 3.5
+mu: [0.25, 0.50]
+radius: [30.0, 80.0]
+zone_lead: [10.0, 20.0]
+start_speed: [12.0, 14.0]
+roughness: [0.0, 0.3]
+time_slack: 30.0
