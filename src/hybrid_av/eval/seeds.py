@@ -2,7 +2,54 @@
 
 import csv
 import json
+import subprocess
+from collections.abc import Iterable
+from datetime import datetime, timezone
 from pathlib import Path
+
+HELDOUT_MIN = 100_000
+LEDGER = Path("results/heldout_ledger.jsonl")
+
+
+class HeldoutSeedError(ValueError):
+    """A held-out seed was requested without `heldout_ok`."""
+
+
+def is_heldout(seeds: Iterable[int]) -> bool:
+    return any(s >= HELDOUT_MIN for s in seeds)
+
+
+def _git(*args: str) -> str:
+    r = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def guard_seeds(
+    seeds: Iterable[int],
+    *,
+    heldout_ok: bool,
+    ledger_path: Path = LEDGER,
+    purpose: str = "",
+    config_sha256: str = "",
+) -> None:
+    """Raise HeldoutSeedError on a held-out seed unless `heldout_ok`; every allowed held-out use appends a ledger line."""
+    seeds = list(seeds)
+    if not is_heldout(seeds):
+        return
+    if not heldout_ok:
+        raise HeldoutSeedError(f"seeds >= {HELDOUT_MIN} are held out (max {max(seeds)}); needs heldout_ok")
+    entry = {
+        "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "purpose": purpose,
+        "seed_min": min(seeds),
+        "seed_max": max(seeds),
+        "config_sha256": config_sha256,
+        "git_sha": _git("rev-parse", "HEAD"),
+        "tag": _git("describe", "--exact-match", "--tags"),
+    }
+    Path(ledger_path).parent.mkdir(parents=True, exist_ok=True)
+    with open(ledger_path, "a") as f:
+        f.write(json.dumps(entry) + "\n")
 
 
 def _json_seeds(obj) -> list[int]:

@@ -1,6 +1,7 @@
 """Methods x scenarios x seeds benchmark with percentile-bootstrap CIs (Plan/07-evaluation/metrics.md section 0)."""
 
 import csv
+import hashlib
 import json
 import math
 import os
@@ -16,6 +17,8 @@ import yaml
 from hybrid_av.config import load_dataclass
 from hybrid_av.eval.metrics import ood_failed, saturation_fraction
 from hybrid_av.eval.runner import run_episode
+from hybrid_av.eval.seeds import guard_seeds
+from hybrid_av.eval.stats import paired_bootstrap_ci
 from hybrid_av.features.spec import FEATURE_NAMES
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
@@ -33,6 +36,7 @@ _METRICS = {  # summary key -> row column
     "route_completion": "route_completion",
     "failure_rate": "failed",
     "complete_frac": "complete",
+    "off_road": "off_road",
 }
 
 
@@ -59,7 +63,8 @@ _ROOT = Path(__file__).resolve().parents[3]
 _SAT_IDX = FEATURE_NAMES.index("target_curvature")
 _NAN_ROW = dict.fromkeys(
     ("driving_score", "route_completion", "complete", "failed", "collisions", "max_lat_accel_ratio",
-     "slack_friction_steps", "deadlock", "duration", "sat_target_curvature", "cross_track_rmse", "km"),
+     "slack_friction_steps", "deadlock", "duration", "sat_target_curvature", "cross_track_rmse", "km",
+     "off_road"),
     math.nan,
 )  # fmt: skip
 
@@ -145,6 +150,7 @@ def _run_one(task: tuple) -> dict:
         else math.nan,
         "cross_track_rmse": res.cross_track_rmse,
         "km": length / 1000.0,
+        "off_road": float(res.infractions["off_road_m"] > 0),
     }
 
 
@@ -178,21 +184,44 @@ def _summarise(rows: list[dict]) -> dict:
     return out
 
 
+def retention(rows: list[dict], edited: str = "edited_wet", base: str = "base_policy") -> dict:
+    """Mean nominal driving score of `edited` over `base`, with a paired-bootstrap 95 % CI (by seed)."""
+
+    def ds(method):
+        return {
+            r["seed"]: r["driving_score"]
+            for r in rows
+            if r["method"] == method and r["family"] == "nominal" and not r["crashed"]
+        }
+
+    e, b = ds(edited), ds(base)
+    seeds = sorted(e.keys() & b.keys())
+    ea, ba = np.array([e[k] for k in seeds]), np.array([b[k] for k in seeds])
+    _, lo, hi = paired_bootstrap_ci(ea, ba, stat=np.mean)
+    return {
+        "edited": edited,
+        "base": base,
+        "n": len(seeds),
+        "retention": float(ea.mean() / ba.mean()),
+        "ci95": [1 + lo / float(ba.mean()), 1 + hi / float(ba.mean())],
+    }
+
+
 def _fmt(m: dict, nd: int) -> str:
     return f"{m['mean']:.{nd}f} [{m['ci95'][0]:.{nd}f}, {m['ci95'][1]:.{nd}f}]"
 
 
 def _report_md(summary: dict) -> str:
     lines = [
-        "| method | family | n | driving score | completion | failure rate | complete frac | collisions |",
-        "|---|---|---|---|---|---|---|---|",
+        "| method | family | n | driving score | completion | failure rate | complete frac | off-road frac | collisions |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for method, fams in summary.items():
         for family, c in fams.items():
             lines.append(
                 f"| {method} | {family} | {c['n']} | {_fmt(c['driving_score'], 1)} "
                 f"| {_fmt(c['route_completion'], 3)} | {_fmt(c['failure_rate'], 3)} "
-                f"| {_fmt(c['complete_frac'], 3)} | {c['collisions_total']} |"
+                f"| {_fmt(c['complete_frac'], 3)} | {_fmt(c['off_road'], 3)} | {c['collisions_total']} |"
             )
     return "\n".join(lines) + "\n"
 
@@ -234,11 +263,20 @@ def run_benchmark(
     workers: int | None = None,
     policy_path: str | Path | None = None,
     servers: list[int] | None = None,
+    heldout_ok: bool = False,
+    purpose: str = "",
 ) -> BenchmarkReport:
     """Run every method on every scenario seed. Rows are sorted, so results do not depend on `workers`."""
     cfg = yaml.safe_load(Path(cfg_path).read_text())
     if cfg["backend"] not in ("litesim", "carla"):
         raise ValueError(f"unknown backend {cfg['backend']!r}")
+    seeds = [s for sc in cfg["scenarios"] for s in range(sc["seeds"][0], sc["seeds"][0] + sc["seeds"][1])]
+    guard_seeds(
+        seeds,
+        heldout_ok=heldout_ok,
+        purpose=purpose,
+        config_sha256=hashlib.sha256(Path(cfg_path).read_bytes()).hexdigest(),
+    )
     carla = cfg["backend"] == "carla"
     servers = servers or cfg.get("servers") or []
     if carla and not servers:
@@ -281,4 +319,6 @@ def run_benchmark(
         w.writerows(rows)
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     (out / "report.md").write_text(_report_md(summary))
+    if {"base_policy", "edited_wet"} <= set(order):
+        (out / "retention.json").write_text(json.dumps(retention(rows), indent=2))
     return BenchmarkReport(rows, summary)

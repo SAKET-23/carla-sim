@@ -144,6 +144,7 @@ def test_new_columns_present_and_saturation_counted(fake_carla_bench, tmp_path):
     rep = run_benchmark(_cfg(tmp_path, seeds=(9900, 1)), tmp_path / "o", workers=1)
     r = rep.rows[0]
     assert r["km"] == 2.5 and r["sat_target_curvature"] == 0.0 and r["cross_track_rmse"] == 0.0
+    assert r["off_road"] == 0.0
 
 
 def test_litesim_rows_unchanged_by_new_columns(tmp_path):
@@ -223,3 +224,21 @@ def test_traces_first_five_seeds_and_policies_saved(fake_carla_bench, tmp_path):
     got = sorted(f.name for f in (tmp_path / "o/traces").iterdir())
     assert got == sorted(f"{m}__nominal__{s}.npz" for m in ("pol", "c") for s in range(9900, 9905))
     assert (tmp_path / "o/policies/pol.pt").is_file() and not (tmp_path / "o/policies/c.pt").exists()
+
+
+def test_run_benchmark_blocks_heldout_by_default(tmp_path):
+    from hybrid_av.eval.seeds import HeldoutSeedError
+
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text(
+        yaml.safe_dump(
+            {
+                "backend": "litesim",
+                "methods": [{"name": "m", "source": "constant"}],
+                "scenarios": [{"family": "nominal", "seeds": [100000, 1]}],
+            }
+        )
+    )
+    with pytest.raises(HeldoutSeedError):
+        run_benchmark(cfg, tmp_path / "out", workers=1)
+    assert not (tmp_path / "out").exists()

@@ -1,0 +1,8 @@
+backend: litesim
+methods:
+  - {name: base_policy, source: policy, path: results/litesim/phase3/actor_final.pt}
+  - {name: m6b_wet, source: policy, path: results/litesim/m6/wet_curve_m6b.pt}
+  - {name: d1_rerun, source: policy, path: results/litesim/m6/wet_curve_d1_rerun.pt}
+scenarios:
+  - {family: wet_curve, seeds: [50000, 50]}
+  - {family: nominal, seeds: [50000, 50]}
