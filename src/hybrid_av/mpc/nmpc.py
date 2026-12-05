@@ -13,6 +13,7 @@ from typing import Literal
 import numpy as np
 
 from hybrid_av.geometry import unwrap_near
+from hybrid_av.mpc.cbf import cbf_rows
 from hybrid_av.mpc.constraints import G, select_specs, spec_rows, specs_from_reference
 from hybrid_av.mpc.controller import BicycleMPC, MPCConfig, MPCResult, Reference, _yield_unavoidable
 from hybrid_av.mpc.corridor import resample_predictions
@@ -111,6 +112,10 @@ class NMPCConfig:
     a_comfort: float = 3.0
     spec_prob_min: float = 0.15
     yield_slack_brake: float = 0.3  # m of yield-row slack that requests a planned stop on the next tick
+    cbf: Literal["off", "substitution", "extra_state"] = (
+        "off"  # N-06 variant, acados only; extra_state is not built
+    )
+    cbf_gamma: float = 0.3
 
 
 _NLP_CACHE: dict = {}
@@ -263,7 +268,11 @@ def make_acados_solver(cfg: NMPCConfig, tyre: TyreParams, params: VehicleParams)
         raise ValueError("the acados solver supports the uniform grid only (nonuniform comes with N-05)")
     N, dt = cfg.N, cfg.dt
     f = build_model(params, tyre).f
-    x, u, xdot, p = ca.SX.sym("x", 8), ca.SX.sym("u", 2), ca.SX.sym("xdot", 8), ca.SX.sym("p", 8)
+    if cfg.cbf == "extra_state":
+        raise NotImplementedError("cbf='extra_state': the A4 spike chose substitution")
+    J, nc = cfg.J, cfg.cbf == "substitution"
+    x, u, xdot = ca.SX.sym("x", 8), ca.SX.sym("u", 2), ca.SX.sym("xdot", 8)
+    p = ca.SX.sym("p", 8 + 5 * J * nc)  # + per slot [a1, b1, a0, b0, c] of cbf_rows
     xr, yr, pr, vr, kr = (
         p[i] for i in range(5)
     )  # p = (X_ref, Y_ref, psi_ref, v_ref, kappa_ref, mu, c_x, c_y)
@@ -280,10 +289,24 @@ def make_acados_solver(cfg: NMPCConfig, tyre: TyreParams, params: VehicleParams)
     m.cost_y_expr = ca.vertcat(ys, u[0] * dt, u[1] * dt)
     m.cost_y_expr_e = ys
     m.con_h_expr = m.con_h_expr_e = ca.vertcat(_ellipse(cfg, build_model(params, tyre), x, p[5], p[6], p[7]))
+    if nc:  # substitution: a1 p(x+) + a0 p(x) - c <= 0 with x+ one RK4 step of the model (h_{k+1} >= (1-gamma) h_k)
+        mu, h = p[5], cfg.dt / 2
+        xn = x
+        for _ in range(2):
+            k1 = f(xn, u, mu)
+            k2 = f(xn + h / 2 * k1, u, mu)
+            k3 = f(xn + h / 2 * k2, u, mu)
+            k4 = f(xn + h * k3, u, mu)
+            xn = xn + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+        q = [p[8 + 5 * j : 13 + 5 * j] for j in range(J)]
+        m.con_h_expr = ca.vertcat(
+            m.con_h_expr, *(c[0] * xn[0] + c[1] * xn[1] + c[2] * x[0] + c[3] * x[1] - c[4] for c in q)
+        )
     w = [cfg.w_lat, cfg.w_lon, cfg.w_psi, cfg.w_v, cfg.w_r, *cfg.R]
     ocp = AcadosOcp()
     ocp.model = m
-    ocp.parameter_values = np.zeros(8)
+    ocp.parameter_values = np.zeros(8 + 5 * J * nc)
+    ocp.parameter_values[8 + 4 :: 5] = 1.0  # neutral cbf rows
     ocp.cost.cost_type = ocp.cost.cost_type_e = "NONLINEAR_LS"
     ocp.cost.W, ocp.cost.W_e = 2 * np.diag([*w, *cfg.R_delta]), 2 * np.diag(w)  # acados cost is 1/2 y'Wy
     ocp.cost.yref, ocp.cost.yref_e = np.zeros(9), np.zeros(7)
@@ -297,14 +320,20 @@ def make_acados_solver(cfg: NMPCConfig, tyre: TyreParams, params: VehicleParams)
     ocp.constraints.lg, ocp.constraints.ug = np.full(J2, -_BIG), np.ones(J2)
     ocp.constraints.C_e = np.zeros((J2 + 1, 8))
     ocp.constraints.lg_e, ocp.constraints.ug_e = np.full(J2 + 1, -_BIG), np.ones(J2 + 1)
-    ocp.constraints.lh = ocp.constraints.lh_e = np.array([-1.0])
-    ocp.constraints.uh = ocp.constraints.uh_e = np.array([cfg.friction_margin**2])
+    ocp.constraints.lh_e, ocp.constraints.uh_e = np.array([-1.0]), np.array([cfg.friction_margin**2])
+    ocp.constraints.lh = np.array([-1.0, *np.full(J * nc, -_BIG)])
+    ocp.constraints.uh = np.array([cfg.friction_margin**2, *np.zeros(J * nc)])
     ocp.constraints.idxsg, ocp.constraints.idxsg_e = np.arange(J2), np.arange(J2 + 1)
-    ocp.constraints.idxsh = ocp.constraints.idxsh_e = np.array([0])
-    z_g = np.concatenate([_row_weights(cfg), [cfg.w_slack_friction]])  # [g rows..., h]
+    ocp.constraints.idxsh, ocp.constraints.idxsh_e = np.arange(1 + J * nc), np.array([0])
+    z_g = np.concatenate([_row_weights(cfg), [cfg.w_slack_friction], np.full(J * nc, cfg.w_slack_obstacle)])
     z_e = np.concatenate([_row_weights(cfg), [cfg.w_slack_obstacle, cfg.w_slack_friction]])
-    ocp.cost.zl, ocp.cost.zu, ocp.cost.Zl, ocp.cost.Zu = z_g, z_g, np.full(J2 + 1, _L2), np.full(J2 + 1, _L2)
-    ocp.cost.zl_0, ocp.cost.zu_0 = z_g[:-1], z_g[:-1]  # node 0 has the rows but no ellipse (x0 is fixed)
+    ocp.cost.zl, ocp.cost.zu, ocp.cost.Zl, ocp.cost.Zu = (
+        z_g,
+        z_g,
+        np.full(len(z_g), _L2),
+        np.full(len(z_g), _L2),
+    )
+    ocp.cost.zl_0, ocp.cost.zu_0 = z_g[:J2], z_g[:J2]  # node 0 has the rows but no ellipse (x0 is fixed)
     ocp.cost.Zl_0, ocp.cost.Zu_0 = np.full(J2, _L2), np.full(J2, _L2)
     ocp.cost.zl_e, ocp.cost.zu_e = z_e, z_e
     ocp.cost.Zl_e = ocp.cost.Zu_e = np.full(J2 + 2, _L2)
@@ -336,6 +365,8 @@ class BicycleNMPC:
     ) -> None:
         if backend not in ("acados", "ipopt"):
             raise ValueError(f"unknown backend {backend!r}")
+        if cfg.cbf != "off" and backend != "acados":
+            raise ValueError("the CBF variant is built for the acados backend only")
         self.params, self.tyre, self.cfg = params, tyre, cfg
         self.model = build_model(params, tyre)
         self._solver = make_acados_solver(cfg, tyre, params) if backend == "acados" else None
@@ -375,9 +406,17 @@ class BicycleNMPC:
     # --- acados ---------------------------------------------------------
     def _stage_params(self, ref: Reference, mu: float) -> np.ndarray:
         n = self.cfg.N + 1
-        return np.column_stack(
+        P = np.column_stack(
             [ref.x, ref.y, ref.psi, ref.v, ref.kappa, np.full(n, mu), np.full(n, self.cfg.c_x), np.full(n, self.cfg.c_y)]
         )  # fmt: skip
+        if self.cfg.cbf == "off":
+            return P
+        J = self.cfg.J
+        C = np.tile(
+            [0.0, 0.0, 0.0, 0.0, 1.0], (n, J, 1)
+        )  # node k couples rows k and k + 1: stages 1..N-1 only
+        C[1:-1] = cbf_rows(self._ctx[0][:, :J], self.cfg.cbf_gamma)
+        return np.hstack([P, C.reshape(n, 5 * J)])
 
     def _cold(self, x0: np.ndarray, ref: Reference, mu: float) -> tuple[np.ndarray, np.ndarray, int]:
         """init_iters SQP iterations from a kinematic roll-out at the reference speed with pure-pursuit steering."""
@@ -437,7 +476,7 @@ class BicycleNMPC:
         rows, fric = np.zeros((c.N, J2)), np.zeros(c.N)
         for n in range(1, c.N + 1):
             su = np.maximum(s.get(n, "su"), 0.0)  # [g rows (+ the speed row at N), h]
-            rows[n - 1], fric[n - 1] = su[:J2], su[-1]
+            rows[n - 1], fric[n - 1] = su[:J2], su[-1] if n == c.N else su[J2]
         return {"rows": rows, "friction": fric, "terminal": float(su[J2])}
 
     def _read(self) -> np.ndarray:
