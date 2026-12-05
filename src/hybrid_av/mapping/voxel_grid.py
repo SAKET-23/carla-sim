@@ -54,12 +54,13 @@ class VoxelGrid:
                     self._L[(slice(None),) * ax + (np.arange(lo, lo + abs(v)) % n,)] = 0.0
         self._i0 = new
 
-    def update(self, points_odom, origin_odom, hit_mask=None):
+    def update(self, points_odom, origin_odom, hit_mask=None, weights=None):
         """Decay, carve free space from origin to every point, then add hits.
 
         Points not finite are dropped. A point outside the window records no hit but its ray is clipped at the window
         edge and carves the in-window part (needs the origin inside the window). With nothing left the update is a
         no-op (the map does not age on an empty frame). hit_mask False: the ray still carves but no hit is added.
+        weights (N,) scales l_occ per point; a cell hit by several points takes the largest weight.
         """
         nx, ny, nz = self._n
         pts = np.asarray(points_odom, np.float64).reshape(-1, 3)
@@ -80,13 +81,17 @@ class VoxelGrid:
         if not keep.any():
             return
         p, hit = p[keep], hit[keep]
+        w = None if weights is None else np.asarray(weights, np.float32).reshape(-1)[keep]
 
         self._L *= np.float32(self.decay)
         self._updates += 1
         if self._updates % _FLUSH == 0:
             self._L[np.abs(self._L) < 1e-9] = 0.0
 
-        hit_lin = np.unique(self._lin(p[hit].astype(np.int32)))
+        hit_lin, inv = np.unique(self._lin(p[hit].astype(np.int32)), return_inverse=True)
+        if w is not None:
+            w_cell = np.zeros(len(hit_lin), np.float32)
+            np.maximum.at(w_cell, inv, w[hit])
         if ((o >= 0) & (o < (nx, ny, nz))).all():  # no origin in the window: no carving, hits only
             self._carve(p, o)
             self._F[hit_lin] = False  # a hit beats a free pass through the same cell
@@ -95,8 +100,9 @@ class VoxelGrid:
         free = free[free < self._L.size]
         Lf = self._L.reshape(-1)
         free, hit_lin = self._storage(free), self._storage(hit_lin)
+        inc = np.float32(self.l_occ) if w is None else np.float32(self.l_occ) * w_cell
         Lf[free] = np.maximum(Lf[free] + np.float32(self.l_free), self.l_min)
-        Lf[hit_lin] = np.minimum(Lf[hit_lin] + np.float32(self.l_occ), self.l_max)
+        Lf[hit_lin] = np.minimum(Lf[hit_lin] + inc, self.l_max)
 
     def _lin(self, c):
         _, ny, nz = self._n

@@ -72,3 +72,9 @@ def synth_pair(depth: np.ndarray, fx: float, baseline: float, rng) -> tuple[np.n
     u = np.arange(w)
     right = np.stack([np.interp(u + d[r], u, left[r]) for r in range(h)])
     return left.round().astype(np.uint8), right.round().astype(np.uint8)
+
+
+def stereo_weights(points_cam: np.ndarray, z_max: float = 60.0) -> np.ndarray:
+    """(N,) float32 occupancy weight clip(1 - (Z/z_max)^2, 0, 1), Z the optical-frame depth: far stereo points count less."""
+    z = np.asarray(points_cam, np.float64).reshape(-1, 3)[:, 2]
+    return np.clip(1.0 - (z / z_max) ** 2, 0.0, 1.0).astype(np.float32)
