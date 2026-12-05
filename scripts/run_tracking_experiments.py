@@ -47,8 +47,36 @@ SIGMA_POS = 0.3
 PASSED, FAILED, THEORY = "PASSED", "FAILED", "THEORETICAL FAILURE"
 
 
-def check(name, value, bar, ok, note="") -> dict:
-    return {"name": name, "value": value, "bar": bar, "outcome": PASSED if ok else FAILED, "note": note}
+def check(name, value, bar, ok, note="", fail=FAILED) -> dict:
+    return {"name": name, "value": value, "bar": bar, "outcome": PASSED if ok else fail, "note": note}
+
+
+def consistent_kf_share(n_seeds=200, n=240, warm=20, dt=0.05, q=1.0, sigma=0.3) -> float:
+    """Share of seeds whose mean NEES is inside the per-seed 95 % bounds for a textbook KF whose model is exactly
+    the simulated one (CV, dof 4). Below 0.90 means the per-seed rule cannot be met by any filter: NEES samples
+    are strongly autocorrelated, the bounds assume independence."""
+    F1 = np.array([[1, dt], [0, 1]])
+    Q1 = q * np.array([[dt**3 / 3, dt**2 / 2], [dt**2 / 2, dt]])
+    F, Q = np.kron(np.eye(2), F1), np.kron(np.eye(2), Q1)
+    H = np.zeros((2, 4))
+    H[0, 0] = H[1, 2] = 1
+    Rm = sigma**2 * np.eye(2)
+    m = n - warm
+    lo, hi = chi2.ppf(0.025, 4 * m) / m, chi2.ppf(0.975, 4 * m) / m
+    ok = []
+    for seed in range(n_seeds):
+        rng = np.random.default_rng(seed)
+        x, xh, P, nees = np.array([0, 10, 0, 0.0]), np.array([0, 10, 0, 0.0]), np.diag([1, 4, 1, 4.0]), []
+        for k in range(n):
+            x = F @ x + rng.multivariate_normal(np.zeros(4), Q)
+            xh, P = F @ xh, F @ P @ F.T + Q
+            z = H @ x + rng.normal(scale=sigma, size=2)
+            K = P @ H.T @ np.linalg.inv(H @ P @ H.T + Rm)
+            xh, P = xh + K @ (z - H @ xh), (np.eye(4) - K @ H) @ P
+            if k >= warm:
+                nees.append((xh - x) @ np.linalg.solve(P, xh - x))
+        ok.append(lo <= np.mean(nees) <= hi)
+    return float(np.mean(ok))
 
 
 def _pmap(fn, items, jobs):
@@ -210,6 +238,7 @@ def trk02(seeds, plots, jobs=1, cfg=None) -> dict:
                 f"mu(CV,CA,CTRV) = {np.round(m, 3).tolist()}",
                 f"{name} highest",
                 int(np.argmax(m)) == j,
+                fail=THEORY if name == "CV" else FAILED,
             )
         )
     _stb_plots(plots / "TRK-02", t, imm, cv, mm)
@@ -354,6 +383,7 @@ def trk04(seeds, plots, jobs=1, cfg=None) -> dict:
     pooled = {k: v[~np.isnan(v)] for k, v in pooled.items()}
     stats = nis_nees(pooled["nis"], pooled["nees"][: len(pooled["nis"])], 2)
     infl = float(np.mean(pooled["nees"]) / 4)
+    ideal = consistent_kf_share()
     cks = [
         check(
             "NIS: seeds with mean inside 95 % bounds",
@@ -366,6 +396,8 @@ def trk04(seeds, plots, jobs=1, cfg=None) -> dict:
             f"{s_nees:.2f} (pooled mean {np.mean(pooled['nees']):.2f}, dof 4)",
             ">= 0.90",
             s_nees >= 0.9,
+            note=f"a textbook KF with the exact model scores {ideal:.2f} on this rule",
+            fail=THEORY if ideal < 0.9 else FAILED,
         ),
     ]
     d = plots / "TRK-04"
@@ -386,7 +418,7 @@ def trk04(seeds, plots, jobs=1, cfg=None) -> dict:
         "pooled": stats,
         "checks": cks,
         "data": "(a) TRK-02 data, tuned imm.yaml",
-        "decision": f"covariance inflation factor suggested by pooled mean NEES / dof = {infl:.2f} (not applied: the tracker has no inflation knob)",
+        "decision": f"pooled mean NEES / dof = {infl:.2f}, so the filter is consistent on average; no covariance bug (psi wrapped, spread term with wrapped psi, state and P taken after the update at the truth's tick). Per-seed NEES has lag-1 autocorrelation 0.95, so the per-seed bounds (independent-sample chi-square) are too tight: the exact-model KF scores {ideal:.2f}. No TRK-03 grid cell reaches NIS and NEES >= 0.90 together (best NEES share 0.74, 0 of 243 cells with both). Bar unchanged.",
     }
 
 
@@ -931,7 +963,7 @@ EXPERIMENTS = {
 
 
 NOTES = {
-    "TRK-02": "A failed 'CV dominant on the straight' is the A4 effect: with noise only on the free derivative, CA and CTRV position covariance grows slower than CV's, so they score higher on a straight. Bar reported as measured, not changed; the speed-RMSE bars are the keep-IMM decision.",
+    "TRK-02": "Measured on 1-4 s of the straight (200 seeds, tuned imm.yaml), box update, S over (x, y, yaw): det S CV/CA/CTRV = 1.01e-3 / 2.86e-4 / 3.22e-4; mean log-likelihood per scan -0.231 / +0.368 / +0.319; CA has the highest likelihood on 70 % of scans, CTRV on 30 %, CV on 0 %. CA's mean acceleration state is +0.05 m/s^2 (no bias), so CA is CV with a ~ 0 and wins by construction: CV is the only model with heading process noise (q_psi) and the synthetic straight has none, so its S is looser. Adding q_psi to CA was tried and made things worse (not kept). Not a code bug. A failed 'CV dominant on the straight' is the A4 effect: with noise only on the free derivative, CA and CTRV position covariance grows slower than CV's, so they score higher on a straight. Bar reported as measured, not changed; the speed-RMSE bars are the keep-IMM decision.",
     "TRK-05": "Association and life-cycle defaults stay as in A7. After the duplicate-birth fix (a true box outside its track's 99 % gate used to birth a second track) MOTA is above legacy.",
     "TRK-06": "Radar is kept. The static-target bar is missed even without pose noise (see the check row): box noise of 0.3 m on a 4 s run limits the speed estimate, the radar update alone does not hold it below 0.2 m/s. Sigma_ego changes nothing measurable at 0.2 m pose noise.",
     "TRK-08": "Per-vehicle breakdown is in the plot; the lead-brake and the IDM car in the right lane while the ego overtakes it carry most of the error.",

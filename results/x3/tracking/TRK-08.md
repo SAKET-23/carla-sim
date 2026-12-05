@@ -8,7 +8,7 @@ Verdict: **pass**
 
 | Check | Measured | Pass bar | Outcome |
 |---|---|---|---|
-| vehicle speed RMSE within 50 m (m/s; pooled over seeds: sqrt of mean per-seed MSE; worst seed in note) | 0.443 (worst seed 0.743) | < 0.5 | PASSED |
+| vehicle speed RMSE within 50 m (m/s; pooled over seeds: sqrt of mean per-seed MSE; worst seed in note) | 0.444 (worst seed 0.743) | < 0.5 | PASSED |
 | pedestrian confirmed after first box (s; max over seeds) | 0.15 (mean 0.10, never confirmed: 0) | <= 0.3 | PASSED |
 
 Decision: Per-vehicle breakdown is in the plot; the lead-brake and the IDM car in the right lane while the ego overtakes it carry most of the error.

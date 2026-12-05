@@ -3,7 +3,7 @@
  "checks": [
   {
    "name": "vehicle speed RMSE within 50 m (m/s; pooled over seeds: sqrt of mean per-seed MSE; worst seed in note)",
-   "value": "0.443",
+   "value": "0.444",
    "bar": "< 0.5",
    "outcome": "PASSED",
    "note": "worst seed 0.743"

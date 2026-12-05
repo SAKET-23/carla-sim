@@ -8,6 +8,6 @@ Verdict: **pass**
 
 | Check | Measured | Pass bar | Outcome |
 |---|---|---|---|
-| tuned cell exists with NIS inside 95 % bounds (share of tune seeds) | 0.91, 37 of 243 cells feasible | >= 0.9 | PASSED |
-| tuned objective vs default (tune seeds, m/s) | 0.413 vs 0.472 | lowest in grid | PASSED |
-| hold-out objective within 10 % of tune (m/s) | 0.444 vs 0.413 (+7.6%) | <= +10 % | PASSED |
+| tuned cell exists with NIS inside 95 % bounds (share of tune seeds) | 0.95, 100 of 243 cells feasible | >= 0.9 | PASSED |
+| tuned objective vs default (tune seeds, m/s) | 0.370 vs 0.370 | lowest in grid | PASSED |
+| hold-out objective within 10 % of tune (m/s) | 0.375 vs 0.370 (+1.4%) | <= +10 % | PASSED |
