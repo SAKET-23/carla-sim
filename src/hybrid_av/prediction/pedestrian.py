@@ -22,14 +22,14 @@ class PedestrianConfig:
     r_slope: float = 0.8
     r_cap: float = 2.5
     r_stop: float = 0.3
-    cross_speed: float = 1.0  # PRD-05 grid
+    cross_speed: float = 1.2  # PRD-05 grid
     edge_dist: float = 3.0
-    slow_speed: float = 0.5
+    slow_speed: float = 1.5  # plus the tracker's speed sigma
     decel: float = 0.2  # m/s^2 along the velocity counted as decelerating
     cross_angle: float = 1.5707963267948966  # PRD-05
-    p_continue: float = 0.09999999999999998  # PRD-05 outcome frequencies
-    p_stop: float = 0.6799261733169274
-    p_cross: float = 0.2200738266830726
+    p_continue: float = 0.3529215104426031  # PRD-05 outcome frequencies
+    p_stop: float = 0.35129333476440916
+    p_cross: float = 0.29578515479298767
 
 
 def predict_pedestrian(
@@ -51,7 +51,9 @@ def predict_pedestrian(
     else:
         d = road.distance(o.x, o.y)
         near = d <= cfg.edge_dist
-        slow = speed < cfg.slow_speed
+        slow = speed < cfg.slow_speed + float(
+            np.sqrt(max(detail.P[3, 3], 0.0))
+        )  # within the tracker's speed noise
         decelerating = speed > 0.1 and (o.ax * o.vx + o.ay * o.vy) / speed < -cfg.decel
         if near and (slow or decelerating):
             spec.append(("stop", cfg.p_stop, hyp(0, 0.0, 0.0, psi, stop_r)))

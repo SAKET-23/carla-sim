@@ -10,14 +10,14 @@ pedestrian:
   r_slope: 0.8
   r_cap: 2.5
   r_stop: 0.3
-  cross_speed: 1.0
+  cross_speed: 1.2
   edge_dist: 3.0
-  slow_speed: 0.5
+  slow_speed: 1.5
   decel: 0.2
   cross_angle: 1.5707963267948966
-  p_continue: 0.09999999999999998
-  p_stop: 0.6799261733169274
-  p_cross: 0.2200738266830726
+  p_continue: 0.3529215104426031
+  p_stop: 0.35129333476440916
+  p_cross: 0.29578515479298767
 lane:
   t_conv: 2.0
   t_lc: 3.0

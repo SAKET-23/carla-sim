@@ -105,3 +105,13 @@ def test_radius_grid_matches_predict_object():
     rs = ep.radius_set([(d, g, gtxy[j][i : i + 31], "all")], ep.PredictionConfig())
     got = ep.rad(rs, 1.0, 0.3, 3.0, 0.5, 0.6)[0]
     assert np.allclose(got, po.hypotheses[0].radius, atol=1e-9)
+
+
+def test_ped_cue_split_partitions_the_window_pairs():
+    cfg = ep.load_config(ep.CONFIG)
+    seeds = range(100, 106)
+    res = ep.ped_eval(("cross",), seeds, cfg, ep.ped_graph())
+    split = ep.ped_cue_split(res["cross"][1], seeds)
+    n = sum(1 for _, ti, _, ts in res["cross"][1] if ts - 3.0 <= ti <= ts)
+    assert split["cued"]["n"] + split["uncued"]["n"] == n
+    assert split["uncued"]["n"] > split["cued"]["n"]  # walkers wait standing: the generator gives no cue

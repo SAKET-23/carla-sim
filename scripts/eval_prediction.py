@@ -1122,6 +1122,7 @@ def prd04(args, cfg, plots) -> dict:
 # --- pedestrians (PRD-05) ---------------------------------------------------------------------------------------
 
 
+@functools.cache
 def walker_seed(seed, kind):
     """Pedestrian next to the ego lane (y = 0, edge at y = +-1.75), static ego. kinds: cross, stop, along, away."""
     rng = np.random.default_rng([seed, ("cross", "stop", "along", "away").index(kind)])
@@ -1254,6 +1255,25 @@ def ped_recall(res, seeds):
     )
 
 
+CUE_SPEED = 0.3  # m/s: true speed toward the road that counts as an observable cue
+
+
+def ped_cue_split(probs, seeds) -> dict:
+    """The (crossing, scan) pairs of the 3 s window split by whether the walker truly moves toward the road at that scan
+    (cued) or stands still (uncued: nothing but kerb distance tells it from a walker who stays)."""
+    out = {k: [0, 0] for k in ("cued", "uncued")}  # [pairs, pairs with cross prob > 0.2]
+    for s, ti, p, ts in probs:
+        if s not in seeds or ts is None or not ts - 3.0 <= ti <= ts:
+            continue
+        gtxy = walker_seed(s, "cross")[2]
+        xy = gtxy[0]
+        toward = -np.sign(xy[0, 1]) * np.gradient(xy[:, 1], 0.1)[round(ti / 0.1)]
+        k = out["cued" if toward >= CUE_SPEED else "uncued"]
+        k[0] += 1
+        k[1] += p > 0.2
+    return {k: {"n": n, "share": hit / n if n else None} for k, (n, hit) in out.items()}
+
+
 def prd05(args, cfg, plots) -> dict:
     g = ped_graph()
     dev, test = range(100), range(100, 200)
@@ -1285,6 +1305,8 @@ def prd05(args, cfg, plots) -> dict:
     res = ped_eval(("cross", "stop", "along", "away"), test, cfg, g)
     rows = {f"pedestrian model / pedestrian / {k}": score(v[0]) for k, v in res.items()}
     recall, rec1, false, walkers_false, npairs = ped_recall(res, test)
+    cue = ped_cue_split(res["cross"][1], test)
+    cued, uncued = cue["cued"], cue["uncued"]
     # LiteSim pedestrian_crossing actors (kinematic ego, ActorManager)
     lite = litesim_peds(cfg, g)
     cks = [
@@ -1293,6 +1315,20 @@ def prd05(args, cfg, plots) -> dict:
             f"{recall:.3f} ({npairs} pairs; at 1 s before the start, per crossing: {rec1:.3f})",
             ">= 0.90",
             recall >= 0.9,
+        ),
+        check(
+            f"  of which cued pairs (walker truly moves toward the road at {CUE_SPEED} m/s or more), cross prob > 0.2",
+            f"{fmt(cued['share'])} ({cued['n']} of {npairs} pairs)",
+            ">= 0.90",
+            cued["share"] is not None and cued["share"] >= 0.9,
+            "the generator's walkers stand still until they start: almost no pair has a cue",
+        ),
+        check(
+            "  of which uncued pairs (walker stands still, nothing observable tells it will cross)",
+            f"{fmt(uncued['share'])} ({uncued['n']} of {npairs} pairs)",
+            ">= 0.90",
+            uncued["share"] is not None and uncued["share"] >= 0.9,
+            "only the kerb-distance prior (p_cross) can fire here; the full-window row stays as measured",
         ),
         check(
             "false cross hypotheses on walkers moving away, share of walker-scans",
