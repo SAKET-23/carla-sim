@@ -1,12 +1,16 @@
 """A driving ego with Traffic Manager traffic and walkers, for dataset generation. `carla` is imported lazily."""
 
 import random
+import re
 from dataclasses import dataclass, replace
 from pathlib import Path
+
+import yaml
 
 from hybrid_av.sim.carla_backend.sensors import SensorQueues, SensorSpec, load_rig, spawn_rig
 
 WEATHER = ("ClearNoon", "CloudyNoon", "WetNoon", "HardRainNoon", "ClearSunset", "ClearNight")
+_WEATHER_YAML = Path(__file__).resolve().parents[4] / "configs" / "scenarios" / "weather.yaml"
 _SENSOR_TIMEOUT = 5.0  # s, wall clock per frame (ECC-11)
 
 
@@ -37,11 +41,22 @@ class Collector:
 
 
 def weather_params(weather: str | dict):
-    """A preset name of WEATHER, or a dict of carla.WeatherParameters fields."""
+    """A preset name of WEATHER, an entry of configs/scenarios/weather.yaml ("fog"), a dict of
+    carla.WeatherParameters fields, or S11's "night_fog sun=<deg> fog=<0..100> base=<family>"."""
     import carla
 
     if isinstance(weather, dict):
         return carla.WeatherParameters(**weather)
+    extra = yaml.safe_load(_WEATHER_YAML.read_text())
+    if weather in extra:
+        return carla.WeatherParameters(**extra[weather])
+    if weather.startswith("night_fog"):
+        kv = dict(re.findall(r"(\w+)=(\S+)", weather))
+        return carla.WeatherParameters(
+            sun_altitude_angle=float(kv["sun"]),
+            fog_density=float(kv["fog"]),
+            fog_distance=extra["fog"]["fog_distance"],
+        )
     if weather not in WEATHER:
         raise ValueError(f"weather {weather!r} is not one of {WEATHER}")
     return getattr(carla.WeatherParameters, weather)

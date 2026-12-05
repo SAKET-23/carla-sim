@@ -1,0 +1,5 @@
+# CARLA weather entries beyond the traffic.WEATHER presets (carla.WeatherParameters fields); fog values are
+# starting values chosen in X7 A9, B1 step 3 checks the images and a config-only fix changes them
+fog:
+  fog_density: 50.0
+  fog_distance: 10.0

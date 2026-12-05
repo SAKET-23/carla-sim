@@ -189,6 +189,8 @@ class CarlaSim:
         self.world.set_weather(
             weather_params(cfg.weather)
             if cfg.weather is not None
+            else weather_params(sc.weather)
+            if sc.weather != "default"
             else carla.WeatherParameters(wetness=80.0, precipitation_deposits=70.0)
             if wet
             else carla.WeatherParameters()
