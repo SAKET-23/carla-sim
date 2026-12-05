@@ -6,6 +6,7 @@ on write, which is what a real message stores, so the Mac tests (SimpleNamespace
 """
 
 import array
+import copy
 import math
 from collections.abc import Callable, Sequence
 from types import SimpleNamespace as NS
@@ -291,8 +292,27 @@ def boxes_from_detection_array(msg) -> list[Box3D]:
     return out
 
 
-def fill_detection_array(msg, boxes: Sequence[Box3D], det_factory: Callable[[], Any]) -> None:
-    """`det_factory()` returns a detection whose `results` already holds one hypothesis."""
+VOTE_IDS = ("vote_vehicle", "vote_person", "vote_thermal")  # class_id of results[1..3]
+
+
+def votes_from_detection_array(msg) -> list[np.ndarray] | None:
+    """One (3,) float32 array per detection from results[1..3]; None when any detection carries no votes."""
+    out = []
+    for d in msg.detections:
+        r = {x.hypothesis.class_id: x.hypothesis.score for x in d.results[1:]}
+        if not all(k in r for k in VOTE_IDS):
+            return None
+        out.append(np.array([r[k] for k in VOTE_IDS], np.float32))
+    return out
+
+
+def fill_detection_array(
+    msg,
+    boxes: Sequence[Box3D],
+    det_factory: Callable[[], Any],
+    votes: Sequence[np.ndarray] | None = None,
+) -> None:
+    """`det_factory()` returns a detection whose `results` already holds one hypothesis; votes go to results[1..3]."""
     dets = []
     for b in boxes:
         d = det_factory()
@@ -302,6 +322,10 @@ def fill_detection_array(msg, boxes: Sequence[Box3D], det_factory: Callable[[], 
         d.bbox.size.x, d.bbox.size.y, d.bbox.size.z = b.length, b.width, b.height
         d.results[0].hypothesis.class_id = b.cls.name
         d.results[0].hypothesis.score = _f32(b.score)
+        if votes is not None:
+            d.results = [d.results[0]] + [copy.deepcopy(d.results[0]) for _ in VOTE_IDS]
+            for r, k, v in zip(d.results[1:], VOTE_IDS, votes[len(dets)], strict=True):
+                r.hypothesis.class_id, r.hypothesis.score = k, _f32(v)
         dets.append(d)
     msg.detections = dets
 

@@ -65,7 +65,9 @@ class TrackerNode(Node):
             for d in C.radar_from_pointcloud2(s[f"radar_{side}"], side)
         ]
         self.tracker.predict(t)
-        self.tracker.update_boxes(t, C.boxes_from_detection_array(s["det"]), ego)
+        self.tracker.update_boxes(
+            t, C.boxes_from_detection_array(s["det"]), ego, C.votes_from_detection_array(s["det"])
+        )
         if self.use_radar:
             self.tracker.update_radar(t, radar, ego)
         out = TrackArray()
