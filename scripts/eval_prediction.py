@@ -41,6 +41,7 @@ from hybrid_av.perception.base import Box3D
 from hybrid_av.planning.lane_graph import LaneGraph
 from hybrid_av.prediction.blend import PredictionConfig, blend, predict_object
 from hybrid_av.prediction.lane_aligned import (
+    _NSIGMA,
     LanePredConfig,
     _match,
     _project,
@@ -337,9 +338,9 @@ def table_md(rows: dict) -> str:
 # --- logistic fit -------------------------------------------------------------------------------------------------
 
 
-def logistic_fit(X, y, l2=1e-4, neg_weight=1.0):
+def logistic_fit(X, y, l2=1e-4, neg_weight=1.0, nonneg=False):
     """Weights [w0, w1..] of sigmoid(w0 + X w) by L-BFGS on the weighted mean NLL plus a small L2; deterministic.
-    neg_weight scales the negative samples (cost-sensitive fit)."""
+    neg_weight scales the negative samples (cost-sensitive fit); nonneg bounds the feature weights at >= 0."""
     X1 = np.hstack([np.ones((len(X), 1)), np.asarray(X, float)])
     y = np.asarray(y, float)
     sw = np.where(y > 0, 1.0, neg_weight)
@@ -352,7 +353,8 @@ def logistic_fit(X, y, l2=1e-4, neg_weight=1.0):
         g[1:] += 2 * l2 * w[1:]
         return loss, g
 
-    return minimize(nll, np.zeros(X1.shape[1]), jac=True, method="L-BFGS-B").x
+    bounds = [(None, None)] + [(0.0, None) if nonneg else (None, None)] * (X1.shape[1] - 1)
+    return minimize(nll, np.zeros(X1.shape[1]), jac=True, method="L-BFGS-B", bounds=bounds).x
 
 
 # --- PRD-01: physics against baselines -----------------------------------------------------------------------------
@@ -634,7 +636,8 @@ def cutin_features(d: TrackDetail, graph):
     _s0, d0, head = _project(seg.center, np.array([o.x, o.y]))
     n = np.array([-math.sin(head), math.cos(head)])
     rate = float(np.array([o.vx, o.vy]) @ n)
-    return lane_change_features(seg.width[0] / 2, d0, rate, SIGN)
+    sd_d = math.sqrt(max(float(n @ d.P[:2, :2] @ n), 0.0))  # the same sigma discount lane_hypotheses applies
+    return lane_change_features(seg.width[0] / 2, d0 - SIGN * _NSIGMA * sd_d, rate, SIGN)
 
 
 def cutin_samples(seeds, graph):
@@ -655,7 +658,7 @@ def cutin_samples(seeds, graph):
 def fit_cutin_logistic(train, test=(), neg_weight=1.0):
     """(w0..w3) fitted on the train seeds (cut-ins and their wobble partners)."""
     X, y = cutin_samples(train, two_lane_graph())
-    return tuple(float(w) for w in logistic_fit(X, y, neg_weight=neg_weight))
+    return tuple(float(w) for w in logistic_fit(X, y, neg_weight=neg_weight, nonneg=True))
 
 
 def lc_prob(po) -> float:

@@ -60,6 +60,13 @@ def test_logistic_fit_reproducible():
     assert a == b and len(a) == 4
 
 
+def test_logistic_fit_nonneg_keeps_feature_weights_positive():
+    x = np.random.default_rng(1).normal(size=300)
+    X, y = np.c_[x, -x], (x > 0).astype(float)
+    assert ep.logistic_fit(X, y)[1:].min() < 0  # collinear features: plain ML flips one sign
+    assert ep.logistic_fit(X, y, nonneg=True)[1:].min() >= 0
+
+
 def test_fit_writes_yaml_matching_dataclass(tmp_path):
     cfg = ep.PredictionConfig()
     ep.write_config(cfg, tmp_path / "default.yaml")

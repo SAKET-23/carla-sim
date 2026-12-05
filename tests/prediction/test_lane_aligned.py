@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from hybrid_av.planning.lane_graph import LaneGraph
-from hybrid_av.prediction.lane_aligned import LanePredConfig, lane_hypotheses
+from hybrid_av.prediction.lane_aligned import LanePredConfig, lane_change_features, lane_hypotheses
 from hybrid_av.prediction.physics import PhysicsConfig
 from hybrid_av.types import ObjectClass, ObjectState, TrackDetail
 
@@ -17,9 +17,8 @@ def car(x=0.0, y=0.0, v=10.0, psi=0.0, w=0.0, vlat=0.0):
     """Car with speed v along psi plus lateral velocity vlat (left of psi positive)."""
     vx, vy = v * np.cos(psi) - vlat * np.sin(psi), v * np.sin(psi) + vlat * np.cos(psi)
     obj = ObjectState(1, ObjectClass.CAR, x, y, 0.0, psi, 4.5, 1.8, 1.5, vx, vy, yaw_rate=w)
-    return TrackDetail(
-        obj, np.array([x, y, 0, v, psi, w, 0.0]), np.eye(7) * 0.1, np.array([1.0, 0, 0]), 0.9, False
-    )
+    P = np.diag([0.03, 0.03, 0.1, 0.5, 0.003, 0.01, 0.1])  # sd 0.17 m: the tracker's lateral sd on boxes
+    return TrackDetail(obj, np.array([x, y, 0, v, psi, w, 0.0]), P, np.array([1.0, 0, 0]), 0.9, False)
 
 
 def fork_graph():
@@ -95,6 +94,25 @@ def test_lateral_wobble_below_amplitude_stays_under_0p3():
         d, rate = 0.2 * np.sin(amp_phase), 0.2 * 2 * np.pi * 0.5 * np.cos(amp_phase)
         hs = lane_hypotheses(car(y=d, vlat=rate), two_lanes(True), CFG)
         assert max((h.prob for h in hs if h.y[-1] > 2.0), default=0.0) < 0.3
+
+
+def _lc_with(y, vlat, var=0.1):
+    d = car(y=y, vlat=vlat)
+    P = d.P.copy()
+    P[1, 1] = var
+    d = TrackDetail(d.obj, d.x, P, d.mu, d.score, d.coasting)
+    hs = lane_hypotheses(d, two_lanes(True), LanePredConfig(r0=0.3, r_slope=0.4))
+    return max((h.prob for h in hs if h.y[-1] > 2.0), default=0.0)
+
+
+def test_lateral_variance_lowers_lane_change_probability():
+    assert _lc_with(0.8, 0.8, var=2.0) < 0.5 * _lc_with(0.8, 0.8, var=0.01)
+
+
+def test_offset_without_motion_toward_the_marking_is_not_a_lane_change_feature():
+    # 0.9 m toward the marking but drifting back to the centre: a wobble, not a cut-in
+    _, offset, u = lane_change_features(1.75, 0.9, -0.5, 1.0)
+    assert offset == 0.0 and u == 0.0
 
 
 def test_stationary_object_gets_no_lane_hypothesis():

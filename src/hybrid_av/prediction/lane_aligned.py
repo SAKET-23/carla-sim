@@ -14,6 +14,7 @@ _MAX_HEADING = np.radians(30.0)
 _DECEL_CLIP = 3.0  # m/s^2, deceleration beyond this adds nothing to the junction re-weighting
 _FOLLOW = ("successor", "junction")
 _TOP = 3
+_NSIGMA = 1.0  # offset evidence must beat this many tracker sigmas (PRD-03)
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,10 +33,10 @@ class LanePredConfig:
     r0_across: float = 1.2  # across-lane semi-axis r0_across + r_slope_across t, PRD-04 fits
     r_slope_across: float = 0.05
     w: tuple[float, float, float, float] = (
-        -5.314742865096608,
-        -0.055265936815552766,
-        11.048183302503224,
-        1.070894520216731,
+        -2.861312728133725,
+        0.0,
+        8.29924389903395,
+        1.1414148319927737,
     )  # logistic weights, PRD-03 fit
 
 
@@ -51,8 +52,11 @@ def _match(graph, p: np.ndarray, psi: float) -> int:
 def lane_change_features(
     half_width: float, d0: float, rate: float, sign: float
 ) -> tuple[float, float, float]:
-    """(lateral speed toward the neighbour, offset toward it over half width, urgency u = 1 / max(TTL, 0.1 s))."""
+    """(lateral speed toward the neighbour, offset toward it over half width, urgency u = 1 / max(TTL, 0.1 s)).
+    Offset counts only while the car moves toward the marking: a wobble back to the centre is not a cut-in (PRD-03)."""
     toward, toward_rate = sign * d0, sign * rate
+    if toward_rate <= 0:
+        toward = min(toward, 0.0)
     dist = half_width - toward  # to the marking
     u = 1.0 / max(dist / toward_rate, 0.1) if toward_rate > 0 else 0.0
     return toward_rate, toward / half_width, u
@@ -172,6 +176,9 @@ def lane_hypotheses(
     length = vmax * steps * dt + 10.0
     n = np.array([-np.sin(head), np.cos(head)])
     rate = float(np.array([o.vx, o.vy]) @ n)
+    # _NSIGMA sigma of the tracker's lateral position: only an offset beyond the noise counts (PRD-03; a coasting track has a
+    # large sigma and so no lane-change evidence)
+    sd_d = float(np.sqrt(max(n @ detail.P[:2, :2] @ n, 0.0)))
     prof = _speed_profile(v, a0, vmax, physics.tau_a, steps, dt)
     radius = cfg.r0 + cfg.r_slope * np.arange(steps + 1) * dt
     across = np.minimum(cfg.r0_across + cfg.r_slope_across * np.arange(steps + 1) * dt, radius)
@@ -201,7 +208,9 @@ def lane_hypotheses(
                 continue
             nseg = graph.segments[nb]
             ns0, nd0, _ = _project(nseg.center, p)
-            toward_rate, toward_n, u = lane_change_features(seg.width[0] / 2, d0, rate, sign)
+            toward_rate, toward_n, u = lane_change_features(
+                seg.width[0] / 2, d0 - sign * _NSIGMA * sd_d, rate, sign
+            )
             dist = seg.width[0] / 2 - sign * d0  # to the marking
             w = cfg.w
             p_lc = 1.0 / (1.0 + np.exp(-(w[0] + w[1] * toward_rate + w[2] * toward_n + w[3] * u)))
