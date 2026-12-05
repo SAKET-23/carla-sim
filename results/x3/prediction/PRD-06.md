@@ -24,7 +24,8 @@ Table (topics/prediction.md 4.5):
 | Check | Measured | Pass bar | Outcome |
 |---|---|---|---|
 | false-negative rate below the straight-line baseline (test seeds, all four scenarios) | 0.0192 vs 0.1980 (3075 true conflicts of 42330 object-scans) | < | PASSED |
-| false-alarm rate (reported) | 0.0296 vs baseline 0.0041 | reported, no pass bar | PASSED |
+| false-alarm rate (reported) | 0.0297 vs baseline 0.0041 | reported, no pass bar | PASSED |
 | no slot starvation, dense scene (about 8 objects, 4 slots, ticks with a starved true conflict) | 0 of 61 ticks with a flagged conflict (mean tracked objects per scan 8.0) | 0 | PASSED |
+| no slot starvation with keep specs competing (dense scene: yields for flagged objects, keeps for unflagged objects within 6 m longitudinally and 4 m laterally) | 0 of 65 ticks with a starved true conflict, 0 with a starved alongside object (more than 4 alongside objects cannot all be served) | 0 and 0 | PASSED |
 
-Decision: r_max = 2.0, spec_prob_min = 0.2: among the dev grid r_max in [2.0, 3.0, 4.0] x p_min in (0.15, 0.2) with FN below the baseline and no starvation, the lowest false-alarm rate (ties: smaller r_max); MPCConfig.spec_prob_min is not edited by this task (not in its file list), the orchestrator applies it
+Decision: r_max = 2.0, spec_prob_min = 0.2: among the dev grid r_max in [2.0, 3.0, 4.0] x p_min in (0.15, 0.2) with FN below the baseline and no starvation, the lowest false-alarm rate (ties: smaller r_max); the starvation pass depends on this choice: at r_max 4.0, p_min 0.15 (the design guard and the shipped threshold) the test dense scene has 0 of 61 ticks starved (yields only); MPCConfig.spec_prob_min is not edited by this task (not in its file list), the orchestrator applies it

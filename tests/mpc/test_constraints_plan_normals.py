@@ -89,7 +89,11 @@ def test_yield_slots_follow_dropped_and_ranked_specs():
     assert slots == [0] and np.allclose(_rows(specs, objs, preds)[0, slots[0]], row)
     # (b) the third keep spec (J = 2) is dropped for clearance; the yield (no object: clearance 0) keeps its slot
     objs = [_car(1, 6.0, 12.0), _car(2, 6.0, 9.0)]
-    specs = [_keep(1), _keep(2), y]
+    specs = [
+        dataclasses.replace(_keep(1), t_from=0.9),
+        dataclasses.replace(_keep(2), t_from=0.9),
+        y,
+    ]  # open after the yield
     slots = _yield_slots(specs, objs, ())
     assert slots == [1] and np.allclose(_rows(specs, objs)[0, slots[0]], row)
 
@@ -99,7 +103,10 @@ def test_dangerous_object_listed_last_among_eight_gets_a_slot():
     listed last, with 4 slots. Ranking by time-to-conflict puts the yield first; ranking by clearance dropped it."""
     cfg4 = dataclasses.replace(CFG, max_obstacles=4)
     objs = [_car(i, 4.0 + 2.0 * i, 3.5) for i in range(1, 8)] + [_car(8, 25.0, 0.0)]
-    specs = [_keep(i, "keep_left") for i in range(1, 8)] + [ConstraintSpec(8, 0, "yield", 20.0, 0.0, 1.0)]
+    keeps = [
+        ConstraintSpec(i, 0, "keep_left", 0.0, 0.8, 1.0) for i in range(1, 8)
+    ]  # window opens after the yield's time
+    specs = keeps + [ConstraintSpec(8, 0, "yield", 3.0, 0.0, 1.0)]
     sel = select_specs(specs, REF, (), 4, cfg4.spec_prob_min, objs, NODES[1:] - NODES[1], cfg4.dt)
     assert 8 in [sp.track_id for sp in sel]
     assert sel[[sp.track_id for sp in sel].index(8)].kind == "yield" and len(sel) == 4
@@ -107,3 +114,12 @@ def test_dangerous_object_listed_last_among_eight_gets_a_slot():
     assert np.any(
         np.isclose(H[:, :, 0], 1.0) & np.isclose(H[:, :, 1], 0.0)
     )  # a yield row (a = along the reference)
+
+
+def test_keep_spec_active_now_keeps_its_slot_against_far_yields():
+    """A keep spec has time-to-conflict t_from, not infinity: a car alongside now must keep its lateral bound while
+    four yields further ahead compete for the same 4 slots."""
+    objs = [_car(1, 2.0, 3.5)] + [_car(i, 40.0 + 5 * i, 0.0) for i in range(2, 6)]
+    specs = [ConstraintSpec(i, 0, "yield", 30.0 + 5 * i, 0.0, 1.0) for i in range(2, 6)] + [_keep(1)]
+    sel = select_specs(specs, REF, (), 4, CFG.spec_prob_min, objs, NODES[1:] - NODES[1], CFG.dt)
+    assert 1 in [sp.track_id for sp in sel] and len(sel) == 4

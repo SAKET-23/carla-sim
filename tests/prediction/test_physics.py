@@ -58,7 +58,8 @@ def test_hypothesis_has_31_samples():
 def test_ca_radius_uses_ca_process_noise():
     ca = rollout_physics(detail(mu=(0, 1, 0)), CFG)
     cv = rollout_physics(detail(mu=(1, 0, 0)), CFG)
-    assert ca.radius[10] < cv.radius[10]
+    # the ellipse area: the along axis now carries the cross-covariance term, which can tip a single axis (1.907 vs 1.890 m)
+    assert ca.radius[10] * ca.radius_across[10] < cv.radius[10] * cv.radius_across[10]
 
 
 def test_ellipse_semi_axes_from_covariance():
@@ -69,3 +70,23 @@ def test_ellipse_semi_axes_from_covariance():
     assert h.radius_across is not None and h.radius_across.shape == h.radius.shape
     assert np.all(h.radius_across <= h.radius + 1e-12)
     assert h.radius[0] > 5 * h.radius_across[0]  # heading 0: along is x
+
+
+def test_ellipse_covers_the_true_covariance_ellipse_when_misaligned_with_heading():
+    """P = diag(1, 0.01) with heading 45 deg: the support of the shipped ellipse is >= that of the 90 % covariance
+    ellipse in every direction (the eigenvalue/projection mix gave 1.86 m where 2.15 m is the truth)."""
+    rng = np.random.default_rng(0)
+    cases = [(np.diag([1.0, 0.01]), np.pi / 4)]
+    for _ in range(20):
+        A = rng.normal(size=(2, 2))
+        cases.append((A @ A.T, rng.uniform(-3, 3)))
+    for P2, psi in cases:
+        d = detail(v=5.0, psi=psi)
+        P = d.P.copy()
+        P[:2, :2] = P2
+        h = rollout_physics(TrackDetail(d.obj, d.x, P, d.mu, d.score, d.coasting), PhysicsConfig(r_max=1e9))
+        u, v = np.array([np.cos(psi), np.sin(psi)]), np.array([-np.sin(psi), np.cos(psi)])
+        for th in np.linspace(0, np.pi, 37):
+            n = np.array([np.cos(th), np.sin(th)])
+            ours = np.sqrt((h.radius[0] * (n @ u)) ** 2 + (h.radius_across[0] * (n @ v)) ** 2)
+            assert ours >= np.sqrt(4.605 * n @ P2 @ n) - 1e-9

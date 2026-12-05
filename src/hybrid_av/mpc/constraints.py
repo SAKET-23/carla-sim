@@ -188,10 +188,10 @@ def _clearance(sp, ref, by_id, pred, dt, t_rel) -> float:
 
 
 def _time_to_conflict(sp, ref, t_rel) -> float:
-    """Seconds until the reference reaches a yield spec's stop point s_a (past the horizon: at the last speed); inf for a
-    keep spec, which the reference itself satisfies, so it is no conflict along the path."""
+    """Seconds until the reference reaches a yield spec's stop point s_a (past the horizon: at the last speed); a keep
+    spec's t_from (when its window opens), so a car alongside now outranks a yield further ahead."""
     if sp.kind != "yield":
-        return np.inf
+        return sp.t_from
     if sp.s_a <= ref.s[-1]:
         return float(np.interp(sp.s_a, ref.s[1:], t_rel))
     return float(t_rel[-1] + (sp.s_a - ref.s[-1]) / max(ref.v[-1], 0.1))
@@ -202,7 +202,7 @@ def select_specs(
 ) -> list[ConstraintSpec]:
     """The specs that get a slot, in slot order (slot j holds the j-th result). A hypothesis under spec_prob_min
     is dropped; with more than J left, the J kept are those with the smallest time-to-conflict along the reference
-    (a yield: when the reference reaches s_a; a keep: never), then the smallest clearance, then the earlier t_from, in
+    (a yield: when the reference reaches s_a; a keep: its t_from), then the smallest clearance, then the earlier t_from, in
     their given order, and the number dropped is logged. Clearance is the centre distance between the reference and the
     object over the spec's window: it ignores footprint and kind. spec_rows and the controller's yield_slots both
     read this, so they cannot disagree about which slot holds which spec."""

@@ -1112,7 +1112,7 @@ def prd04(args, cfg, plots) -> dict:
         "cfg": cfg,
         "coverage_before_after": {f"{n}|{k}": v[0].tolist() + [v[1]] for (n, k), v in cov_tab.items()},
         "data": "(a) PRD-01 (seeds 0-29, stride 0.5 s), PRD-02 (60 seeds) and PRD-03 (60 cut-in + 60 wobble seeds) development data; coverage = truth inside the radius of a hypothesis with prob >= 0.15",
-        "decision": f"t_blend = {tb}, q_scale = {q}, r_max = {rm}, r0 = {r0}, c = {c} (before: t_blend {before[0]}, q_scale {before[1]}, r_max {before[2]}, r0 {before[3]}, c {before[4]}); in-lane feasible point within the guard: {feasible}; ellipse (across {ac[0]} + {ac[1]} t m) loses no coverage against the circle on PRD-02/03: {ellipse_ok}; pooled bar reachable anywhere on the grid: {pooled_ok}\n\nCoverage (1 s, 2 s, 3 s) and mean radius:\n{extra}\n\nBy regime:\n{reg}",
+        "decision": f"t_blend = {tb}, q_scale = {q}, r_max = {rm}, r0 = {r0}, c = {c} (before: t_blend {before[0]}, q_scale {before[1]}, r_max {before[2]}, r0 {before[3]}, c {before[4]}); in-lane feasible point within the guard: {feasible}; ellipse (across {ac[0]} + {ac[1]} t m) loses no coverage against the circle on PRD-02/03: {ellipse_ok}; pooled bar reachable anywhere on the grid: {pooled_ok}; pooled 1 s coverage: ellipse {pooled['after (tuned)'][0]:.3f} against circle {circ_pooled[0]:.3f} (the ellipse lies inside the circle of its along axis, so it can only lose coverage; the fit keeps the loss on the lane sets at zero)\n\nCoverage (1 s, 2 s, 3 s) and mean radius:\n{extra}\n\nBy regime:\n{reg}",
     }
 
 
@@ -1556,6 +1556,7 @@ def scene_conflicts(t, ego, gt, cfgs, graph, p_mins, p_min_main=SPEC_P):
                 "base": _conflict(ego_traj, base, 0.0),
                 "obj": d.obj,
                 "ego_x": float(ego_xy[i, 0]),
+                "ego_y": float(ego_xy[i, 1]),
             }
             for name, cfg in cfgs.items():
                 po = predict_object(d, graph, cfg)
@@ -1590,25 +1591,40 @@ def rates(rows, name, p_min):
     }
 
 
-def starvation(rows, name, p_min, k=4):
-    """Ticks (per scan) where a truly conflicting, flagged object receives no slot of k = 4. The slots are given by the
-    MPC's own select_specs: every flagged object is a yield spec whose stop point s_a is its earliest conflict along the
-    straight ego path, ranked by time-to-conflict, then centre distance."""
+def starvation(rows, name, p_min, k=4, keeps=False):
+    """(ticks with a starved true conflict, ticks with a starved alongside object, ticks). Slots come from the MPC's own
+    select_specs: every flagged object is a yield spec whose stop point s_a is its earliest conflict along the straight ego
+    path; with keeps=True every unflagged object alongside the ego (|dx| <= 6 m, |dy| < 4 m) is a keep spec open from now
+    (t_from = 0). Ranking: time-to-conflict, then centre distance. Without keeps the second count is 0."""
     from hybrid_av.mpc.constraints import select_specs
     from hybrid_av.mpc.controller import Reference
 
     by = {}
     for r in rows:
         by.setdefault(r["i"], []).append(r)
-    starved = ticks = 0
+    starved = starved_keep = ticks = 0
     t_rel, z = np.arange(30) * 0.1, np.zeros(31)
     for rs in by.values():
-        x0 = rs[0]["ego_x"]
+        x0, y0 = rs[0]["ego_x"], rs[0]["ego_y"]
         ref = Reference(
-            x0 + V_EGO * np.arange(31) * 0.1, z, z, np.full(31, V_EGO), z, x0 + V_EGO * np.arange(31) * 0.1
+            x0 + V_EGO * np.arange(31) * 0.1,
+            np.full(31, y0),
+            z,
+            np.full(31, V_EGO),
+            z,
+            x0 + V_EGO * np.arange(31) * 0.1,
         )
         flagged = {r["id"]: r for r in rs if any(p >= p_min and c for p, c, _ in r[name])}
-        if not flagged:
+        alongside = (
+            {
+                r["id"]
+                for r in rs
+                if r["id"] not in flagged and abs(r["obj"].x - x0) <= 6.0 and abs(r["obj"].y - y0) < 4.0
+            }
+            if keeps
+            else set()
+        )
+        if not flagged and not alongside:
             continue
         ticks += 1
         specs = [
@@ -1616,12 +1632,11 @@ def starvation(rows, name, p_min, k=4):
                 oid, 0, "yield", x0 + V_EGO * min(tca for p, c, tca in r[name] if p >= p_min and c), 0.0, 3.0
             )
             for oid, r in flagged.items()
-        ]
-        keep = {
-            sp.track_id for sp in select_specs(specs, ref, (), k, 0.0, [r["obj"] for r in rs], t_rel, 0.1)
-        }
-        starved += any(r["truth"] and oid not in keep for oid, r in flagged.items())
-    return starved, ticks
+        ] + [ConstraintSpec(oid, 0, "keep_left", 0.0, 0.0, 3.0) for oid in sorted(alongside)]
+        got = {sp.track_id for sp in select_specs(specs, ref, (), k, 0.0, [r["obj"] for r in rs], t_rel, 0.1)}
+        starved += any(r["truth"] and oid not in got for oid, r in flagged.items())
+        starved_keep += any(oid not in got for oid in alongside)
+    return starved, starved_keep, ticks
 
 
 def prd06(args, cfg, plots) -> dict:
@@ -1674,6 +1689,7 @@ def prd06(args, cfg, plots) -> dict:
             }
     sb, sp = rates(tall, "base", 1.0), rates(tall, f"r{rm}", pm)
     st = starvation(rt["dense"], f"r{rm}", pm)
+    stk = starvation(rt["dense"], f"r{rm}", pm, keeps=True)
     n_obj = float(
         np.mean(
             [
@@ -1701,11 +1717,20 @@ def prd06(args, cfg, plots) -> dict:
     cks.append(
         check(
             "no slot starvation, dense scene (about 8 objects, 4 slots, ticks with a starved true conflict)",
-            f"{st[0]} of {st[1]} ticks with a flagged conflict (mean tracked objects per scan {n_obj:.1f})",
+            f"{st[0]} of {st[2]} ticks with a flagged conflict (mean tracked objects per scan {n_obj:.1f})",
             "0",
             st[0] == 0,
         )
     )
+    cks.append(
+        check(
+            "no slot starvation with keep specs competing (dense scene: yields for flagged objects, keeps for unflagged objects within 6 m longitudinally and 4 m laterally)",
+            f"{stk[0]} of {stk[2]} ticks with a starved true conflict, {stk[1]} with a starved alongside object (more than 4 alongside objects cannot all be served)",
+            "0 and 0",
+            stk[0] == 0 and stk[1] == 0,
+        )
+    )
+    st_def = starvation(rt["dense"], "r4.0", SPEC_P)
     d = plots / "PRD-06"
     d.mkdir(parents=True, exist_ok=True)
     _fig, ax = plt.subplots(1, 2, figsize=(9, 3.5))
@@ -1750,6 +1775,7 @@ def prd06(args, cfg, plots) -> dict:
             if best
             else "no grid point had FN below the baseline with zero starvation on dev, so the PRD-04/default values are kept"
         )
+        + f"; the starvation pass depends on this choice: at r_max 4.0, p_min {SPEC_P} (the design guard and the shipped threshold) the test dense scene has {st_def[0]} of {st_def[2]} ticks starved (yields only)"
         + "; MPCConfig.spec_prob_min is not edited by this task (not in its file list), the orchestrator applies it",
     }
 
