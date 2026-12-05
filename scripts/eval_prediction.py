@@ -1921,6 +1921,66 @@ def prd09(seeds, plots, cfg=None) -> dict:
     }
 
 
+def prd08_fde(scans, graph, cfg, every=10, match_m=3.0, horizon=3.0) -> dict:
+    """FDE at `horizon` of the most probable hypothesis. scans: (t, base_link boxes, ego, ground-truth objects in
+    world) per LiDAR scan; the IMM tracker is replayed on the boxes, predictions run every `every`-th scan and meet
+    the same ground-truth object `horizon` later. in-lane: within half a lane width of a
+    centre line at both times."""
+    from hybrid_av.prediction.lane_aligned import _project
+
+    tr, t = Tracker(TrackerConfig(filter="imm"), [], _imm()), np.array([s[0] for s in scans])
+
+    def in_lane(x, y):
+        return any(
+            abs(_project(s.center, np.array([x, y]))[1]) < s.width.mean() / 2 for s in graph.segments.values()
+        )
+
+    def gt_at(k, cls, x, y):
+        near = [g for g in scans[k][3] if g.cls == cls]
+        g = min(near, key=lambda g: math.hypot(g.x - x, g.y - y), default=None)
+        return g if g is not None and math.hypot(g.x - x, g.y - y) < match_m else None
+
+    fde, lane = [], []
+    for i, (ti, boxes, ego, _) in enumerate(scans):
+        tr.predict(ti)
+        tr.update_boxes(ti, boxes, ego)
+        j = int(np.searchsorted(t, ti + horizon - 1e-9))
+        if i % every or j >= len(scans) or abs(t[j] - ti - horizon) > 0.06:
+            continue
+        details = tr.track_details()
+        for d, po in zip(details, predict_objects(details, graph, cfg), strict=True):
+            now = gt_at(i, d.obj.cls, d.obj.x, d.obj.y)
+            if now is None or po.cls == ObjectClass.PEDESTRIAN:
+                continue
+            fut = next((g for g in scans[j][3] if g.id == now.id), None)  # same ground-truth object
+            if fut is None:
+                continue
+            h = max(po.hypotheses, key=lambda h: h.prob)
+            fde.append(math.hypot(h.x[-1] - fut.x, h.y[-1] - fut.y))
+            lane.append(in_lane(now.x, now.y) and in_lane(fut.x, fut.y))
+    f, m = np.array(fde), np.array(lane, bool)
+    return {"n": len(f), "all": float(f.mean()) if len(f) else math.nan,
+            "n_in_lane": int(m.sum()), "in_lane": float(f[m].mean()) if m.any() else math.nan}  # fmt: skip
+
+
+def prd08(a, cfg, plots) -> dict:
+    """PRD-08: prediction on a recorded bag (X0 B3 traffic_10min). The lane graph is built offline from the town."""
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import detect_bag
+    import eval_tracking_bag
+
+    if not (a.bag and a.lane_graph):
+        raise SystemExit("--source bag PRD-08 needs --bag and --lane-graph")
+    scans = eval_tracking_bag.load_scans(lambda topics: detect_bag.read_bag(a.bag, topics))
+    r = prd08_fde(scans, LaneGraph.from_json(str(a.lane_graph)), cfg)
+    ok = r["n_in_lane"] > 0 and r["in_lane"] < 2.5
+    return {"data": f"bag {a.bag}, {len(scans)} scans, boxes replayed through the IMM tracker", "fde3": r,
+            "checks": [check("FDE@3 in-lane vehicles (m)", round(r["in_lane"], 3), "< 2.5", ok,
+                             f"n={r['n_in_lane']} in lane of {r['n']}; all vehicles {r['all']:.3f} m")]}  # fmt: skip
+
+
 EXPERIMENTS = {
     "PRD-01": (
         prd01,
@@ -1959,6 +2019,7 @@ EXPERIMENTS = {
         "litesim",
     ),
     "PRD-07": (prd07, "Public real-world sample", "reported, no pass bar (optional)", "bag"),
+    "PRD-08": (prd08, "Prediction on the recorded traffic bag", "FDE@3 < 2.5 m for vehicles in lane", "bag"),
     "PRD-09": (None, "Runtime", "prediction < 2 ms per tick for 50 objects", "synthetic"),
 }
 
@@ -2014,6 +2075,10 @@ def render_md(exp, title, bar, res) -> str:
 def main(argv=None) -> dict:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--source", choices=["synthetic", "litesim", "bag"], default="synthetic")
+    ap.add_argument("--bag", help="--source bag: rosbag2 directory (PRD-08)")
+    ap.add_argument(
+        "--lane-graph", type=Path, help="--source bag: lane graph JSON built offline from the town"
+    )
     ap.add_argument("--exp", required=True, choices=sorted(EXPERIMENTS))
     ap.add_argument("--out", type=Path, default=ROOT / "results/x3/prediction")
     ap.add_argument("--plots", type=Path, default=ROOT / "runs/videos/x3_a12")
@@ -2023,8 +2088,8 @@ def main(argv=None) -> dict:
     )
     ap.add_argument("--write-config", action="store_true", help="write fitted values into --config")
     a = ap.parse_args(argv)
-    if a.source == "bag":
-        raise SystemExit("--source bag is Task A24 (needs the X0 bags)")
+    if a.source == "bag" and a.exp != "PRD-08":
+        raise SystemExit("--source bag runs PRD-08 only")
     global TUNE_STB, HOLD_STB
     a.train, a.test = TRAIN_CUT, TEST_CUT
     if a.seeds:

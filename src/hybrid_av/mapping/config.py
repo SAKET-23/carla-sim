@@ -23,3 +23,15 @@ class MappingConfig:
     r_inflate: float = 1.5
     k: float = 3.0
     v_min: float = 0.75  # radar dynamic gate: 3 x the 0.25 m/s Doppler sigma
+    static_tags: tuple[int, ...] = (
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        20,
+        26,
+        28,
+    )  # CARLA semantic tags that stay put; confirm on the X0 B3 bag
