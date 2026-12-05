@@ -2,7 +2,7 @@ import math
 
 import numpy as np
 
-from hybrid_av.eval.synthetic_targets import make_scenario
+from hybrid_av.eval.synthetic_targets import biased_pose, make_scenario, yaw_rate_bias
 from hybrid_av.geometry import world_to_base
 
 
@@ -54,3 +54,13 @@ def test_truth_position_is_continuous():
         p = np.array([[o.x, o.y] for g in sc.gt for o in g]).reshape(len(sc.gt), -1, 2)
         step = np.linalg.norm(np.diff(p, axis=0), axis=2).max()
         assert step <= 15.2 * 0.05 + 0.05, (kind, step)
+
+
+def test_biased_pose_constant_yaw_rate_bias_seeded():
+    sc = make_scenario("crossing", 0)
+    b = yaw_rate_bias(3)
+    assert b == yaw_rate_bias(3) and b != yaw_rate_bias(4) and b != 0.0
+    for e in (sc.ego[0], sc.ego[100], sc.ego[-1]):
+        n = biased_pose(e, b)
+        assert math.isclose(n.psi - e.psi, b * e.t) and math.isclose(n.r - e.r, b)
+        assert (n.x, n.y, n.vx) == (e.x, e.y, e.vx)  # only the heading side is biased

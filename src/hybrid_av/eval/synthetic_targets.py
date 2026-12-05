@@ -1,5 +1,6 @@
 """Synthetic targets with closed-form ground truth and noisy LiDAR-box and radar observations."""
 
+import dataclasses
 import math
 from dataclasses import dataclass
 from typing import Literal
@@ -23,6 +24,16 @@ class SyntheticScenario:
     boxes: list[tuple[Box3D, ...]]  # noisy LiDAR boxes in base_link, with dropout and clutter
     radar: list[tuple[RadarDetection, ...]]
     ego: list[EgoState]
+
+
+def yaw_rate_bias(seed: int, sigma: float = 0.005) -> float:
+    """Seeded constant yaw-rate bias, rad/s (a gyro offset: the heading error grows linearly)."""
+    return float(np.random.default_rng(seed).normal(scale=sigma))
+
+
+def biased_pose(e: EgoState, bias: float) -> EgoState:
+    """The pose the tracker sees: heading integrated from a gyro with a constant `bias`; position is exact."""
+    return dataclasses.replace(e, psi=e.psi + bias * e.t, r=e.r + bias)
 
 
 def _stb(t: np.ndarray, x0: float) -> list[tuple]:

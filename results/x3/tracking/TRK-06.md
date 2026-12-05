@@ -8,9 +8,9 @@ Verdict: **fail**
 
 | Check | Measured | Pass bar | Outcome |
 |---|---|---|---|
-| speed RMSE beyond 30 m, radar on vs off (m/s) | 0.420 vs 1.027 | on < off | PASSED |
-| speed RMSE beyond 30 m, radar + Sigma_ego vs off (m/s) | 0.423 vs 1.027 | on < off | PASSED |
-| static-target speed RMSE, ego yaw rate 0.3, radar + Sigma_ego (m/s) | 0.432 (no Sigma_ego 0.432, radar off 0.761; without pose noise 0.307) | < 0.2 | FAILED |
-| Sigma_ego removes bias from pose error: static speed RMSE with vs without | 0.432 vs 0.432 (pose noise here is i.i.d., so there is no bias for Sigma_ego to remove) | with <= without | THEORETICAL FAILURE |
+| speed RMSE beyond 30 m, radar on vs off (m/s) | 0.178 vs 0.382 | on < off | PASSED |
+| speed RMSE beyond 30 m, radar + Sigma_ego vs off (m/s) | 0.178 vs 0.382 | on < off | PASSED |
+| static-target speed RMSE, ego yaw rate 0.3, radar + Sigma_ego (m/s) | 0.190 (no Sigma_ego 0.190, radar off 0.364; without pose noise 0.159) | < 0.2 | PASSED |
+| Sigma_ego removes bias from pose error (constant yaw-rate bias, seeded, std 0.005 rad/s): static speed RMSE with vs without | 0.179 vs 0.179 | with <= without | FAILED |
 
-Decision: Radar is kept. The static-target bar is missed even without pose noise (see the check row): box noise of 0.3 m on a 4 s run limits the speed estimate, the radar update alone does not hold it below 0.2 m/s. Sigma_ego changes nothing measurable at 0.2 m pose noise.
+Decision: Radar is kept. F3 diagnosis: with ego yaw rate 0.3, no box or radar noise, the static-target speed error is 0 (h(x) and compensated_range_rate already carry omega x lever arm), so there is no radar bug; the residual is box noise (tangential speed, radar-unobservable) plus radar range-rate noise. The earlier 0.432 was stale against the current tracker; the bar is met at 0.190 (thin margin). Sigma_ego check (F3b, seeded constant yaw-rate bias, std 0.005 rad/s): Sigma_ego does not help (identical to 3 digits): it only adds J_pos S J_pos' to the 0.0625 range-rate variance, which is negligible, and it carries no heading term, so a heading bias is not removed. Reported as measured; no tuning.

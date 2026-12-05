@@ -30,7 +30,7 @@ import yaml
 from scipy.stats import chi2
 
 from hybrid_av.config import load_dataclass
-from hybrid_av.eval.synthetic_targets import FRONT, _state, make_scenario
+from hybrid_av.eval.synthetic_targets import FRONT, _state, biased_pose, make_scenario, yaw_rate_bias
 from hybrid_av.eval.tracking_metrics import nis_nees, tracking_scores, velocity_errors
 from hybrid_av.geometry import base_to_world, world_to_base, wrap_angle
 from hybrid_av.perception.base import Box3D, RadarDetection
@@ -601,7 +601,7 @@ def run_turn(args) -> dict:
     pose given to the tracker has 0.2 m noise per scan; Sigma_ego = 0.04 I when used."""
     seed, mode = args
     rng = np.random.default_rng(seed)
-    r, dt, sig_pose = 0.3, 0.05, 0.0 if mode == "nopose" else 0.2
+    r, dt, sig_pose = 0.3, 0.05, 0.0 if mode in ("nopose", "bias", "biassigma") else 0.2
     t = np.arange(0.0, 4.0, dt)
     ego_true = [
         EgoState(s, 10.0 * math.sin(r * s) / r, 10.0 * (1 - math.cos(r * s)) / r, r * s, 10.0, 0.0, r)
@@ -631,6 +631,8 @@ def run_turn(args) -> dict:
         e_noisy = dataclasses.replace(
             e, x=e.x + rng.normal(scale=sig_pose), y=e.y + rng.normal(scale=sig_pose)
         )
+        if mode in ("bias", "biassigma"):  # constant gyro bias, no i.i.d. noise
+            e_noisy = biased_pose(e, yaw_rate_bias(seed))
         bs = []
         for o in objs:
             pb = world_to_base(np.array([o.x, o.y]), e) + rng.normal(scale=SIGMA_POS, size=2)
@@ -641,7 +643,7 @@ def run_turn(args) -> dict:
         tr.update_boxes(e.t, bs, e_noisy)
         if mode != "off":
             dets = [d for o in objs if (d := _radar_wide(o, e, rng, 0.25)) is not None]
-            tr.update_radar(e.t, dets, e_noisy, 0.04 * np.eye(3) if mode == "sigma" else None)
+            tr.update_radar(e.t, dets, e_noisy, 0.04 * np.eye(3) if mode in ("sigma", "biassigma") else None)
         trk = tr.tracks()
         gt_rel = tuple(dataclasses.replace(o, x=o.x - e.x, y=o.y - e.y) for o in objs)
         matched = []
@@ -667,6 +669,8 @@ def trk06(seeds, plots, jobs=1) -> dict:
         "plain": "radar on, no Sigma_ego",
         "sigma": "radar on, Sigma_ego in R",
         "nopose": "radar on, no pose noise (diagnostic)",
+        "bias": "radar on, yaw-rate bias, no Sigma_ego",
+        "biassigma": "radar on, yaw-rate bias, Sigma_ego in R",
     }
     res = {}
     for m in modes:
@@ -693,15 +697,12 @@ def trk06(seeds, plots, jobs=1) -> dict:
             sg["static"] < 0.2,
         ),
         check(
-            "Sigma_ego removes bias from pose error: static speed RMSE with vs without",
-            f"{sg['static']:.3f} vs {on['static']:.3f}",
+            "Sigma_ego removes bias from pose error (constant yaw-rate bias, seeded, std 0.005 rad/s): static speed RMSE with vs without",
+            f"{res['biassigma']['static']:.3f} vs {res['bias']['static']:.3f}",
             "with <= without",
-            sg["static"] <= on["static"],
+            res["biassigma"]["static"] <= res["bias"]["static"],
         ),
     ]
-    cks[-1].update(
-        outcome=THEORY, note="pose noise here is i.i.d., so there is no bias for Sigma_ego to remove"
-    )
     d = plots / "TRK-06"
     d.mkdir(parents=True, exist_ok=True)
     _, ax = plt.subplots(1, 2, figsize=(9, 3.5))
@@ -965,7 +966,7 @@ EXPERIMENTS = {
 NOTES = {
     "TRK-02": "Measured on 1-4 s of the straight (200 seeds, tuned imm.yaml), box update, S over (x, y, yaw): det S CV/CA/CTRV = 1.01e-3 / 2.86e-4 / 3.22e-4; mean log-likelihood per scan -0.231 / +0.368 / +0.319; CA has the highest likelihood on 70 % of scans, CTRV on 30 %, CV on 0 %. CA's mean acceleration state is +0.05 m/s^2 (no bias), so CA is CV with a ~ 0 and wins by construction: CV is the only model with heading process noise (q_psi) and the synthetic straight has none, so its S is looser. Adding q_psi to CA was tried and made things worse (not kept). Not a code bug. A failed 'CV dominant on the straight' is the A4 effect: with noise only on the free derivative, CA and CTRV position covariance grows slower than CV's, so they score higher on a straight. Bar reported as measured, not changed; the speed-RMSE bars are the keep-IMM decision.",
     "TRK-05": "Association and life-cycle defaults stay as in A7. After the duplicate-birth fix (a true box outside its track's 99 % gate used to birth a second track) MOTA is above legacy.",
-    "TRK-06": "Radar is kept. The static-target bar is missed even without pose noise (see the check row): box noise of 0.3 m on a 4 s run limits the speed estimate, the radar update alone does not hold it below 0.2 m/s. Sigma_ego changes nothing measurable at 0.2 m pose noise.",
+    "TRK-06": "Radar is kept. F3 diagnosis: with ego yaw rate 0.3, no box or radar noise, the static-target speed error is 0 (h(x) and compensated_range_rate already carry omega x lever arm), so there is no radar bug; the residual is box noise (tangential speed, radar-unobservable) plus radar range-rate noise. The earlier 0.432 was stale against the current tracker; the bar is met at 0.190 (thin margin). Sigma_ego check (F3b, seeded constant yaw-rate bias, std 0.005 rad/s): Sigma_ego does not help (identical to 3 digits): it only adds J_pos S J_pos' to the 0.0625 range-rate variance, which is negligible, and it carries no heading term, so a heading bias is not removed. Reported as measured; no tuning.",
     "TRK-08": "Per-vehicle breakdown is in the plot; the lead-brake and the IDM car in the right lane while the ego overtakes it carry most of the error.",
     "TRK-10": "Speed work: batched IMM predict/update/combine, cached pi_at. The exact-50-box scene is inside the bar; with 10 clutter boxes per scan p99 stays above it (legacy cv also does). Clutter boxes have score 0.9 (> min_score 0.4), so they birth tentative tracks by design; part of the excess confirmed tracks (about 15 above 50) are ghosts that absorb later clutter boxes, the rest is not explained (some are near-duplicates of real targets). Timings were taken on a Mac that may be shared with other jobs.",
 }
