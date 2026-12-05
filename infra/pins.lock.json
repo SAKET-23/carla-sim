@@ -1,0 +1,15 @@
+{
+  "images": {
+    "carla-pod": {"ref": "", "digest": ""},
+    "ros-dev-base": {"ref": "ros:humble-ros-base-jammy", "digest": ""},
+    "cuda-base": {"ref": "nvidia/cuda:12.9.1-cudnn-devel-ubuntu22.04", "digest": ""}
+  },
+  "wheels": {
+    "carla": {"version": "0.9.16", "sha256": ""},
+    "tensorrt-cu12": {"version": "", "sha256": ""},
+    "onnxruntime-gpu": {"version": "1.23.2", "sha256": ""},
+    "kiss-icp": {"version": "", "sha256": ""}
+  },
+  "carla_server": {"tarball": "", "sha256": ""},
+  "uv_lock_sha256": "3c4d779dae1ad2ef5a166e108f9da431a55c14c398992b631a381af20da40178"
+}
