@@ -6,6 +6,7 @@ camera, outside the image, with NaN scores, or failing the optional depth gate k
 
 import cv2
 import numpy as np
+from scipy.ndimage import distance_transform_edt
 
 from hybrid_av.perception.base import GtSegmenter
 from hybrid_av.perception.classes import TRAIN_CLASSES
@@ -26,8 +27,13 @@ def paint_points(
     T_cam_base: np.ndarray,
     depth: np.ndarray | None = None,
     depth_tol: float = 1.0,
+    calib: tuple[float, float] | None = None,
 ) -> np.ndarray:
-    """(N,>=4) base_link points + (h,w,K) scores -> (N, 4+K+1) float32; scores are resized (bilinear) to the image."""
+    """(N,>=4) base_link points + (h,w,K) scores -> (N, 4+K+1) float32; scores are resized (bilinear) to the image.
+
+    calib=(deg, m): expected extrinsic error. Points closer to a class boundary than the reprojection error it causes
+    (fx*tan(deg) + fx*m/depth px) are uncertain and keep zero scores and flag 0 (the paint-dropout convention).
+    """
     n, k = len(points), scores.shape[2]
     out = np.zeros((n, 4 + k + 1), np.float32)
     out[:, :4] = points[:, :4]
@@ -45,6 +51,15 @@ def paint_points(
         d = depth[v, u]
         seen = np.isfinite(d) & (d <= SKY_DEPTH)
         keep &= ~seen | (np.abs(d - p_cam[sel, 2]) <= depth_tol)
+    if calib is not None:
+        lab = np.where(scores.max(2) > 0, scores.argmax(2), -1)
+        edge = np.zeros(lab.shape, bool)
+        edge[:-1] |= lab[:-1] != lab[1:]
+        edge[1:] |= lab[:-1] != lab[1:]
+        edge[:, :-1] |= lab[:, :-1] != lab[:, 1:]
+        edge[:, 1:] |= lab[:, :-1] != lab[:, 1:]
+        margin = cam.fx * (np.tan(np.radians(calib[0])) + calib[1] / p_cam[sel, 2])
+        keep &= distance_transform_edt(~edge)[v, u] > margin
     out[sel[keep], 4 : 4 + k] = s[keep]
     out[sel[keep], -1] = 1.0
     return out

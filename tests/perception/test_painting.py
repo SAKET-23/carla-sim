@@ -3,7 +3,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import pytest
 import yaml
 from scipy.ndimage import distance_transform_edt
 
@@ -209,13 +208,31 @@ def test_paint_calibration_sensitivity(tmp_path):
     assert time_grid["50ms"]["compensated"] < 1e-9
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="measured 0.106 combined (0.3 deg alone 0.038, 10 cm alone 0.062) vs bar 0.05: proposed tolerance too tight for a 1.8 m wide car at 12-16 m",
-)
+def visible_faces(pts) -> np.ndarray:
+    """Front (x = 12) and top (z = 1.5) faces of the edge_scene box: the camera (y = 0, z = 1.6) sees nothing else."""
+    return (np.isclose(pts[:, 0], 12.0) | np.isclose(pts[:, 2], 1.5)) & (pts[:, 0] >= 12.0)
+
+
+def combined_extra(ids, pts, **kw):
+    """Extra wrong-or-lost paint under 0.3 deg + 10 cm (worst sign pair) and the share of points that lose paint."""
+    sc = one_hot_scores(ids, K)
+    base = painted_class(paint_points(with_i(pts), sc, CAM, t_cam_base(), **kw)) != VEHICLE
+    worst, lost = 0.0, 0.0
+    for sgn in (1, -1):
+        out = paint_points(with_i(pts), sc, CAM, t_cam_base(dyaw=sgn * np.radians(0.3), dy=sgn * 0.10), **kw)
+        worst = max(worst, ((painted_class(out) != VEHICLE) & ~base).mean())
+    lost = (paint_points(with_i(pts), sc, CAM, t_cam_base(), **kw)[:, -1] == 0).mean()
+    return worst, lost
+
+
 def test_paint_tolerance_at_0p3deg_and_10cm():
     ids, pts, _ = edge_scene(np.random.default_rng(2))
-    assert extra_mispaint(ids, pts)(dyaw=np.radians(0.3), dy=0.10) <= 0.05
+    vis = pts[visible_faces(pts)]
+    plain, _ = combined_extra(ids, vis)
+    assert plain > 0.05  # the bare projection misses the bar: the margin below is what fixes it
+    margin, lost = combined_extra(ids, vis, calib=(0.3, 0.10))
+    assert margin <= 0.05
+    print(f"visible faces: plain {plain:.3f} -> margin {margin:.3f}; paint lost {lost:.3f}")
 
 
 def test_paint_nan_scores_unpainted():

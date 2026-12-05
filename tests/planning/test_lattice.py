@@ -342,6 +342,7 @@ def test_matches_pythonrobotics_on_shared_scenario(monkeypatch):
     wx = [0.0, 100.0, 200.0, 300.0, 400.0]
     *_, csp = pr.generate_target_course(wx, [0.0] * 5)
     fp = pr.frenet_optimal_planning(csp, 20.0, v0, 0.0, d0, 0.0, 0.0, np.array(obstacles))
+    fp = fp[0] if isinstance(fp, list) else fp  # newer PythonRobotics returns [best_path, rejection_dict]
     assert fp is not None, "PythonRobotics found no path"
     cfg = {"d_offsets": ds_, "T_set": (T,), "v_fracs": vs, "w_jerk": w_jerk, "w_time": w_time}
     p = planner(**cfg, w_d=w_dv, w_v=w_dv, w_obj=0.0, w_gap=0.0)
@@ -349,7 +350,9 @@ def test_matches_pythonrobotics_on_shared_scenario(monkeypatch):
     traj = p.plan(world(x=20.0, y=d0, v=v0, preds=preds), man(vt), 0.0)
     assert traj.status == "ok"
     n = min(len(fp.y), len(traj.y))  # PR's time grid is 0..T-dt, ours 0..horizon
-    assert np.hypot(np.asarray(fp.x[:n]) - traj.x[:n], np.asarray(fp.y[:n]) - traj.y[:n]).max() < 0.05
+    dev = np.hypot(np.asarray(fp.x[:n]) - traj.x[:n], np.asarray(fp.y[:n]) - traj.y[:n]).max()
+    print(f"max deviation vs PythonRobotics: {dev * 100:.4f} cm")
+    assert dev < 0.05
 
 
 def test_config_is_frozen():

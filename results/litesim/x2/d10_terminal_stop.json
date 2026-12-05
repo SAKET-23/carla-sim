@@ -1,0 +1,143 @@
+{
+ "rule": "ON if it prevents any collision or stop-line overrun and costs <=2% route completion or driving score on nominal; else OFF",
+ "nominal_frenet_seeds_0_19": {
+  "terminal_stop_false": {
+   "collisions": 0,
+   "route_completion_mean": 0.9915903695642708,
+   "driving_score_mean": 97.97074068316219
+  },
+  "terminal_stop_true": {
+   "collisions": 0,
+   "route_completion_mean": 0.991590328349018,
+   "driving_score_mean": 97.97073773921556
+  }
+ },
+ "cross_red_frenet_seeds_0_19": {
+  "terminal_stop_false": {
+   "collisions": 0,
+   "route_completion_mean": 0.32903927924907367,
+   "driving_score_mean": 23.502805660648114
+  },
+  "terminal_stop_true": {
+   "collisions": 0,
+   "route_completion_mean": 0.3290294290309749,
+   "driving_score_mean": 23.502102073641062
+  }
+ },
+ "c1_03_stopped_70kmh": [
+  {
+   "terminal_stop": false,
+   "mu": 1.0,
+   "gap": 2.066517166585733,
+   "collisions": 0,
+   "peak_decel": 4.500000100925882
+  },
+  {
+   "terminal_stop": false,
+   "mu": 1.0,
+   "gap": 2.066616320449839,
+   "collisions": 0,
+   "peak_decel": 4.500007400819072
+  },
+  {
+   "terminal_stop": false,
+   "mu": 1.0,
+   "gap": 2.066677953832432,
+   "collisions": 0,
+   "peak_decel": 4.500000078732637
+  },
+  {
+   "terminal_stop": false,
+   "mu": 0.35,
+   "gap": 1.8870254551764631,
+   "collisions": 0,
+   "peak_decel": 2.91848917512214
+  },
+  {
+   "terminal_stop": false,
+   "mu": 0.35,
+   "gap": 0.9961118206724606,
+   "collisions": 0,
+   "peak_decel": 2.9184798612570524
+  },
+  {
+   "terminal_stop": false,
+   "mu": 0.35,
+   "gap": 1.8958246605345863,
+   "collisions": 0,
+   "peak_decel": 2.918479642528777
+  },
+  {
+   "terminal_stop": true,
+   "mu": 1.0,
+   "gap": 2.0668283815382864,
+   "collisions": 0,
+   "peak_decel": 4.500000456705354
+  },
+  {
+   "terminal_stop": true,
+   "mu": 1.0,
+   "gap": 1.9421234459848975,
+   "collisions": 0,
+   "peak_decel": 4.500005063447116
+  },
+  {
+   "terminal_stop": true,
+   "mu": 1.0,
+   "gap": 2.0668115190384526,
+   "collisions": 0,
+   "peak_decel": 4.50000205501963
+  },
+  {
+   "terminal_stop": true,
+   "mu": 0.35,
+   "gap": 1.9108468400920486,
+   "collisions": 0,
+   "peak_decel": 2.9184834957368184
+  },
+  {
+   "terminal_stop": true,
+   "mu": 0.35,
+   "gap": 1.9184804404748093,
+   "collisions": 0,
+   "peak_decel": 2.9184789931426427
+  },
+  {
+   "terminal_stop": true,
+   "mu": 0.35,
+   "gap": 1.8679058567241427,
+   "collisions": 0,
+   "peak_decel": 2.9184785867156973
+  }
+ ],
+ "c1_03_parked_ref_60m": [
+  {
+   "terminal_stop": false,
+   "mu": 1.0,
+   "gap": -405.78246513748155,
+   "collision": true,
+   "final_speed": 19.444444444443235
+  },
+  {
+   "terminal_stop": false,
+   "mu": 0.35,
+   "gap": -419.65761620534215,
+   "collision": true,
+   "final_speed": 19.44444444444323
+  },
+  {
+   "terminal_stop": true,
+   "mu": 1.0,
+   "gap": 1.7033411566570464,
+   "collision": false,
+   "final_speed": 1.300207961352457e-06
+  },
+  {
+   "terminal_stop": true,
+   "mu": 0.35,
+   "gap": -356.2717163415345,
+   "collision": true,
+   "final_speed": 19.444444444443146
+  }
+ ]
+}
