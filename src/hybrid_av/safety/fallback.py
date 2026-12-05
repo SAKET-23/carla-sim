@@ -45,7 +45,7 @@ class FallbackConfig:
     l2_ff: bool = (
         True  # F3-01: curvature feedforward with the understeer gradient (not for lqr, which has its own)
     )
-    l2_v_cap: float = 1e9  # m/s, L2 slows to this at l2_decel after the handover (degraded fallback)
+    l2_v_cap: float = 8.0  # m/s, L2 slows to this at l2_decel after the handover (degraded fallback)
     l2_decel: float = 2.0  # m/s2, comfort decel of that speed cap
     lqr_q: tuple[float, float, float, float] = (
         1.0,
