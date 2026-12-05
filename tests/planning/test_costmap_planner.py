@@ -7,7 +7,7 @@ import numpy as np
 
 from hybrid_av.config import load_dataclass
 from hybrid_av.eval.runner import run_episode
-from hybrid_av.mapping.costmap import UNKNOWN_COST, build_costmap
+from hybrid_av.mapping.costmap import LETHAL, UNKNOWN_COST, build_costmap
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.lattice import LatticeConfig
 from hybrid_av.planning.reference import ReferenceConfig
@@ -17,7 +17,7 @@ from hybrid_av.rl.expert import ConstantAction
 from hybrid_av.sim.base import Scenario, ScriptedActor
 from hybrid_av.sim.litesim.sim import LiteSim
 from hybrid_av.stack import AutonomyStack
-from hybrid_av.types import ObjectClass, PolicyAction
+from hybrid_av.types import ObjectClass, ObjectState, PolicyAction, TrackDetail
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
 from tests.mapping.test_costmap import commit, scene
@@ -120,3 +120,21 @@ def test_unknown_cost_default_is_low_not_lethal():
     obs = replace(_obs_on(route, 0.0, 10.0), objects=())
     out = st.act(obs, NOMINAL)
     assert out.trajectory.status == "ok" and out.trajectory.v[-1] > 8.0
+
+
+def test_passing_car_leaves_no_lethal_trail_in_the_stack_costmap():
+    """F26: a car crosses the scan; with its confirmed track the stack masks its hits, so no ghost cells remain."""
+    route = RouteBuilder.straight(150, 13.89)
+    st = _stack(route, mapping="local", tracker=Tracks())
+    ego = _obs_on(route, 0.0, 0.0).ego
+    lethal = None
+    for k in range(60):  # 6 s at 10 Hz: car at y = 6 drives from x = -5 to x = 55
+        x = -5.0 + 10.0 * 0.1 * k
+        car = ObjectState(9, ObjectClass.CAR, x, 6.0, 0.75, 0.0, 4.5, 1.8, 1.5, 10.0, 0.0)
+        st.tracker.details = [TrackDetail(car, np.zeros(7), np.zeros((7, 7)), np.zeros(3), 1.0, False)]
+        cm = st._costmap(replace(_obs_on(route, 0.0, 0.0), ego=replace(ego, t=0.1 * k), objects=(car,)))
+        if k == 45:  # car now at x = 40, its trail x in 5..30 is behind it
+            ix = slice(int((5 - cm.origin[0]) / 0.2), int((30 - cm.origin[0]) / 0.2))
+            iy = slice(int((4.5 - cm.origin[1]) / 0.2), int((7.5 - cm.origin[1]) / 0.2))
+            lethal = int((cm.cost[ix, iy] == LETHAL).sum())
+    assert lethal == 0
