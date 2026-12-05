@@ -364,9 +364,18 @@ TAUS = (0.5, 1.0, 1.5, 2.0, 3.0)
 BARE = PhysicsConfig(tau_a=1e9, tau_psi=1e9)
 
 
-def stb_seed(seed):
+def _oracle(d, o):
+    """TrackDetail with the ground-truth state (F9 diagnostic); P and mu stay the tracker's."""
+    a = o.ax * math.cos(o.yaw) + o.ay * math.sin(o.yaw)
+    x = np.array([o.x, o.y, o.z, math.hypot(o.vx, o.vy), o.yaw, o.yaw_rate, a])
+    return dataclasses.replace(d, obj=o, x=x)
+
+
+def stb_seed(seed, oracle=False):
     sc = make_scenario("straight_turn_brake", seed)
     pairs = run_tracker(sc.t, sc.boxes, sc.radar, sc.ego, sc.gt)
+    if oracle:
+        pairs = [(i, j, _oracle(d, sc.gt[i][j])) for i, j, d in pairs]
     gtxy = [np.array([[o[0].x, o[0].y] for o in sc.gt])]
     return sc.t, pairs, gtxy
 
@@ -375,8 +384,8 @@ def physics_predictor(pc):
     return lambda d, g, cfg: predict_object(d, None, replace(cfg, physics=dataclasses.asdict(pc)))
 
 
-def stb_data(seeds):
-    return [stb_seed(s) for s in seeds]
+def stb_data(seeds, oracle=False):
+    return [stb_seed(s, oracle) for s in seeds]
 
 
 def stb_recs(data, predictor=None, cfg=None, graph=None, baseline=False, stride=2, t_from=1.0):
@@ -425,6 +434,10 @@ def prd01(args, cfg, plots) -> dict:
             r = stb_recs(name, baseline=True) if pc is None else stb_recs(name, physics_predictor(pc), base)
             fde[(who, label)] = r
             by_regime(r, f"{label} [{who}]", rows)
+    orc = stb_data(TUNE_STB, oracle=True)
+    for label, pc in methods.items():
+        r = stb_recs(orc, baseline=True) if pc is None else stb_recs(orc, physics_predictor(pc), base)
+        by_regime(r, f"{label} [dev, oracle input]", rows)
     cks = []
     for who in ("dev", "hold-out"):
         s = {

@@ -48,7 +48,11 @@ def rollout_physics(detail: TrackDetail, cfg: PhysicsConfig, steps: int = 30, dt
     }[model]
     q = cfg.q_scale * _noise(q_noise, frozen, noise.q_frozen)
     px, py, ppsi, rad, rac = np.empty((5, steps + 1))
-    v, psi, a0, w0 = x[3], x[4], x[6], x[5]
+    v, psi = x[3], x[4]
+    # a and w are weighted by their model's probability and signal-to-noise (F9): the tracker's raw estimate is noise
+    # when the model that carries it is improbable, and noise extrapolated over 3 s is worse than a straight line
+    a0 = x[6] * detail.mu[1] * x[6] ** 2 / (x[6] ** 2 + P[_A, _A] + 1e-12)
+    w0 = x[5] * detail.mu[2] * x[5] ** 2 / (x[5] ** 2 + P[_W, _W] + 1e-12)
     px[0], py[0], ppsi[0] = x[0], x[1], psi
     rad[0], rac[0] = _axes(P, psi, cfg.r_max)
     for k in range(steps):

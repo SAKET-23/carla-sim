@@ -90,3 +90,23 @@ def test_ellipse_covers_the_true_covariance_ellipse_when_misaligned_with_heading
             n = np.array([np.cos(th), np.sin(th)])
             ours = np.sqrt((h.radius[0] * (n @ u)) ** 2 + (h.radius_across[0] * (n @ v)) ** 2)
             assert ours >= np.sqrt(4.605 * n @ P2 @ n) - 1e-9
+
+
+def test_acceleration_ignored_when_ca_model_improbable():
+    """F9: a noisy tracker acceleration under a CV/CTRV track must not move the rollout."""
+    h = rollout_physics(detail(v=10.0, a=2.0, mu=(1, 0, 0)), CFG)
+    h0 = rollout_physics(detail(v=10.0, a=0.0, mu=(1, 0, 0)), CFG)
+    np.testing.assert_allclose(h.x, h0.x, atol=1e-12)
+
+
+def test_acceleration_below_its_noise_is_shrunk_but_confident_one_kept():
+    ref = rollout_physics(detail(v=10.0, a=0.0, mu=(0, 1, 0)), CFG).x[-1]
+    noisy = rollout_physics(detail(v=10.0, a=0.05, mu=(0, 1, 0)), CFG).x[-1]  # a^2 << P_aa = 0.1
+    sure = rollout_physics(detail(v=10.0, a=-3.0, mu=(0, 1, 0)), CFG).x[-1]
+    assert abs(noisy - ref) < 0.02
+    assert ref - sure > 3.0
+
+
+def test_yaw_rate_ignored_when_ctrv_model_improbable():
+    h = rollout_physics(detail(v=10.0, w=0.3, mu=(1, 0, 0)), CFG)
+    np.testing.assert_allclose(h.psi, 0.0, atol=1e-12)
