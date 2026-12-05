@@ -291,3 +291,18 @@ def test_lane_edges_drawn_when_in_trace():
     )
     got = np.asarray(mv.render_litesim_frame(tr, 5)).astype(int)
     assert (np.abs(got - plain).sum(axis=2) > 0).sum() > 500
+
+
+@pytest.mark.skipif(not Path(mv.FFMPEG).exists(), reason="no ffmpeg")
+def test_litesim_cli_supervisor_log_draws_hud(tmp_path):
+    np.savez(tmp_path / "trace.npz", **_lite_trace(40))
+    row = {"state": "TOR", "cause": "camera_lost", "tor_remaining": 7.3, "speed_scale": 0.8, "headway_scale": 1.0,
+           "mrm_variant": "", "hazard_lights": False, "behavior": "FOLLOW", "aeb": False}  # fmt: skip
+    log = tmp_path / "sup.jsonl"
+    log.write_text("\n".join(json.dumps(row) for _ in range(20)))
+    png = tmp_path / "last.png"
+    mv.main(["--litesim", str(tmp_path / "trace.npz"), "--out", str(tmp_path / "o.mp4"),
+             "--supervisor-log", str(log), "--last-png", str(png)])  # fmt: skip
+    img = Image.open(png)
+    assert img.size == (720, 1008)
+    assert np.asarray(img)[720:].any()  # HUD strip is not blank

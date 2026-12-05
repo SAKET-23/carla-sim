@@ -17,6 +17,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from hybrid_av.eval.metrics import ood_failed
+from hybrid_av.safety.supervisor import SupervisorOutput
+from hybrid_av.viz.hud import draw_hud as draw_supervisor_hud
 
 FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 _NAMES = ["", "collision", "collision", "collision", "red light", "stop sign", "off road"]
@@ -277,16 +279,36 @@ def make_gif(video: Path, gif: Path, max_bytes: int = 6_000_000) -> None:
     raise SystemExit(f"{gif} still above {max_bytes} bytes at the smallest width")
 
 
+def load_supervisor_log(path: Path) -> list[tuple[SupervisorOutput, str, bool]]:
+    """JSON lines, one per 10 Hz supervisor step: SupervisorOutput fields plus `behavior` and `aeb`."""
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [(SupervisorOutput(**{k: r[k] for k in SupervisorOutput.__dataclass_fields__}), r["behavior"], r["aeb"])
+            for r in rows]  # fmt: skip
+
+
+def with_supervisor_strip(img: Image.Image, entry: tuple[SupervisorOutput, str, bool]) -> Image.Image:
+    """Frame with a black HUD strip below it (the BEV's own text sits top-left, so the HUD gets its own strip)."""
+    strip = draw_supervisor_hud(Image.new("RGB", (img.width, int(img.height * 0.4))), *entry)
+    out = Image.new("RGB", (img.width, img.height + strip.height))
+    out.paste(img, (0, 0))
+    out.paste(strip, (0, img.height))
+    return out
+
+
 def litesim_main(a) -> None:
     tr = with_final_row(np.load(a.litesim))
     ticks = litesim_ticks(len(tr["t"]), a.every)
     fps = a.speed / (float(np.median(np.diff(tr["t"]))) * a.every)
     outcome = outcome_label(a.litesim)
+    sup = load_supervisor_log(a.supervisor_log) if a.supervisor_log else None
+    sup_every = round(0.1 / float(np.median(np.diff(tr["t"]))))  # trace ticks per supervisor step
     hold = int(np.ceil(1.5 * fps))  # last frame held ~1.5 s
     with tempfile.TemporaryDirectory() as tmp:
         for n, i in enumerate(ticks):
             last = i == ticks[-1]
             img = render_litesim_frame(tr, i, outcome=outcome if last else None)
+            if sup:
+                img = with_supervisor_strip(img, sup[min(i // sup_every, len(sup) - 1)])
             if last and a.last_png:
                 a.last_png.parent.mkdir(parents=True, exist_ok=True)
                 img.save(a.last_png)
@@ -305,6 +327,7 @@ def main(argv=None) -> None:
     ap.add_argument("--litesim", type=Path, metavar="TRACE", help="LiteSim BEV mode: render a trace.npz")
     ap.add_argument("--every", type=int, default=2, help="--litesim: render every n-th tick")
     ap.add_argument("--last-png", type=Path, help="--litesim: also save the last frame as a PNG")
+    ap.add_argument("--supervisor-log", type=Path, help="--litesim: JSON-lines supervisor log, draws the HUD")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--view", default="chase")
     ap.add_argument("--speed", type=float, default=1.0, help="playback speed (1.0 = real time)")
