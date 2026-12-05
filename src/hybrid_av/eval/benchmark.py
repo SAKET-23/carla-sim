@@ -19,6 +19,7 @@ from hybrid_av.eval.metrics import ood_failed, saturation_fraction
 from hybrid_av.eval.runner import run_episode
 from hybrid_av.eval.seeds import guard_seeds
 from hybrid_av.eval.stats import paired_bootstrap_ci
+from hybrid_av.eval.stats import wilson_ci as wilson_interval
 from hybrid_av.features.spec import FEATURE_NAMES
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
@@ -322,3 +323,37 @@ def run_benchmark(
     if {"base_policy", "edited_wet"} <= set(order):
         (out / "retention.json").write_text(json.dumps(retention(rows), indent=2))
     return BenchmarkReport(rows, summary)
+
+
+def _rate(k: int, n: int) -> str:
+    lo, hi = wilson_interval(k, n)
+    return f"{k}/{n} [{lo:.2f}, {hi:.2f}]"
+
+
+def _stat(vals: list[float], fmt: str = "{:.2f}") -> str:
+    v = [x for x in vals if x is not None and math.isfinite(x)]
+    return fmt.format(float(np.mean(v))) if v else "-"
+
+
+def family_table(rows: list[dict]) -> str:
+    """Markdown KPI table per (family, mode) from X7 episode rows (scripts/run_x7_matrix.py)."""
+    head = ("family", "mode", "n", "pass", "at-fault", "unavoidable", "min TTC", "peak decel", "peak jerk",
+            "time in state", "detection p50/max", "MRM stop", "MRM lateral")  # fmt: skip
+    out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for fam, mode in sorted({(r["family"], r["mode"]) for r in rows}):
+        g = [r for r in rows if (r["family"], r["mode"]) == (fam, mode)]
+        n, states, det = len(g), {}, []
+        for r in g:
+            for k, v in r["states"].items():
+                states[k] = states.get(k, 0.0) + v / n
+            det += [d for d in r["detection"].values() if math.isfinite(d)]
+        det_s = f"{np.median(det):.1f}/{max(det):.1f}" if det else "-"
+        cells = (
+            fam, mode, str(n), _rate(sum(r["success"] for r in g), n), _rate(sum(r["at_fault"] > 0 for r in g), n),
+            str(sum(r["unavoidable"] > 0 for r in g)), _stat([r["min_ttc"] for r in g]),
+            _stat([r["peak_decel"] for r in g]), _stat([r["peak_jerk"] for r in g], "{:.1f}"),
+            ", ".join(f"{k} {v:.1f}" for k, v in sorted(states.items())), det_s,
+            _stat([r["mrm_stop"] for r in g], "{:.1f}"), _stat([r["mrm_lateral"] for r in g]),
+        )  # fmt: skip
+        out.append("| " + " | ".join(cells) + " |")
+    return "\n".join(out)
