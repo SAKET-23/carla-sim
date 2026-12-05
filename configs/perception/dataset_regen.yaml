@@ -1,0 +1,26 @@
+# X5 dataset regeneration targets (Plan X5 A10). Counts and shares are the plan's numbers; weather fields are starting values.
+walkers: 50
+cyclists: 6
+walker_radius_m: [8, 45]   # respawn ring around the ego
+far_walker_m: 60           # a walker farther than this is moved at every saved frame
+navmesh_points: 2000       # ring candidates per town (cached)
+episode_frames: 100
+min_points: 10
+min_vis: 0.05
+weather:
+  night_every: 5
+  rain_every: 4
+  rain_offset: 1
+  fog_every: 10
+  fog_offset: 3
+  night_sun: [-30, -10]
+  day_sun: [15, 90]
+  rain_precipitation: [40, 100]
+  fog_density: [20, 60]
+  fog_distance: 10.0
+targets:
+  min_boxes:
+    train: {Pedestrian: 3000, Cyclist: 775}
+    val: {Pedestrian: 150}
+    test: {Pedestrian: 150}
+  dry_run_min_ped_per_frame: 0.6

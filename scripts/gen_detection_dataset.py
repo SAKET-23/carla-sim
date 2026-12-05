@@ -8,20 +8,24 @@ asynchronous mode. Boxes and scan come from the same snapshot frame (ECC-30).
 import argparse
 import math
 import os
+import sys
 import time
 from pathlib import Path
 
 import numpy as np
+import yaml
 from PIL import Image, ImageDraw
 
 from hybrid_av.perception.classes import CARLA_ACTOR_TO_CLASS
 from hybrid_av.perception.datasets.carla_kitti_writer import DetectionWriter, append_meta
 from hybrid_av.sim.carla_backend import convert
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig, carla_session
-from hybrid_av.sim.carla_backend.traffic import open_collector
+from hybrid_av.sim.carla_backend.traffic import keep_label, open_collector, weather_params
+from hybrid_av.sim.carla_backend.weather import weather_schedule
 from hybrid_av.types import ObjectClass
 
 RIG = Path(__file__).resolve().parents[1] / "configs/sensors/carla_rig.yaml"
+REGEN = Path(__file__).resolve().parents[1] / "configs/perception/dataset_regen.yaml"
 RANGE, MIN_POINTS, BEV_M = (
     70.0,
     10,
@@ -47,8 +51,9 @@ def lidar_in_base(datum, spec) -> np.ndarray:
     return out
 
 
-def label_boxes(world, ego, snap, pts: np.ndarray) -> list:
-    """Vehicles and walkers within 70 m with >= 10 LiDAR points inside, boxed in base_link at snapshot `snap`."""
+def label_boxes(world, ego, snap, pts: np.ndarray, vis_frac=None) -> list:
+    """Vehicles and walkers within 70 m with >= 10 LiDAR points inside (or, when `vis_frac(actor)` is given, enough
+    visible pixels: `keep_label`), boxed in base_link at snapshot `snap`."""
     e = snap.find(ego.id)  # ECC-30: poses from the snapshot of the scan's frame, not from a later actor read
     state = convert.ego_from_actor(
         e.get_transform(), e.get_velocity(), e.get_angular_velocity(), e.get_acceleration(), 0.0, lambda p: p
@@ -66,7 +71,9 @@ def label_boxes(world, ego, snap, pts: np.ndarray) -> list:
             continue
         box = actor.bounding_box
         b = convert.bbox_to_box3d(at.get_transform(), box.extent, box.location, state, cls, ego_z)
-        if math.hypot(b.x, b.y) <= RANGE and points_in_box(pts, b) >= MIN_POINTS:
+        if math.hypot(b.x, b.y) <= RANGE and keep_label(
+            points_in_box(pts, b), vis_frac(actor) if vis_frac else None, MIN_POINTS
+        ):
             boxes.append(b)
     return boxes
 
@@ -89,7 +96,7 @@ def bev_png(pts: np.ndarray, boxes, path: Path, px: int = 800) -> None:
     img.save(path)
 
 
-def main(argv=None) -> None:
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--towns", required=True, help="comma-separated")
     ap.add_argument("--frames-per-town", type=int, required=True)
@@ -101,7 +108,14 @@ def main(argv=None) -> None:
     ap.add_argument("--stride", type=int, default=10, help="save every Nth tick")
     ap.add_argument("--warmup", type=int, default=50, help="ticks before the first saved frame")
     ap.add_argument("--vehicles", type=int, default=30)
-    ap.add_argument("--walkers", type=int, default=40)
+    ap.add_argument("--walkers", type=int, default=50)
+    ap.add_argument("--walker-radius", default="8,45", help="respawn ring around the ego, m: LO,HI")
+    ap.add_argument("--cyclists", type=int, default=6)
+    ap.add_argument("--regen-config", type=Path, default=REGEN)
+    ap.add_argument("--images", action=argparse.BooleanOptionalAction, default=False,
+                    help="store the camera channels; cameras need rendering, so this turns no_rendering_mode off")  # fmt: skip
+    ap.add_argument("--vis-rule", action=argparse.BooleanOptionalAction, default=False,
+                    help="also keep boxes with >= 5%% visible pixels (needs instance ids, B1)")  # fmt: skip
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--host", default="localhost")
     ap.add_argument("--port", type=int, default=int(os.environ.get("CARLA_PORT", "2000")))
@@ -111,24 +125,42 @@ def main(argv=None) -> None:
         default=True,
         help="no_rendering_mode: ray-cast LiDAR needs no rendering",
     )
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None) -> None:
+    a = parser().parse_args(argv)
+    if a.vis_rule:  # the visibility fraction comes from the instance camera, whose ids B1 checks first
+        print("--vis-rule needs the instance-id check (B1, scripts/check_instance_ids.py)", file=sys.stderr)
+        sys.exit(2)
+    cfg = yaml.safe_load(a.regen_config.read_text())
+    ring = tuple(float(v) for v in a.walker_radius.split(","))
+    ef = cfg["episode_frames"]
+    rng = np.random.default_rng(a.seed)
+    sched = weather_schedule(-(-a.frames_per_town // ef), a.seed, cfg["weather"])
+    no_rendering = a.no_rendering and not a.images
     writer = DetectionWriter(a.out)
     idx0 = len(list((a.out / "points").glob("*.npy")))  # val/test runs append to the same directory
     n, checks = 0, 0
     for town in a.towns.split(","):
         with carla_session(
-            CarlaSimConfig(host=a.host, port=a.port, town=town, seed=a.seed, no_rendering=a.no_rendering)
+            CarlaSimConfig(host=a.host, port=a.port, town=town, seed=a.seed, no_rendering=no_rendering)
         ) as session:
-            c = open_collector(session, RIG, ["lidar"], a.seed, a.vehicles, a.walkers)
+            c = open_collector(session, RIG, ["lidar"], a.seed, a.vehicles, a.walkers, n_cyclists=a.cyclists)
             saved, ticks, t0 = 0, 0, time.monotonic()
-            town_ids = []
+            town_ids, respawn = [], False
             for k in range(a.warmup + a.frames_per_town * a.stride):
                 snap, data = c.tick()
                 ticks += 1
+                if (
+                    respawn
+                ):  # the tick after a saved frame: the new walkers are in the snapshot before the next save
+                    c.refresh_walkers(rng, ring, cfg["far_walker_m"], cfg["navmesh_points"])
+                    respawn = False
                 if k < a.warmup or (k - a.warmup) % a.stride or data["lidar"] is None:
                     continue
-                if saved % 100 == 0:
-                    c.set_weather(saved // 100)
+                if saved % ef == 0:
+                    session.world.set_weather(weather_params(sched[saved // ef]))
                 pts = lidar_in_base(data["lidar"], c.specs[0])
                 boxes = label_boxes(session.world, c.ego, snap, pts)
                 idx = idx0 + n
@@ -137,6 +169,7 @@ def main(argv=None) -> None:
                 town_ids.append(idx)
                 n += 1
                 saved += 1
+                respawn = True
                 if checks < a.render_check:
                     (a.out / "render_check").mkdir(exist_ok=True)
                     bev_png(pts, boxes, a.out / f"render_check/{idx:06d}.png")

@@ -78,9 +78,10 @@ class WorldSnapshot(_Attrs):
     frame = 0
     timestamp = None
     world = None
+    ids = None  # actors that existed when the snapshot was taken
 
     def find(self, actor_id):  # the actor stands in for its ActorSnapshot (same get_* methods)
-        return self.world.actors.get(actor_id)
+        return self.world.actors.get(actor_id) if self.ids is None or actor_id in self.ids else None
 
 
 class VehicleControl(_Attrs):
@@ -215,6 +216,9 @@ class Actor:
 
     def set_target_velocity(self, velocity):
         self.target_velocity = velocity
+
+    def set_transform(self, transform):
+        self.transform = transform
 
     def destroy(self):
         self.destroyed = True
@@ -510,7 +514,12 @@ class FakeWorld:
         ) == 0
 
     def get_snapshot(self):
-        return WorldSnapshot(frame=self.frame, timestamp=_Attrs(elapsed_seconds=self.elapsed), world=self)
+        return WorldSnapshot(
+            frame=self.frame,
+            timestamp=_Attrs(elapsed_seconds=self.elapsed),
+            world=self,
+            ids=frozenset(self.actors),
+        )
 
     def get_random_location_from_navigation(self):
         return Location(next(_ids) % 50, 3.0, 0.0)

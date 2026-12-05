@@ -2,9 +2,10 @@
 
 import random
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+import numpy as np
 import yaml
 
 from hybrid_av.sim.carla_backend.sensors import SensorQueues, SensorSpec, load_rig, spawn_rig
@@ -12,6 +13,34 @@ from hybrid_av.sim.carla_backend.sensors import SensorQueues, SensorSpec, load_r
 WEATHER = ("ClearNoon", "CloudyNoon", "WetNoon", "HardRainNoon", "ClearSunset", "ClearNight")
 _WEATHER_YAML = Path(__file__).resolve().parents[4] / "configs" / "scenarios" / "weather.yaml"
 _SENSOR_TIMEOUT = 5.0  # s, wall clock per frame (ECC-11)
+FAR_WALKER_M = 60.0  # a walker farther than this from the ego is moved into the ring
+_CYCLES = (
+    "crossbike",
+    "century",
+    "omafiets",
+)  # two-wheeler blueprints that CARLA_ACTOR_TO_CLASS calls Cyclist
+
+
+def plan_walker_respawn(
+    ego_xy,
+    walker_xy: np.ndarray,
+    candidates: np.ndarray,
+    radius_m: tuple[float, float],
+    rng,
+    far_m: float = FAR_WALKER_M,
+) -> tuple[list[tuple[int, int]], int]:
+    """Moves (walker index, candidate index) for every walker farther than `far_m` from the ego, each onto a distinct
+    candidate inside the `radius_m` ring; and the number of far walkers left without one (ring candidates ran out)."""
+    ego = np.asarray(ego_xy, float)
+    far = np.flatnonzero(np.hypot(*(np.asarray(walker_xy, float).reshape(-1, 2) - ego).T) > far_m)
+    d = np.hypot(*(np.asarray(candidates, float).reshape(-1, 2) - ego).T)
+    ring = rng.permutation(np.flatnonzero((d >= radius_m[0]) & (d <= radius_m[1])))
+    return [(int(w), int(c)) for w, c in zip(far, ring, strict=False)], max(0, len(far) - len(ring))
+
+
+def keep_label(n_points: int, vis_frac: float | None, min_points: int = 10, min_vis: float = 0.05) -> bool:
+    """A box is labelled with enough LiDAR points inside, or (visibility rule, when measured) enough visible pixels."""
+    return n_points >= min_points or (vis_frac is not None and vis_frac >= min_vis)
 
 
 @dataclass
@@ -20,6 +49,8 @@ class Collector:
     ego: object
     queues: SensorQueues
     specs: list[SensorSpec]
+    walker_pairs: list = field(default_factory=list)  # (walker, its AI controller)
+    _nav: tuple | None = None  # (carla locations, (N, 2) xy) navmesh points, cached
 
     def tick(self):
         """Advance one tick; returns (snapshot, frame-matched sensor data of that snapshot)."""
@@ -32,6 +63,51 @@ class Collector:
         For sensors with a `sensor_tick`, whose fire phase is unknown."""
         self.session.world.tick()
         return self.session.world.get_snapshot(), self.queues.take_matched()
+
+    def refresh_walkers(self, rng, radius_m, far_m=FAR_WALKER_M, n_candidates=2000) -> int:
+        """Replace every walker farther than `far_m` from the ego by a new one inside the `radius_m` ring (a walker under
+        an AI controller is steered by the navigation crowd, so `set_transform` is not relied on). Call on the tick after a
+        saved frame so the new walker is in the snapshot before the next one. Returns the shortfall (walkers not moved)."""
+        import carla
+
+        world, session = self.session.world, self.session
+        if self._nav is None:
+            locs = [
+                loc
+                for loc in (world.get_random_location_from_navigation() for _ in range(n_candidates))
+                if loc
+            ]
+            self._nav = (locs, np.array([[loc.x, loc.y] for loc in locs]).reshape(-1, 2))
+        locs, xy = self._nav
+        e = self.ego.get_transform().location
+        pos = np.array(
+            [[w.get_transform().location.x, w.get_transform().location.y] for w, _ in self.walker_pairs]
+        )
+        moves, short = plan_walker_respawn((e.x, e.y), pos, xy, radius_m, rng, far_m)
+        bp_lib = world.get_blueprint_library()
+        walkers, controller_bp = bp_lib.filter("walker.pedestrian.*"), bp_lib.find("controller.ai.walker")
+        d = np.hypot(xy[:, 0] - e.x, xy[:, 1] - e.y)
+        ring = np.flatnonzero((d >= radius_m[0]) & (d <= radius_m[1]))
+        for wi, ci in moves:
+            old, ctrl = self.walker_pairs[wi]
+            ctrl.stop()
+            for a in (ctrl, old):
+                a.destroy()
+                session.actors.remove(a)
+            new = world.try_spawn_actor(walkers[int(rng.integers(len(walkers)))], carla.Transform(locs[ci]))
+            if new is None:
+                self.walker_pairs[wi] = None
+                short += 1
+                continue
+            session.actors.append(new)
+            ctrl = world.spawn_actor(controller_bp, carla.Transform(), attach_to=new)
+            session.actors.append(ctrl)
+            ctrl.start()
+            ctrl.go_to_location(locs[int(rng.choice(ring))])
+            ctrl.set_max_speed(1.4)
+            self.walker_pairs[wi] = (new, ctrl)
+        self.walker_pairs = [p for p in self.walker_pairs if p is not None]
+        return short
 
     def set_weather(self, index: int) -> None:
         import carla
@@ -63,11 +139,19 @@ def weather_params(weather: str | dict):
 
 
 def spawn_background(
-    session, rng: random.Random, n_vehicles: int, n_walkers: int, spawns: list | None = None
+    session,
+    rng: random.Random,
+    n_vehicles: int,
+    n_walkers: int,
+    spawns: list | None = None,
+    n_cyclists: int = 0,
+    walker_pairs: list | None = None,
 ):
     """Spawn up to `n_vehicles` Traffic Manager vehicles (on `spawns`, default the shuffled map spawn points) and
     `n_walkers` walkers with AI controllers; returns the vehicles and walkers (not the controllers).
-    Everything is tracked in `session.actors`. A spawn that collides is skipped, so the count can fall short."""
+    Everything is tracked in `session.actors`. A spawn that collides is skipped, so the count can fall short.
+    `n_cyclists` bicycles (autopilot, on the spawn points after the vehicles) are added; (walker, controller) pairs are
+    appended to `walker_pairs`."""
     import carla
 
     world, tm = session.world, session.tm
@@ -84,6 +168,14 @@ def spawn_background(
             spawned.append(vehicle)
             vehicle.set_autopilot(True, tm.get_port())
 
+    bikes = [b for b in vehicles if any(k in b.id for k in _CYCLES)]
+    for transform in spawns[n_vehicles : n_vehicles + n_cyclists] if bikes else ():
+        bike = world.try_spawn_actor(rng.choice(bikes), transform)
+        if bike is not None:
+            session.actors.append(bike)
+            spawned.append(bike)
+            bike.set_autopilot(True, tm.get_port())
+
     walkers = bp_lib.filter("walker.pedestrian.*")
     controller_bp = bp_lib.find("controller.ai.walker")
     walking = []
@@ -99,6 +191,8 @@ def spawn_background(
         controller = world.spawn_actor(controller_bp, carla.Transform(), attach_to=walker)
         session.actors.append(controller)
         walking.append(controller)
+        if walker_pairs is not None:
+            walker_pairs.append((walker, controller))
     world.tick()  # controllers must exist in a ticked world before start()
     for controller in walking:
         controller.start()
@@ -117,6 +211,7 @@ def open_collector(
     n_vehicles: int = 30,
     n_walkers: int = 40,
     sensor_tick: float | None = None,
+    n_cyclists: int = 0,
 ) -> Collector:
     """Spawn an autopilot ego with the chosen sensors of the rig, `n_vehicles` TM vehicles and `n_walkers` walkers.
     Everything is tracked in `session.actors`, so the session's cleanup destroys it."""
@@ -135,5 +230,6 @@ def open_collector(
     queues = SensorQueues([s.id for s in specs], multi=())
     spawn_rig(session, ego, specs, queues)
 
-    spawn_background(session, rng, n_vehicles, n_walkers, spawns)
-    return Collector(session, ego, queues, specs)
+    pairs: list = []
+    spawn_background(session, rng, n_vehicles, n_walkers, spawns, n_cyclists, pairs)
+    return Collector(session, ego, queues, specs, pairs)

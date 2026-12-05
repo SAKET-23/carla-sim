@@ -13,13 +13,16 @@ import time
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 from hybrid_av.perception.datasets.carla_kitti_writer import append_meta
 from hybrid_av.perception.datasets.carla_seg_writer import SegWriter
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig, carla_session
-from hybrid_av.sim.carla_backend.traffic import open_collector
+from hybrid_av.sim.carla_backend.traffic import open_collector, weather_params
+from hybrid_av.sim.carla_backend.weather import weather_schedule
 
 RIG = Path(__file__).resolve().parents[1] / "configs/sensors/carla_rig.yaml"
+REGEN = Path(__file__).resolve().parents[1] / "configs/perception/dataset_regen.yaml"
 
 
 def check_quality(quality: str, directory: Path, port: int) -> None:
@@ -45,12 +48,20 @@ def main(argv=None) -> None:
     ap.add_argument("--stride", type=int, default=10, help="save every Nth tick (0.5 s)")
     ap.add_argument("--warmup", type=int, default=50)
     ap.add_argument("--vehicles", type=int, default=30)
-    ap.add_argument("--walkers", type=int, default=40)
+    ap.add_argument("--walkers", type=int, default=50)
+    ap.add_argument("--walker-radius", default="8,45", help="respawn ring around the ego, m: LO,HI")
+    ap.add_argument("--cyclists", type=int, default=6)
+    ap.add_argument("--regen-config", type=Path, default=REGEN)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--host", default="localhost")
     ap.add_argument("--port", type=int, default=int(os.environ.get("CARLA_PORT", "2000")))
     a = ap.parse_args(argv)
     check_quality(a.quality, a.quality_dir, a.port)
+    cfg = yaml.safe_load(a.regen_config.read_text())
+    ring = tuple(float(v) for v in a.walker_radius.split(","))
+    ef = cfg["episode_frames"]
+    rng = np.random.default_rng(a.seed)
+    sched = weather_schedule(-(-a.frames_per_town // ef), a.seed, cfg["weather"])
     writer = SegWriter(a.out)
     idx0 = len(list((a.out / "images").glob("*.png")))  # val/test runs append to the same directory
     n = 0
@@ -58,14 +69,18 @@ def main(argv=None) -> None:
         with carla_session(CarlaSimConfig(host=a.host, port=a.port, town=town, seed=a.seed)) as session:
             c = open_collector(
                 session, RIG, ["camera_front", "camera_front_semantic"], a.seed, a.vehicles, a.walkers,
-                sensor_tick=(a.stride - 0.5) * session_dt(a),
+                sensor_tick=(a.stride - 0.5) * session_dt(a), n_cyclists=a.cyclists,
             )  # fmt: skip
             # cameras render only every stride ticks at an unknown phase: poll without blocking every tick and
             # save when RGB and semantic of the same frame id are both there
             saved, ticks, t0, last, town_ids, tags_seen = 0, 0, time.monotonic(), 0, [], set()
+            respawn = False
             while saved < a.frames_per_town:
                 _, got = c.tick_matched()
                 ticks += 1
+                if respawn:  # the tick after a saved frame
+                    c.refresh_walkers(rng, ring, cfg["far_walker_m"], cfg["navmesh_points"])
+                    respawn = False
                 if ticks - last > 20 * a.stride + a.warmup:
                     raise RuntimeError(
                         f"{town}: no camera pair for {ticks - last} ticks (camera not firing?)"
@@ -74,8 +89,8 @@ def main(argv=None) -> None:
                     continue
                 last = ticks
                 rgb_d, sem_d = got[1]["camera_front"], got[1]["camera_front_semantic"]
-                if saved % 100 == 0:
-                    c.set_weather(saved // 100)
+                if saved % ef == 0:
+                    session.world.set_weather(weather_params(sched[saved // ef]))
                 bgra = np.frombuffer(rgb_d.raw_data, np.uint8).reshape(rgb_d.height, rgb_d.width, 4)
                 tags = np.frombuffer(sem_d.raw_data, np.uint8).reshape(sem_d.height, sem_d.width, 4)[
                     :, :, 2
@@ -86,6 +101,7 @@ def main(argv=None) -> None:
                 town_ids.append(idx0 + n)
                 n += 1
                 saved += 1
+                respawn = True
         writer.write_split(a.split, town_ids)  # per town: a crash keeps the finished towns
         writer.flush_hist(a.split)
         print(
