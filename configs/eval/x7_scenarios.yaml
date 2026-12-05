@@ -1,0 +1,22 @@
+# X7 pod matrix (development seeds 50000-50049 only). S1-S11 in L4; three also in L3; fault matrix on nominal routes.
+backend: carla
+planner: route
+l3_reaction_s: 3.0        # scripted driver takes over this long after the TOR in L3 episodes
+families:
+  - {family: occluded_pedestrian, seeds: [50000, 50], modes: [l4]}   # S1
+  - {family: cut_in, seeds: [50000, 50], modes: [l4]}                # S2
+  - {family: construction_bypass, seeds: [50000, 50], modes: [l4]}   # S3
+  - {family: friction_drop, seeds: [50000, 50], modes: [l4]}         # S4
+  - {family: sensor_failure, seeds: [50000, 50], modes: [l4]}        # S5
+  - {family: gnss_denied_tunnel, seeds: [50000, 50], modes: [l4]}    # S6
+  - {family: lead_hard_brake, seeds: [50000, 50], modes: [l4]}       # S7
+  - {family: stopped_vehicle, seeds: [50000, 50], modes: [l4]}       # S8
+  - {family: unprotected_left, seeds: [50000, 50], modes: [l4]}      # S9
+  - {family: highway_merge, seeds: [50000, 50], modes: [l4]}         # S10
+  - {family: night_fog, seeds: [50000, 50], modes: [l4]}             # S11
+l3_families: [sensor_failure, gnss_denied_tunnel, night_fog]
+fault_matrix:
+  targets: [camera_blind, camera_dropout, lidar_dropout, controller_kill]
+  times: [2.0, 5.0, 8.0]  # fault start (s)
+  modes: [l3, l4]
+  seeds: [50000, 8]
