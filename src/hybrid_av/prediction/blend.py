@@ -5,7 +5,13 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from hybrid_av.prediction.lane_aligned import LanePredConfig, lane_hypotheses, road_edge_from_graph
+from hybrid_av.prediction.lane_aligned import (
+    LanePredConfig,
+    lane_hypotheses,
+    prematch,
+    project_batch,
+    road_edge_from_graph,
+)
 from hybrid_av.prediction.pedestrian import PedestrianConfig, predict_pedestrian
 from hybrid_av.prediction.physics import PhysicsConfig, rollout_physics_batch
 from hybrid_av.types import Hypothesis, ObjectClass, PredictedObject, TrackDetail
@@ -45,15 +51,26 @@ def predict_objects(details: Sequence[TrackDetail], graph, cfg: PredictionConfig
     """One tick: the vehicle physics rollouts and the lane-graph matching run batched in numpy (PRD-09)."""
     cars = [d for d in details if d.obj.cls != ObjectClass.PEDESTRIAN]
     phys = iter(rollout_physics_batch(cars, cfg.physics) if cars else [])
-    near, edge = {}, None
+    near, pre, edge = {}, {}, None
     if graph is not None and details:
         o = [d.obj for d in details]
         xy, vel = np.array([[q.x, q.y] for q in o]), np.array([[q.vx, q.vy] for q in o])
         psi = np.where(np.hypot(*vel.T) > 1.0, np.arctan2(vel[:, 1], vel[:, 0]), [q.yaw for q in o])
         closest, by_psi = graph.nearest_pair(xy, psi)
         near = {id(d): (s, c) for d, s, c in zip(details, by_psi.tolist(), closest.tolist())}
-        if len(cars) < len(details):
-            edge = road_edge_from_graph(graph, {(q.x, q.y): c for q, c in zip(o, closest.tolist())})
+        sid, s0, d0, head, ok = prematch(graph, xy, psi, by_psi, closest)
+        pre = {
+            id(d): (int(a), float(b), float(c), float(e)) if k else None
+            for d, a, b, c, e, k in zip(details, sid, s0, d0, head, ok)
+        }
+        peds = [k for k, q in enumerate(o) if q.cls == ObjectClass.PEDESTRIAN]
+        if peds:
+            r = project_batch(graph, closest[peds], xy[peds])[3]
+            edge = road_edge_from_graph(
+                graph,
+                {(o[k].x, o[k].y): int(closest[k]) for k in peds},
+                {(o[k].x, o[k].y): -r[n] for n, k in enumerate(peds)},
+            )
     out = []
     for d in details:
         o = d.obj
@@ -62,8 +79,10 @@ def predict_objects(details: Sequence[TrackDetail], graph, cfg: PredictionConfig
         else:
             lanes = (
                 []
-                if graph is None
-                else lane_hypotheses(d, graph, cfg.lane, physics=cfg.physics, near=near[id(d)])
+                if graph is None or pre[id(d)] is None
+                else lane_hypotheses(
+                    d, graph, cfg.lane, physics=cfg.physics, near=near[id(d)], pre=pre[id(d)]
+                )
             )
             hyps = blend(next(phys), lanes, cfg.t_blend)
         out.append(PredictedObject(o.id, o.cls, (o.length, o.width, o.height), hyps))
