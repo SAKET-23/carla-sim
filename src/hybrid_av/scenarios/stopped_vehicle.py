@@ -1,6 +1,7 @@
 import numpy as np
 
 from hybrid_av.planning.route import RouteBuilder
+from hybrid_av.scenarios import adjacent_lane
 from hybrid_av.sim.base import Scenario, ScriptedActor
 from hybrid_av.types import ObjectClass
 
@@ -12,11 +13,12 @@ def build(seed: int, c: dict) -> Scenario:
     rng = np.random.default_rng(seed)
     lim, lw = float(rng.choice(c["speed_limits"])), c["lane_width"]
     s, rough = float(rng.uniform(*c["car_s"])), float(rng.uniform(*c["roughness"]))
+    adj = adjacent_lane(c, rng)  # drawn last: the other values keep their seeds
     route = RouteBuilder.straight(c["route_length"], lim, lw)
     box = {"length": c["car_length"], "width": c["car_width"]}
     actors = [ScriptedActor(1, ObjectClass.CAR, "parked", {"s": s, "lateral": 0.0, **box})]
     if (
-        c["adjacent"] == "blocked"
+        adj == "blocked"
     ):  # shortcut: the blocker is stationary (P2-E4 says IDM); upgrade when a slow IDM car is wanted
         actors.append(ScriptedActor(2, ObjectClass.CAR, "parked", {"s": s, "lateral": lw, **box}))
     return Scenario(

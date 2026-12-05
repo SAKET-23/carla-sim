@@ -22,6 +22,12 @@ def load_config(family: str, overrides: dict | None) -> dict:
     return {**cfg, **(overrides or {})}
 
 
+def adjacent_lane(c: dict, rng: np.random.Generator) -> str:
+    """S3/S8 variant: the YAML lists the choices, an override names one."""
+    a = c["adjacent_lane"]
+    return a if isinstance(a, str) else str(rng.choice(a))
+
+
 def make_scenario(
     family: Literal[
         "nominal",
@@ -39,6 +45,7 @@ def make_scenario(
         "lead_hard_brake",
         "night_fog",
         "construction_bypass",
+        "highway_merge",
     ],
     seed: int,
     overrides: dict | None = None,
@@ -49,6 +56,7 @@ def make_scenario(
         cut_in,
         friction_drop,
         gnss_denied_tunnel,
+        highway_merge,
         lane_change_gap,
         lead_hard_brake,
         merge_deadlock,
@@ -77,6 +85,7 @@ def make_scenario(
         "lead_hard_brake": lead_hard_brake,
         "night_fog": night_fog,
         "construction_bypass": construction_bypass,
+        "highway_merge": highway_merge,
     }[family].build
     return build(seed, load_config(family, overrides))
 

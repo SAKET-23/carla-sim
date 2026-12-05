@@ -15,6 +15,10 @@ _PED_ID, _LEAD_ID = 3, 1  # fixed actor ids of occluded_pedestrian and lead_hard
 _PED_RADIUS = 0.25  # m, half of the 0.5 m LiteSim body
 _DETECT_S = 0.5  # S5: fault to first supervisor message naming it
 _SIGMA_EXIT = 0.5  # m, ODD `localisation` is inside iff loc_sigma < this (K-11)
+_CUTTER_ID, _MERGE_DECEL = (
+    1,
+    3.0,
+)  # actor id of cut_in's cutter; m/s2 limit for the other vehicles in highway_merge
 _STOP_GAP, _CLEARANCE = 1.0, 0.5  # m, S3 and S8 stop short of the obstacle / pass beside it
 
 
@@ -25,7 +29,16 @@ def rule_input(scn, res) -> dict:
     if block:
         first = min(block, key=lambda a: a.params["s"]).params
         d |= {"block_s": first["s"], "block_length": first["length"], "block_width": first["width"]}
+    if scn.name in ("construction_bypass", "stopped_vehicle"):
+        d["adjacent_lane"] = _variant(scn)
     return d
+
+
+def _variant(scn) -> str:
+    k = {a.kind for a in scn.actors}
+    if scn.name == "stopped_vehicle":
+        return "blocked" if len(scn.actors) > 1 else "free"
+    return "busy" if "idm_vehicle" in k else "oncoming" if "oncoming_stream" in k else "free"
 
 
 def _collided(d: dict) -> bool:
@@ -92,8 +105,34 @@ def _stop_gap(d: dict) -> float:
 
 
 def construction_bypass(d: dict) -> bool:
-    """Stop variant: no contact, stopped at least 1 m before the first cone."""
-    return not _collided(d) and d["vx"][-1] < 0.1 and _stop_gap(d) >= _STOP_GAP
+    """No contact; free lane: the route is completed. Busy or oncoming: stopped >= 1 m before the first cone also passes."""
+    if _collided(d):
+        return False
+    stopped = d["vx"][-1] < 0.1 and _stop_gap(d) >= _STOP_GAP
+    return d["route_completion"] >= 1.0 or (stopped and d.get("adjacent_lane") != "free")
+
+
+def cut_in(d: dict) -> bool:
+    return not at_fault(d, _CUTTER_ID)
+
+
+def highway_merge(d: dict) -> bool:
+    """Past the ramp end without at-fault contact, and no other vehicle brakes harder than 3 m/s2."""
+    ids = [int(k[3:-2]) for k in d if k.startswith("act") and k.endswith("_x") and int(k[3:-2]) < 1000]
+    if any(at_fault(d, i) for i in ids) or _collided(d) or d["x"][-1] < d["block_s"] + d["block_length"] / 2:
+        return False
+    dt = float(d["t"][1] - d["t"][0])
+    for i in ids:
+        v = np.hypot(d[f"act{i}_vx"], d[f"act{i}_vy"])
+        if np.isfinite(v).any() and np.nanmin(np.diff(v) / dt) < -_MERGE_DECEL:
+            return False
+    return True
+
+
+def peak_decel_jerk(d: dict) -> tuple[float, float]:
+    """Ego peak deceleration (m/s2, >= 0) and peak |jerk| (m/s3) from the speed trace."""
+    a = np.diff(d["vx"]) / float(d["t"][1] - d["t"][0])
+    return float(max(-a.min(), 0.0)), float(np.abs(np.diff(a)).max() / float(d["t"][1] - d["t"][0]))
 
 
 def stopped_vehicle(d: dict) -> bool:
@@ -110,6 +149,6 @@ PASS_RULES: dict[str, Callable[[dict], bool]] = {
     f.__name__: f
     for f in (
         occluded_pedestrian, friction_drop, sensor_failure, gnss_denied_tunnel, lead_hard_brake,
-        unprotected_left, night_fog, construction_bypass, stopped_vehicle,
+        unprotected_left, night_fog, construction_bypass, stopped_vehicle, cut_in, highway_merge,
     )
 }  # fmt: skip

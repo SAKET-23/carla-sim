@@ -72,8 +72,9 @@ def _drawn(f, s, c):
         w = _weather(s)
         return {"sun_altitude": float(w["sun"]), "fog_density": float(w["fog"])}
     if f == "construction_bypass":
+        cones = [x.params["s"] for x in a if x.kind == "static_obstacle"]
         return {
-            "first_cone_s": a[0].params["s"], "closure": a[-1].params["s"] - a[0].params["s"],
+            "first_cone_s": cones[0], "closure": cones[-1] - cones[0],
             "roughness": s.base_roughness,
         }  # fmt: skip
     return {"car_s": a[0].params["s"], "roughness": s.base_roughness}  # stopped_vehicle
@@ -188,9 +189,9 @@ CASES = {
         _trace(code=2) | {"route_completion": 0.4},
     ),
     "night_fog": ({"odd_causes": ["", "visibility"]}, {"odd_causes": ["", ""]}),
-    "construction_bypass": (
-        _trace(10.0, 200, stop_x=60.0 - 2.35 - 2.35 - 1.5, **_STOP),
-        _trace(10.0, 200, stop_x=60.0 - 2.35 - 2.35 - 0.5, **_STOP),
+    "construction_bypass": (  # stopped short: the route is not completed
+        _trace(10.0, 200, stop_x=60.0 - 2.35 - 2.35 - 1.5, route_completion=0.4, **_STOP),
+        _trace(10.0, 200, stop_x=60.0 - 2.35 - 2.35 - 0.5, route_completion=0.4, **_STOP),
     ),
     "stopped_vehicle": (
         _trace(10.0, 200, stop_x=60.0 - 2.35 - 2.35 - 1.5, **_STOP),
