@@ -146,8 +146,10 @@ def test_supervised_episode_takeover_boundary(tor_s):  # E-6
 
 @pytest.mark.xfail(
     strict=True,
-    reason="y 0.0 vs < -2.5: with the 3 s no-lane-change wait (R157) the mu 0.25 / 15 m/s case has about 6 m/s and 26 m"
-    " left, and the lattice does not lane-change in that distance (it did, to y -3.31, without the wait)",
+    reason="y 0.0 vs < -2.5, THEORETICAL for this geometry: after the 3 s wait only 10.7 m of stop distance is left (8 m/s)"
+    " and a 3.5 m lane change needs an S-curve of at least sqrt(5.77*3.5/kappa_max 0.2) = 10.0 m; the lattice then rejects"
+    " all lane-change candidates (curvature 167, stop_point 103, reverse 15 of 285) and brakes in lane. Without the wait"
+    " (45 m left) y -3.31; wait 2 s gives y -2.86, wait 3 s y 0.0, also at mu 0.8. Not friction (mu 0.29 fails alike)",
 )
 def test_pull_over_reaches_shoulder():
     # mu 0.25 leaves the ODD without a fault, so the variant is pull_over; the right lane (id 0) is the shoulder
