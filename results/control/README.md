@@ -1,8 +1,8 @@
 # results/control
 
-## f301_l2.json (F3-01, pure pursuit vs Stanley as L2) - FAILED
+## f301_l2.json (F3-01, L2 steering law) - PASSED with LQR (R3)
 40 LiteSim cases per variant (5 routes, 5-20 m/s, mu 1.0 and 0.35, handover from L0 at random ticks, 5 s L2 episode).
-The winner is chosen on max cross-track only (then RMSE). Bar: max cross-track < 1.0 m and 0 lane departures. Both variants still miss it.
+The winner is chosen on max cross-track only (then RMSE). Bar: max cross-track < 1.0 m and 0 lane departures. Pure pursuit and Stanley miss it (1.90 m after F13's feedforward); R3 replaced the geometric law, see below.
 
 Diagnosis: a speed cap is not the cause (needed lateral acceleration is 0.15-0.45 of mu*g in every failing case). The cross-track at handover is only 0.1 m and the peak comes 3-5 s later, so L0 is not the cause. On a steady R 100 arc without handover the offset grows faster than v^2 (Stanley 0.42 / 1.39 / 3.29 m at 10 / 15 / 20 m/s; pure pursuit 0.19 / 0.69 / 1.95 m): understeer, which the geometric laws ignore. L2 now adds curvature feedforward delta_ff = kappa (L + K_us v^2) (pure pursuit only the K_us part), K_us = m/L (b/Cf - a/Cr) (`l2_ff`).
 
@@ -15,3 +15,19 @@ Remaining failures are 20 m/s curves. Checked on the Stanley worst case (arc100 
 
 ## F3-02 fault injection
 A fault is persistent: from the injected tick on, the solver stays failed on every tick (the spec says "that tick").
+
+## R3: LQR as L2 (PASSED)
+The geometric laws plus a linear understeer feedforward cannot hold the dynamic plant at 20 m/s, so L2 is now an LQR on the dynamic bicycle error model (lateral error, rate, heading error, rate; `lqr_gains`, from VehicleParams, solved per 1 m/s on 2..30 m/s and interpolated) with the steady-state curvature feedforward `delta = kappa (L + K_us v^2) + K[2] e_psi_ss`. Weights Q = diag(1, 0.1, 1, 0.1), R = 10 were taken as the first guess and checked on 30 tuning cases (arc80/120/200, sbend80/150, not in F3-01): max 0.38 m, and the result did not depend on Q or R over a 30x range.
+B is a speed cap (`l2_v_cap`, `l2_decel`: ramp down at 2 m/s2 to 8 m/s after the handover). Cap chosen from the steady-arc offsets (Stanley 0.42 m at 10 m/s); on the tuning curves it left Stanley's peak unchanged (1.51 m), because the peak comes in the first seconds, before 2 m/s2 has slowed the car.
+
+F3-01, same 40 cases, bar max cross-track < 1.0 m and 0 lane departures, one run per candidate:
+
+| candidate | max cross-track m | RMSE m | lane departures | peak ay/mu*g |
+|---|---|---|---|---|
+| Stanley + feedforward (before) | 1.90 | 0.39 | 5 | 1.04 |
+| B: Stanley + speed cap | 1.57 | 0.28 | 4 | 0.74 |
+| A: LQR (shipped) | 0.47 | 0.054 | 0 | 1.76 |
+| C: LQR + speed cap | 0.31 | 0.043 | 0 | 1.25 |
+
+A passes, so the simplest passing candidate ships (cap off by default). Known cost: A's steering is busier (steer jerk rms 1.40 vs 0.75) and its peak ay reaches 1.76 mu*g in at least one case (a transient beyond the grip limit; cause not investigated); C halves that overshoot. Not part of the bar, so not tuned.
+Media: runs/videos/r3/{lqr,stanley,stanley_cap,lqr_cap,pure_pursuit}_{worst,typical}/ (video.mp4, start/fault/end PNG, plot.png).

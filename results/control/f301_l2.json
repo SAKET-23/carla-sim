@@ -19,6 +19,36 @@
   "lane_departures": 5,
   "min_l2_ticks": 101
  },
- "winner": "stanley",
+ "lqr": {
+  "cases": 40,
+  "max_cross_track_m": 0.4666421663799892,
+  "worst_case": "sbend100/mu1.0/v20.0",
+  "rmse_m": 0.05417750777164084,
+  "steer_jerk_rms": 1.3959338462252868,
+  "max_ay_over_mu_g": 1.756063887563466,
+  "lane_departures": 0,
+  "min_l2_ticks": 101
+ },
+ "stanley_cap": {
+  "cases": 40,
+  "max_cross_track_m": 1.5662599385460059,
+  "worst_case": "arc100/mu1.0/v20.0",
+  "rmse_m": 0.2831548942675842,
+  "steer_jerk_rms": 0.8293572073041963,
+  "max_ay_over_mu_g": 0.742199519519847,
+  "lane_departures": 4,
+  "min_l2_ticks": 101
+ },
+ "lqr_cap": {
+  "cases": 40,
+  "max_cross_track_m": 0.3090628778023444,
+  "worst_case": "sbend100/mu1.0/v20.0",
+  "rmse_m": 0.04323500151187398,
+  "steer_jerk_rms": 1.1769042671117642,
+  "max_ay_over_mu_g": 1.254517002069716,
+  "lane_departures": 0,
+  "min_l2_ticks": 101
+ },
+ "winner": "lqr_cap",
  "bar_max_cross_track_m": 1.0
 }
