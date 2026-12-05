@@ -95,8 +95,7 @@ def _stop_metrics(v0, mu):
     return r, ideal
 
 
-_LAG = "stop distance 1.23-1.60 x v^2/(2a) vs 1.10 bar: the 3 m/s3 jerk ramp from a=0 and the 0.2 s plant lag cost about v*(1.33+0.2)/2 m"
-_JERK = "peak 20-tick jerk 4.0 vs 3.0 bar: braking at 4 m/s2 ends within one tick at standstill"
+_LAG = "stop distance 1.2-1.6 x v^2/(2a) vs 1.10 bar, but 0.98-0.99 x the jerk-aware ideal: the 3 m/s3 ramp from a=0 plus the 0.2 s lag cost about v*(1.33+0.2)/2 m"
 
 
 @pytest.mark.xfail(strict=True, reason=_LAG)
@@ -108,9 +107,9 @@ def test_in_lane_stop_distance():
 
 MATRIX = [(v, mu) for v in (10, 15, 20, 25) for mu in (0.3, 0.8)]
 _FAILS = {  # measured: stop distance / ideal (bar 1.10) and peak jerk (bar 3.0)
-    (10, 0.3): "stop distance 1.17 x ideal vs 1.10 bar: jerk ramp and plant lag",
-    (15, 0.3): "stop distance 1.11 x ideal vs 1.10 bar: jerk ramp and plant lag",
-    **{(v, 0.8): _LAG + "; " + _JERK for v in (10, 15, 20, 25)},
+    (10, 0.3): "stop distance 1.17 x ideal vs 1.10 bar (0.96 x jerk-aware ideal): jerk ramp and plant lag",
+    (15, 0.3): "stop distance 1.11 x ideal vs 1.10 bar (0.97 x jerk-aware ideal): jerk ramp and plant lag",
+    **{(v, 0.8): _LAG for v in (10, 15, 20, 25)},
 }
 MATRIX = [
     pytest.param(v, mu, marks=pytest.mark.xfail(strict=True, reason=_FAILS[v, mu]))
