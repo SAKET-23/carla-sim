@@ -1,5 +1,5 @@
+import cv2
 import numpy as np
-from scipy.ndimage import shift as nd_shift
 
 from hybrid_av.sensors.calibration import Pinhole, epipolar_check
 from hybrid_av.sensors.stereo import (
@@ -93,10 +93,12 @@ def test_depth_error_vs_injected_yaw():
     rng = np.random.default_rng(2)
     z0 = 20.0
     left, right = synth_pair(np.full((H, W), z0, np.float32), FX, B, rng)
-    px = FX * np.tan(
-        np.radians(0.3)
-    )  # 0.3 deg yaw-equivalent horizontal shift; the vertical part is what the row check sees
-    bad = nd_shift(right.astype(np.float32), (px, px), order=1, mode="nearest").astype(np.uint8)
+    K = np.array([[FX, 0, W / 2], [0, FX, H / 2], [0, 0, 1.0]])
+    t = np.radians(0.3)  # true yaw of the right camera about its y axis: image warp H = K R_y K^-1
+    R = np.array([[np.cos(t), 0, np.sin(t)], [0, 1, 0], [-np.sin(t), 0, np.cos(t)]])
+    bad = cv2.warpPerspective(
+        right, K @ R @ np.linalg.inv(K), (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+    )
 
     def err(r):
         z = disparity_to_depth(disparity_sgbm(left, r), FX, B)
