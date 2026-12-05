@@ -1,0 +1,2 @@
+method=kiss_slam bag=/Users/saketkohinkar/data/slam_public/bags/spires_keble03 gt=/Users/saketkohinkar/data/slam_public/gt/spires_keble03.tum
+status=ok
