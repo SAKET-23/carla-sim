@@ -16,3 +16,4 @@ mu_floor: 0.1
 jerk_max: 3.0
 l2: lqr
 l2_ff: true
+l2_v_cap: 8.0

@@ -1,6 +1,6 @@
 # results/control
 
-## f301_l2.json (F3-01, L2 steering law) - PASSED with LQR (R3)
+## f301_l2.json (F3-01, L2 steering law) - PASSED with LQR + speed cap (R3)
 40 LiteSim cases per variant (5 routes, 5-20 m/s, mu 1.0 and 0.35, handover from L0 at random ticks, 5 s L2 episode).
 The winner is chosen on max cross-track only (then RMSE). Bar: max cross-track < 1.0 m and 0 lane departures. Pure pursuit and Stanley miss it (1.90 m after F13's feedforward); R3 replaced the geometric law, see below.
 
@@ -20,14 +20,13 @@ A fault is persistent: from the injected tick on, the solver stays failed on eve
 The geometric laws plus a linear understeer feedforward cannot hold the dynamic plant at 20 m/s, so L2 is now an LQR on the dynamic bicycle error model (lateral error, rate, heading error, rate; `lqr_gains`, from VehicleParams, solved per 1 m/s on 2..30 m/s and interpolated) with the steady-state curvature feedforward `delta = kappa (L + K_us v^2) + K[2] e_psi_ss`. Weights Q = diag(1, 0.1, 1, 0.1), R = 10 were taken as the first guess and checked on 30 tuning cases (arc80/120/200, sbend80/150, not in F3-01): max 0.38 m, and the result did not depend on Q or R over a 30x range.
 B is a speed cap (`l2_v_cap`, `l2_decel`: ramp down at 2 m/s2 to 8 m/s after the handover). Cap chosen from the steady-arc offsets (Stanley 0.42 m at 10 m/s); on the tuning curves it left Stanley's peak unchanged (1.51 m), because the peak comes in the first seconds, before 2 m/s2 has slowed the car.
 
-F3-01, same 40 cases, bar max cross-track < 1.0 m and 0 lane departures, one run per candidate:
+F3-01 (final: L2 steering also limited to 0.9 mu_hat g steady-state ay), same 40 cases, bar max cross-track < 1.0 m and 0 lane departures, one run per candidate:
 
-| candidate | max cross-track m | RMSE m | lane departures | peak ay/mu*g |
-|---|---|---|---|---|
-| Stanley + feedforward (before) | 1.90 | 0.39 | 5 | 1.04 |
-| B: Stanley + speed cap | 1.57 | 0.28 | 4 | 0.74 |
-| A: LQR (shipped) | 0.47 | 0.054 | 0 | 1.76 |
-| C: LQR + speed cap | 0.31 | 0.043 | 0 | 1.25 |
+| candidate | max cross-track m | RMSE m | lane departures | peak ay/mu*g (v*r) | steer jerk rms |
+|---|---|---|---|---|---|
+| Stanley + feedforward (before) | 1.90 | 0.39 | 5 | 1.04 | 0.75 |
+| A: LQR | 1.12 (FAILED) | see json | 1 | 1.34 | 1.34 |
+| C: LQR + speed cap (shipped, `l2_v_cap: 8`) | 0.56 | see json | 0 | 1.11 | 1.15 |
 
-A passes, so the simplest passing candidate ships (cap off by default). Known cost: A's steering is busier (steer jerk rms 1.40 vs 0.75) and its peak ay reaches 1.76 mu*g in at least one case (a transient beyond the grip limit; cause not investigated); C halves that overshoot. Not part of the bar, so not tuned.
+Without the grip limit, A passed (0.47 m, 0 departures) with peak 1.76 and C 0.31 m with peak 1.25; the limit costs accuracy, which is the physics. The ay column is v*r from the trace, which is not the body ay (it leaves out the lateral-velocity rate), so a value just above 1 is a transient of that proxy: LiteSim's tyres saturate (Pacejka, peak mu Fz), so the plant cannot deliver more than mu g.
 Media: runs/videos/r3/{lqr,stanley,stanley_cap,lqr_cap,pure_pursuit}_{worst,typical}/ (video.mp4, start/fault/end PNG, plot.png).

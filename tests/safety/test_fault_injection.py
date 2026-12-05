@@ -32,5 +32,6 @@ def test_fault_matrix_stops_in_lane():
 def test_stanley_vs_pure_pursuit_report():
     r = rfi.run_f301()
     (ROOT / "results/control/f301_l2.json").write_text(json.dumps(r, indent=1) + "\n")
-    best = r[load_dataclass(FallbackConfig, ROOT / "configs/safety/fallback.yaml").l2]  # the shipped L2
+    cfg = load_dataclass(FallbackConfig, ROOT / "configs/safety/fallback.yaml")
+    best = r[cfg.l2 + ("_cap" if cfg.l2_v_cap < 1e8 else "")]  # the shipped L2
     assert best["max_cross_track_m"] < 1.0 and best["lane_departures"] == 0, best

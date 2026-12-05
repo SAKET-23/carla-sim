@@ -53,6 +53,9 @@ class FallbackConfig:
         1.0,
         0.1,
     )  # error, rate, heading error, rate weights
+    l2_ay_frac: float = (
+        0.9  # L2 steering is limited so the steady-state ay stays below this fraction of mu_hat g
+    )
     lqr_r: float = 10.0  # steering weight
 
 
@@ -235,5 +238,8 @@ class FallbackSelector:
         ):  # delta = kappa (L + K_us v^2); pure pursuit already carries the kappa L part
             k_us = p.m / p.L * (p.b / p.Cf - p.a / p.Cr)
             steer += kappa * ((0.0 if c.l2 == "pure_pursuit" else p.L) + k_us * ego.vx**2)
-        delta = float(np.clip(_slew(steer, self.last.delta), -p.max_steer, p.max_steer))
+        k_us = p.m / p.L * (p.b / p.Cf - p.a / p.Cr)
+        grip = c.l2_ay_frac * max(mu_hat, c.mu_floor) * G * (p.L + k_us * ego.vx**2) / max(ego.vx, 1.0) ** 2
+        lim = min(p.max_steer, grip)  # steady-state ay = v^2 delta / (L + K_us v^2)
+        delta = float(np.clip(_slew(steer, self.last.delta), -lim, lim))
         return Control(delta, ax)

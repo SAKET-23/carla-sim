@@ -297,3 +297,14 @@ def test_l2_speed_cap_ramps_down_at_comfort_decel():
     for _ in range(300):
         _step(sel, _res("fallback_shift"), ego=ego)
     assert sel.v_lim == 8.0
+
+
+def test_l2_steering_limited_to_grip():
+    R, v, mu = 100.0, 20.0, 0.35  # needs 0.41 g, grip allows 0.9 * 0.35 g
+    traj = replace(_circle_traj(R, step=0.01), v=np.full(400, v), kappa=np.full(400, 1 / R))
+    sel = FallbackSelector(P, CFG)
+    for _ in range(40):
+        _, u = sel.step(result=_res("fallback_shift"), compute_s=0.001, traj_age_s=0.0, ego=_ego(0.0, 0.0, 0.0, v),
+                        mu_hat=mu, traj=traj, route=ROUTE)  # fmt: skip
+    k_us = P.m / P.L * (P.b / P.Cf - P.a / P.Cr)
+    assert abs(u.delta) <= 0.9 * mu * G * (P.L + k_us * v**2) / v**2 + 1e-9

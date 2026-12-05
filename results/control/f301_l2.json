@@ -21,12 +21,12 @@
  },
  "lqr": {
   "cases": 40,
-  "max_cross_track_m": 0.4666421663799892,
+  "max_cross_track_m": 1.119522157787266,
   "worst_case": "sbend100/mu1.0/v20.0",
-  "rmse_m": 0.05417750777164084,
-  "steer_jerk_rms": 1.3959338462252868,
-  "max_ay_over_mu_g": 1.756063887563466,
-  "lane_departures": 0,
+  "rmse_m": 0.0895879102531855,
+  "steer_jerk_rms": 1.3388637937500167,
+  "max_ay_over_mu_g": 1.3427323573976593,
+  "lane_departures": 1,
   "min_l2_ticks": 101
  },
  "stanley_cap": {
@@ -41,11 +41,11 @@
  },
  "lqr_cap": {
   "cases": 40,
-  "max_cross_track_m": 0.3090628778023444,
+  "max_cross_track_m": 0.5568689396666808,
   "worst_case": "sbend100/mu1.0/v20.0",
-  "rmse_m": 0.04323500151187398,
-  "steer_jerk_rms": 1.1769042671117642,
-  "max_ay_over_mu_g": 1.254517002069716,
+  "rmse_m": 0.0531426015560424,
+  "steer_jerk_rms": 1.1455454807846934,
+  "max_ay_over_mu_g": 1.1136693808205547,
   "lane_departures": 0,
   "min_l2_ticks": 101
  },
