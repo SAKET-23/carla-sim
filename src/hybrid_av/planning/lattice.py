@@ -254,22 +254,26 @@ class FrenetPlanner:
         if world.costmap is not None:
             cm = world.costmap
             c, sn = np.cos(cart["psi"]), np.sin(cart["psi"])
-            for i, (fl, fw) in enumerate([(0, 0)] + [(a, b) for a in (-1, 1) for b in (-1, 1)]):
-                px = cart["x"] + fl * he[0] * c - fw * he[1] * sn
-                py = cart["y"] + fl * he[0] * sn + fw * he[1] * c
-                col, row = (
-                    np.floor((px - cm.origin[0]) / cm.res).astype(int),
-                    np.floor((py - cm.origin[1]) / cm.res).astype(int),
-                )
-                inside = (col >= 0) & (col < cm.cost.shape[1]) & (row >= 0) & (row < cm.cost.shape[0])
-                val = np.where(
-                    inside,
-                    cm.cost[np.clip(row, 0, cm.cost.shape[0] - 1), np.clip(col, 0, cm.cost.shape[1] - 1)],
-                    0,
-                )
-                cm_lethal |= (val >= cfg.lethal).any(1)
-                if i == 0:
-                    cm_cost = val.sum(1) / 254.0
+            # CG (index 0, also gives the cost) plus the box perimeter at <= one cell spacing, so a cone beside the car is seen
+            nl, nw = int(np.ceil(P.length / cm.res)), int(np.ceil(P.width / cm.res))
+            ul, uw = np.linspace(-he[0], he[0], nl + 1), np.linspace(-he[1], he[1], nw + 1)
+            rim = np.concatenate(
+                [np.stack([ul, np.full_like(ul, sgn * he[1])], 1) for sgn in (-1, 1)]
+                + [np.stack([np.full_like(uw, sgn * he[0]), uw], 1) for sgn in (-1, 1)]
+            )
+            pts = np.concatenate([np.zeros((1, 2)), rim])
+            px = cart["x"][..., None] + pts[:, 0] * c[..., None] - pts[:, 1] * sn[..., None]
+            py = cart["y"][..., None] + pts[:, 0] * sn[..., None] + pts[:, 1] * c[..., None]
+            col = np.floor((px - cm.origin[0]) / cm.res).astype(int)
+            row = np.floor((py - cm.origin[1]) / cm.res).astype(int)
+            inside = (col >= 0) & (col < cm.cost.shape[1]) & (row >= 0) & (row < cm.cost.shape[0])
+            val = np.where(
+                inside,
+                cm.cost[np.clip(row, 0, cm.cost.shape[0] - 1), np.clip(col, 0, cm.cost.shape[1] - 1)],
+                0,
+            )
+            cm_lethal = (val >= cfg.lethal).any((1, 2))
+            cm_cost = val[..., 0].sum(1) / 254.0
         vcap = max(1.05 * maneuver.v_target, v0) + 0.3
         d0 = st.d
         rules = [  # (reason, mask), first match wins
