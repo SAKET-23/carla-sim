@@ -4,27 +4,27 @@ Data: (b) LiteSim ActorManager scenes with a fixed straight ego trajectory at 10
 
 Pass bar: false-negative rate below the straight-line baseline; false-alarm rate reported; no slot starvation with 8 objects
 
-Verdict: **fail**
+Verdict: **pass**
 
 Table (topics/prediction.md 4.5):
 
 | Method / class / regime | N | ADE@1 | ADE@2 | ADE@3 | FDE@1 | FDE@2 | FDE@3 | minADE@3 | minFDE@3 | miss | NLL | Brier | cut-in rec | FN rate | FA rate | ms/tick |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | straight-line baseline [test] / vehicle+pedestrian / all four scenarios | 42330 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.198 | 0.004 | n/a |
-| predictor [test] / vehicle+pedestrian / all four scenarios | 42330 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.018 | 0.041 | n/a |
+| predictor [test] / vehicle+pedestrian / all four scenarios | 42330 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.019 | 0.030 | n/a |
 | straight-line baseline [test] / vehicle+pedestrian / lead_braking | 3920 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.114 | 0.007 | n/a |
-| predictor [test] / vehicle+pedestrian / lead_braking | 3920 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.034 | 0.059 | n/a |
+| predictor [test] / vehicle+pedestrian / lead_braking | 3920 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.032 | 0.065 | n/a |
 | straight-line baseline [test] / vehicle+pedestrian / crossing | 3797 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.339 | 0.014 | n/a |
 | predictor [test] / vehicle+pedestrian / crossing | 3797 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.008 | 0.102 | n/a |
 | straight-line baseline [test] / vehicle+pedestrian / junction | 34105 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.111 | 0.003 | n/a |
-| predictor [test] / vehicle+pedestrian / junction | 34105 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.000 | 0.031 | n/a |
+| predictor [test] / vehicle+pedestrian / junction | 34105 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.012 | 0.017 | n/a |
 | straight-line baseline [test] / vehicle+pedestrian / cutin | 508 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.036 | 0.029 | n/a |
-| predictor [test] / vehicle+pedestrian / cutin | 508 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.000 | 0.325 | n/a |
+| predictor [test] / vehicle+pedestrian / cutin | 508 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.000 | 0.333 | n/a |
 
 | Check | Measured | Pass bar | Outcome |
 |---|---|---|---|
-| false-negative rate below the straight-line baseline (test seeds, all four scenarios) | 0.0182 vs 0.1980 (3075 true conflicts of 42330 object-scans) | < | PASSED |
-| false-alarm rate (reported) | 0.0409 vs baseline 0.0041 | reported, no pass bar | PASSED |
-| no slot starvation, dense scene (about 8 objects, 4 slots, ticks with a starved true conflict) | 53 of 70 ticks with a flagged conflict (mean tracked objects per scan 8.0) | 0 | FAILED |
+| false-negative rate below the straight-line baseline (test seeds, all four scenarios) | 0.0192 vs 0.1980 (3075 true conflicts of 42330 object-scans) | < | PASSED |
+| false-alarm rate (reported) | 0.0296 vs baseline 0.0041 | reported, no pass bar | PASSED |
+| no slot starvation, dense scene (about 8 objects, 4 slots, ticks with a starved true conflict) | 0 of 61 ticks with a flagged conflict (mean tracked objects per scan 8.0) | 0 | PASSED |
 
-Decision: r_max = 4.0, spec_prob_min = 0.15: no grid point had FN below the baseline with zero starvation on dev, so the PRD-04/default values are kept; MPCConfig.spec_prob_min is not edited by this task (not in its file list), the orchestrator applies it
+Decision: r_max = 2.0, spec_prob_min = 0.2: among the dev grid r_max in [2.0, 3.0, 4.0] x p_min in (0.15, 0.2) with FN below the baseline and no starvation, the lowest false-alarm rate (ties: smaller r_max); MPCConfig.spec_prob_min is not edited by this task (not in its file list), the orchestrator applies it

@@ -92,3 +92,18 @@ def test_yield_slots_follow_dropped_and_ranked_specs():
     specs = [_keep(1), _keep(2), y]
     slots = _yield_slots(specs, objs, ())
     assert slots == [1] and np.allclose(_rows(specs, objs)[0, slots[0]], row)
+
+
+def test_dangerous_object_listed_last_among_eight_gets_a_slot():
+    """PRD-06 starvation: 7 harmless alongside objects (smallest centre distance) and one true conflict ahead,
+    listed last, with 4 slots. Ranking by time-to-conflict puts the yield first; ranking by clearance dropped it."""
+    cfg4 = dataclasses.replace(CFG, max_obstacles=4)
+    objs = [_car(i, 4.0 + 2.0 * i, 3.5) for i in range(1, 8)] + [_car(8, 25.0, 0.0)]
+    specs = [_keep(i, "keep_left") for i in range(1, 8)] + [ConstraintSpec(8, 0, "yield", 20.0, 0.0, 1.0)]
+    sel = select_specs(specs, REF, (), 4, cfg4.spec_prob_min, objs, NODES[1:] - NODES[1], cfg4.dt)
+    assert 8 in [sp.track_id for sp in sel]
+    assert sel[[sp.track_id for sp in sel].index(8)].kind == "yield" and len(sel) == 4
+    H = spec_rows(specs, REF, objs, NODES[1], NODES[1:], P.length, P.width, cfg4)
+    assert np.any(
+        np.isclose(H[:, :, 0], 1.0) & np.isclose(H[:, :, 1], 0.0)
+    )  # a yield row (a = along the reference)

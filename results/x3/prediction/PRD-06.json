@@ -7,8 +7,8 @@
   },
   "predictor [test] / vehicle+pedestrian / all four scenarios": {
    "n": 42330,
-   "FN rate": 0.018211382113821138,
-   "FA rate": 0.04086103681059738
+   "FN rate": 0.0191869918699187,
+   "FA rate": 0.029626799133868297
   },
   "straight-line baseline [test] / vehicle+pedestrian / lead_braking": {
    "n": 3920,
@@ -17,8 +17,8 @@
   },
   "predictor [test] / vehicle+pedestrian / lead_braking": {
    "n": 3920,
-   "FN rate": 0.03369175627240143,
-   "FA rate": 0.05900990099009901
+   "FN rate": 0.031541218637992835,
+   "FA rate": 0.06455445544554456
   },
   "straight-line baseline [test] / vehicle+pedestrian / crossing": {
    "n": 3797,
@@ -37,8 +37,8 @@
   },
   "predictor [test] / vehicle+pedestrian / junction": {
    "n": 34105,
-   "FN rate": 0.0,
-   "FA rate": 0.03063743716350873
+   "FN rate": 0.012345679012345678,
+   "FA rate": 0.016984443320741248
   },
   "straight-line baseline [test] / vehicle+pedestrian / cutin": {
    "n": 508,
@@ -48,37 +48,37 @@
   "predictor [test] / vehicle+pedestrian / cutin": {
    "n": 508,
    "FN rate": 0.0,
-   "FA rate": 0.325
+   "FA rate": 0.3333333333333333
   }
  },
  "checks": [
   {
    "name": "false-negative rate below the straight-line baseline (test seeds, all four scenarios)",
-   "value": "0.0182 vs 0.1980 (3075 true conflicts of 42330 object-scans)",
+   "value": "0.0192 vs 0.1980 (3075 true conflicts of 42330 object-scans)",
    "bar": "<",
    "outcome": "PASSED",
    "note": ""
   },
   {
    "name": "false-alarm rate (reported)",
-   "value": "0.0409 vs baseline 0.0041",
+   "value": "0.0296 vs baseline 0.0041",
    "bar": "reported, no pass bar",
    "outcome": "PASSED",
    "note": ""
   },
   {
    "name": "no slot starvation, dense scene (about 8 objects, 4 slots, ticks with a starved true conflict)",
-   "value": "53 of 70 ticks with a flagged conflict (mean tracked objects per scan 8.0)",
+   "value": "0 of 61 ticks with a flagged conflict (mean tracked objects per scan 8.0)",
    "bar": "0",
-   "outcome": "FAILED",
+   "outcome": "PASSED",
    "note": ""
   }
  ],
- "spec_prob_min": 0.15,
+ "spec_prob_min": 0.2,
  "data": "(b) LiteSim ActorManager scenes with a fixed straight ego trajectory at 10 m/s (lead braking, pedestrian crossing, cross_stream at a junction (the 'oncoming junction' stand-in), a dense 8-object scene) plus the synthetic cut-in generator (LiteSim has no cut-in actor); boxes + IMM tracker; dev seeds 0-39, test 100-139; conflict = within 2 m (+ radius for hypotheses) of the ego at the same step; kinematic ego, not a full LiteSim episode (no MP4)",
- "decision": "r_max = 4.0, spec_prob_min = 0.15: no grid point had FN below the baseline with zero starvation on dev, so the PRD-04/default values are kept; MPCConfig.spec_prob_min is not edited by this task (not in its file list), the orchestrator applies it",
+ "decision": "r_max = 2.0, spec_prob_min = 0.2: among the dev grid r_max in [2.0, 3.0, 4.0] x p_min in (0.15, 0.2) with FN below the baseline and no starvation, the lowest false-alarm rate (ties: smaller r_max); MPCConfig.spec_prob_min is not edited by this task (not in its file list), the orchestrator applies it",
  "exp": "PRD-06",
  "title": "Collision coverage and false alarms",
  "bar": "false-negative rate below the straight-line baseline; false-alarm rate reported; no slot starvation with 8 objects",
- "verdict": "fail"
+ "verdict": "pass"
 }

@@ -51,7 +51,7 @@ from hybrid_av.prediction.lane_aligned import (
 from hybrid_av.prediction.physics import PhysicsConfig, rollout_physics
 from hybrid_av.tracking.imm import ImmConfig
 from hybrid_av.tracking.tracker import Tracker, TrackerConfig
-from hybrid_av.types import EgoState, LaneSegment, ObjectClass, ObjectState, TrackDetail
+from hybrid_av.types import ConstraintSpec, EgoState, LaneSegment, ObjectClass, ObjectState, TrackDetail
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "configs/prediction/default.yaml"
@@ -1549,7 +1549,14 @@ def scene_conflicts(t, ego, gt, cfgs, graph, p_mins, p_min_main=SPEC_P):
             tc = _conflict(ego_traj, truth, 0.0)
             tt = np.arange(31) * 0.1
             base = np.stack([d.obj.x + d.obj.vx * tt, d.obj.y + d.obj.vy * tt], -1)
-            row = {"i": i, "id": g.id, "truth": tc, "base": _conflict(ego_traj, base, 0.0)}
+            row = {
+                "i": i,
+                "id": g.id,
+                "truth": tc,
+                "base": _conflict(ego_traj, base, 0.0),
+                "obj": d.obj,
+                "ego_x": float(ego_xy[i, 0]),
+            }
             for name, cfg in cfgs.items():
                 po = predict_object(d, graph, cfg)
                 hs = [
@@ -1584,23 +1591,36 @@ def rates(rows, name, p_min):
 
 
 def starvation(rows, name, p_min, k=4):
-    """Ticks (per scan) where a truly conflicting, flagged object receives no slot of the k = 4 (rank prob / max(t_ca, .5s))."""
+    """Ticks (per scan) where a truly conflicting, flagged object receives no slot of k = 4. The slots are given by the
+    MPC's own select_specs: every flagged object is a yield spec whose stop point s_a is its earliest conflict along the
+    straight ego path, ranked by time-to-conflict, then centre distance."""
+    from hybrid_av.mpc.constraints import select_specs
+    from hybrid_av.mpc.controller import Reference
+
     by = {}
     for r in rows:
         by.setdefault(r["i"], []).append(r)
     starved = ticks = 0
+    t_rel, z = np.arange(30) * 0.1, np.zeros(31)
     for rs in by.values():
-        cand = []
-        for r in rs:
-            best = [(p / max(tca, 0.5), r["id"]) for p, c, tca in r[name] if p >= p_min and c]
-            cand += best[:1] and [max(best)]
-        if not cand:
+        x0 = rs[0]["ego_x"]
+        ref = Reference(
+            x0 + V_EGO * np.arange(31) * 0.1, z, z, np.full(31, V_EGO), z, x0 + V_EGO * np.arange(31) * 0.1
+        )
+        flagged = {r["id"]: r for r in rs if any(p >= p_min and c for p, c, _ in r[name])}
+        if not flagged:
             continue
         ticks += 1
-        keep = {oid for _, oid in sorted(cand, reverse=True)[:k]}
-        starved += any(
-            r["truth"] and r["id"] not in keep and any(p >= p_min and c for p, c, _ in r[name]) for r in rs
-        )
+        specs = [
+            ConstraintSpec(
+                oid, 0, "yield", x0 + V_EGO * min(tca for p, c, tca in r[name] if p >= p_min and c), 0.0, 3.0
+            )
+            for oid, r in flagged.items()
+        ]
+        keep = {
+            sp.track_id for sp in select_specs(specs, ref, (), k, 0.0, [r["obj"] for r in rs], t_rel, 0.1)
+        }
+        starved += any(r["truth"] and oid not in keep for oid, r in flagged.items())
     return starved, ticks
 
 

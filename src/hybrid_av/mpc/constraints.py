@@ -187,12 +187,23 @@ def _clearance(sp, ref, by_id, pred, dt, t_rel) -> float:
     return min(d) if d else 0.0
 
 
+def _time_to_conflict(sp, ref, t_rel) -> float:
+    """Seconds until the reference reaches a yield spec's stop point s_a (past the horizon: at the last speed); inf for a
+    keep spec, which the reference itself satisfies, so it is no conflict along the path."""
+    if sp.kind != "yield":
+        return np.inf
+    if sp.s_a <= ref.s[-1]:
+        return float(np.interp(sp.s_a, ref.s[1:], t_rel))
+    return float(t_rel[-1] + (sp.s_a - ref.s[-1]) / max(ref.v[-1], 0.1))
+
+
 def select_specs(
     specs, ref, predictions, J, spec_prob_min, objects=(), t_rel=None, dt=0.05
 ) -> list[ConstraintSpec]:
     """The specs that get a slot, in slot order (slot j holds the j-th result). A hypothesis under spec_prob_min
-    is dropped; with more than J left, the J with the smallest clearance are kept (ties: earlier t_from), in their
-    given order, and the number dropped is logged. Clearance is the centre distance between the reference and the
+    is dropped; with more than J left, the J kept are those with the smallest time-to-conflict along the reference
+    (a yield: when the reference reaches s_a; a keep: never), then the smallest clearance, then the earlier t_from, in
+    their given order, and the number dropped is logged. Clearance is the centre distance between the reference and the
     object over the spec's window: it ignores footprint and kind. spec_rows and the controller's yield_slots both
     read this, so they cannot disagree about which slot holds which spec."""
     by_id = {o.id: o for o in objects}
@@ -207,7 +218,14 @@ def select_specs(
         )
     ]
     if len(kept) > J:
-        rank = sorted(kept, key=lambda sp: (_clearance(sp, ref, by_id, pred, dt, t_rel), sp.t_from))[:J]
+        rank = sorted(
+            kept,
+            key=lambda sp: (
+                _time_to_conflict(sp, ref, t_rel),
+                _clearance(sp, ref, by_id, pred, dt, t_rel),
+                sp.t_from,
+            ),
+        )[:J]
         log.info("spec_rows: dropped %d of %d specs for lack of slots", len(kept) - J, len(kept))
         kept = [sp for sp in kept if any(sp is r for r in rank)]
     return kept
@@ -228,7 +246,7 @@ def spec_rows(
     reference and the objects only, never the previous plan; row i belongs to reference node i + 1. predictions
     (resample_predictions on all N + 1 node times, indexed by node: k = i + 1) give each hypothesis its own position; a
     hypothesis under cfg.spec_prob_min gets no slot. With more specs than slots the J with the smallest clearance
-    are kept (ties: earlier t_from), in their given order, and the number dropped is logged."""
+    are kept (time-to-conflict first, see select_specs), in their given order, and the number dropped is logged."""
     N, J = len(t_nodes), cfg.max_obstacles
     H = np.tile([0.0, 0.0, 1.0], (N, J, 1))
     by_id = {o.id: o for o in objects}
