@@ -342,3 +342,19 @@ def test_saved_frame_labels_use_snapshot_walkers(fake_carla):
     assert gen.label_boxes(world, ego, snap_before, pts) == []
     world.tick()
     assert len(gen.label_boxes(world, ego, world.get_snapshot(), pts)) == 1
+
+
+def test_detection_script_images_writes_channels(fake_carla, tmp_path):
+    import json
+
+    _run_det(_load("gen_detection_dataset"), tmp_path, "Town03_Opt", "train", ["--images"])
+    for d, ext in (("images/left", "png"), ("images/right", "jpg"), ("depth", "npy"), ("instance", "png"),
+                   ("semantic", "png"), ("calib", "json")):  # fmt: skip
+        assert len(list((tmp_path / d).glob(f"*.{ext}"))) == 2, d
+    calib = json.loads((tmp_path / "calib/000000.json").read_text())
+    assert calib["K"][0][0] == pytest.approx(640.0) and calib["baseline"] == pytest.approx(0.54)
+    assert set(calib["weather"]) >= {"sun_altitude_angle", "fog_density"} and "speeds" in calib
+    T = np.array(calib["T_cam_base"])
+    np.testing.assert_allclose(
+        T @ [11.5, 0.0, 1.6, 1.0], [0.0, 0.0, 10.0, 1.0], atol=1e-9
+    )  # 10 m ahead of the camera

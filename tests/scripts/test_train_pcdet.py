@@ -1,6 +1,10 @@
+import importlib.util
 import subprocess
 import sys
+import types
 from pathlib import Path
+
+import numpy as np
 
 LAUNCHER = Path(__file__).resolve().parents[2] / "scripts" / "train_pcdet.py"
 
@@ -40,3 +44,28 @@ def test_launcher_stubs_argo2_and_forwards_args(tmp_path):
     )
     assert r.returncode == 0, r.stderr
     assert out.read_text() == "--cfg_file|a.yaml|--epochs|3"
+
+
+def test_install_paint_dropout_registers_method(monkeypatch):
+    spec = importlib.util.spec_from_file_location("train_pcdet", LAUNCHER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for name in (
+        "pcdet",
+        "pcdet.datasets",
+        "pcdet.datasets.augmentor",
+        "pcdet.datasets.augmentor.data_augmentor",
+    ):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    aug = type("DataAugmentor", (), {})
+    sys.modules["pcdet.datasets.augmentor.data_augmentor"].DataAugmentor = aug
+    mod.install_paint_dropout()
+    pts = np.ones((4, 13), np.float32)
+    inst = aug()
+    for prob, zeroed in ((1.0, True), (0.0, False)):
+        step = inst.paint_dropout(
+            config={"PROB": prob, "PAINT_COLUMNS": [4, 12]}
+        )  # data_dict None: a partial
+        out = step(data_dict={"points": pts.copy()})["points"]
+        assert (out[:, 4:13] == 0).all() == zeroed
+        assert (out[:, :4] == 1).all() and (out[:, 13:] == 1).all()

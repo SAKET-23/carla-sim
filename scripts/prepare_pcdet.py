@@ -17,14 +17,14 @@ import numpy as np
 CLASS_NAMES = ["Car", "Pedestrian", "Cyclist"]
 
 
-def read_infos(root: Path, split: str) -> list[dict]:
+def read_infos(root: Path, split: str, num_features: int = 4) -> list[dict]:
     infos = []
     for idx in (root / "ImageSets" / f"{split}.txt").read_text().split():
         rows = [ln.split() for ln in (root / "labels" / f"{idx}.txt").read_text().splitlines() if ln.strip()]
         boxes = np.array([r[:7] for r in rows], np.float32).reshape(-1, 7)
         infos.append(
             {
-                "point_cloud": {"num_features": 4, "lidar_idx": idx},
+                "point_cloud": {"num_features": num_features, "lidar_idx": idx},
                 "annos": {"name": np.array([r[7] for r in rows]), "gt_boxes_lidar": boxes},
             }
         )
@@ -66,9 +66,11 @@ def build_gt_database(root: Path, infos: list[dict]) -> dict[str, list[dict]]:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", type=Path, required=True)
-    root = ap.parse_args(argv).data
+    ap.add_argument("--num-features", type=int, default=4, help="columns per point (13 for painted data)")
+    a = ap.parse_args(argv)
+    root = a.data
     for split in ("train", "val", "test"):
-        infos = read_infos(root, split)
+        infos = read_infos(root, split, a.num_features)
         (root / f"custom_infos_{split}.pkl").write_bytes(pickle.dumps(infos))
         print(split, len(infos), "frames")
         if split == "train":

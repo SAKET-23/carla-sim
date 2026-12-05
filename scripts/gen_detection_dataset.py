@@ -6,6 +6,7 @@ asynchronous mode. Boxes and scan come from the same snapshot frame (ECC-30).
 """
 
 import argparse
+import hashlib
 import math
 import os
 import sys
@@ -16,8 +17,11 @@ import numpy as np
 import yaml
 from PIL import Image, ImageDraw
 
-from hybrid_av.perception.classes import CARLA_ACTOR_TO_CLASS
-from hybrid_av.perception.datasets.carla_kitti_writer import DetectionWriter, append_meta
+from hybrid_av.perception.classes import CARLA_ACTOR_TO_CLASS, CARLA_TAG_TO_TRAIN
+from hybrid_av.perception.datasets.carla_kitti_writer import DetectionWriter, FrameExtras, append_meta
+from hybrid_av.sensors.calibration import Pinhole
+from hybrid_av.sensors.depth import decode_carla_depth
+from hybrid_av.sensors.thermal import class_id_from_instance
 from hybrid_av.sim.carla_backend import convert
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig, carla_session
 from hybrid_av.sim.carla_backend.traffic import keep_label, open_collector, weather_params
@@ -25,6 +29,17 @@ from hybrid_av.sim.carla_backend.weather import weather_schedule
 from hybrid_av.types import ObjectClass
 
 RIG = Path(__file__).resolve().parents[1] / "configs/sensors/carla_rig.yaml"
+RIG_V2 = Path(__file__).resolve().parents[1] / "configs/sensors/carla_rig_v2.yaml"
+IMAGE_SENSORS = [
+    "camera_front",
+    "camera_front_right",
+    "camera_front_depth",
+    "camera_front_instance",
+    "camera_front_semantic",
+]
+R_OPT = np.array(
+    [[0.0, -1, 0], [0, 0, -1], [1, 0, 0]]
+)  # base_link (x fwd, y left, z up) -> camera optical (x right, y down, z fwd)
 REGEN = Path(__file__).resolve().parents[1] / "configs/perception/dataset_regen.yaml"
 RANGE, MIN_POINTS, BEV_M = (
     70.0,
@@ -49,6 +64,36 @@ def lidar_in_base(datum, spec) -> np.ndarray:
     out[:, 1] = s * pts[:, 0] + c * pts[:, 1] + spec.y
     out[:, 2] = pts[:, 2] + spec.z
     return out
+
+
+def camera_calib(spec) -> tuple[Pinhole, np.ndarray]:
+    """Pinhole intrinsics from the rig attributes and the 4x4 base_link -> optical-frame transform of a camera mount."""
+    a = spec.attributes
+    cam = Pinhole.from_fov(int(a["image_size_x"]), int(a["image_size_y"]), float(a["fov"]))
+    c, s = math.cos(-spec.yaw), math.sin(-spec.yaw)
+    R = R_OPT @ np.array([[c, -s, 0.0], [s, c, 0], [0, 0, 1]])
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = R, -R @ [spec.x, spec.y, spec.z]
+    return cam, T
+
+
+def frame_extras(data: dict, specs: dict, weather: dict, speeds: dict, rig_hash: str) -> FrameExtras:
+    """The camera channels of one frame (BGRA datums by sensor id) with their calibration."""
+    img = lambda d: np.frombuffer(d.raw_data, np.uint8).reshape(d.height, d.width, 4)
+    cam, T = camera_calib(specs["camera_front"])
+    calib = {
+        "K": [[cam.fx, 0.0, cam.cx], [0.0, cam.fy, cam.cy], [0.0, 0.0, 1.0]], "T_cam_base": T,
+        "baseline": abs(specs["camera_front_right"].y - specs["camera_front"].y), "rig_hash": rig_hash,
+        "weather": weather, "speeds": speeds,
+    }  # fmt: skip
+    return FrameExtras(
+        left_rgb=img(data["camera_front"])[:, :, 2::-1],
+        right_rgb=img(data["camera_front_right"])[:, :, 2::-1],
+        depth=decode_carla_depth(img(data["camera_front_depth"])),
+        instance=class_id_from_instance(img(data["camera_front_instance"]))[1],
+        semantic=CARLA_TAG_TO_TRAIN[img(data["camera_front_semantic"])[:, :, 2]],
+        calib=calib,
+    )
 
 
 def label_boxes(world, ego, snap, pts: np.ndarray, vis_frac=None) -> list:
@@ -139,6 +184,7 @@ def main(argv=None) -> None:
     rng = np.random.default_rng(a.seed)
     sched = weather_schedule(-(-a.frames_per_town // ef), a.seed, cfg["weather"])
     no_rendering = a.no_rendering and not a.images
+    rig_hash = hashlib.sha1(RIG_V2.read_bytes()).hexdigest()[:12]
     writer = DetectionWriter(a.out)
     idx0 = len(list((a.out / "points").glob("*.npy")))  # val/test runs append to the same directory
     n, checks = 0, 0
@@ -146,7 +192,11 @@ def main(argv=None) -> None:
         with carla_session(
             CarlaSimConfig(host=a.host, port=a.port, town=town, seed=a.seed, no_rendering=no_rendering)
         ) as session:
-            c = open_collector(session, RIG, ["lidar"], a.seed, a.vehicles, a.walkers, n_cyclists=a.cyclists)
+            c = open_collector(
+                session, RIG_V2 if a.images else RIG, ["lidar", *IMAGE_SENSORS] if a.images else ["lidar"],
+                a.seed, a.vehicles, a.walkers, n_cyclists=a.cyclists,
+            )  # fmt: skip
+            specs = {s.id: s for s in c.specs}
             saved, ticks, t0 = 0, 0, time.monotonic()
             town_ids, respawn = [], False
             for k in range(a.warmup + a.frames_per_town * a.stride):
@@ -157,14 +207,23 @@ def main(argv=None) -> None:
                 ):  # the tick after a saved frame: the new walkers are in the snapshot before the next save
                     c.refresh_walkers(rng, ring, cfg["far_walker_m"], cfg["navmesh_points"])
                     respawn = False
-                if k < a.warmup or (k - a.warmup) % a.stride or data["lidar"] is None:
+                if (
+                    k < a.warmup
+                    or (k - a.warmup) % a.stride
+                    or None in (data["lidar"], *(data[i] for i in IMAGE_SENSORS if a.images))
+                ):
                     continue
                 if saved % ef == 0:
                     session.world.set_weather(weather_params(sched[saved // ef]))
-                pts = lidar_in_base(data["lidar"], c.specs[0])
+                pts = lidar_in_base(data["lidar"], specs["lidar"])
                 boxes = label_boxes(session.world, c.ego, snap, pts)
                 idx = idx0 + n
-                writer.write_frame(idx, pts, boxes)
+                extras = None
+                if a.images:
+                    vel = {x.id: snap.find(x.id).get_velocity() for x in session.world.get_actors().filter("vehicle.*") if snap.find(x.id)}  # fmt: skip
+                    speeds = {i: math.hypot(v.x, v.y) for i, v in vel.items()}
+                    extras = frame_extras(data, specs, sched[saved // ef], speeds, rig_hash)
+                writer.write_frame(idx, pts, boxes, extras)
                 append_meta(a.out, idx, town, a.split)
                 town_ids.append(idx)
                 n += 1
