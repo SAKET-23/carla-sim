@@ -6,6 +6,9 @@ from typing import Literal
 import numpy as np
 
 from hybrid_av.features.extractor import BUMPER_EXTRA, FeatureExtractor, FeatureFrame
+from hybrid_av.mapping.config import MappingConfig
+from hybrid_av.mapping.costmap import build_costmap
+from hybrid_av.mapping.voxel_grid import VoxelGrid
 from hybrid_av.mpc.controller import BicycleMPC, MPCConfig, MPCResult, Reference
 from hybrid_av.mpc.corridor import corridor_from_trajectory, reference_from_trajectory
 from hybrid_av.planning.behavior import BehaviorConfig, BehaviorPlanner
@@ -14,7 +17,9 @@ from hybrid_av.planning.lattice import FrenetPlanner, LatticeConfig
 from hybrid_av.planning.reference import ReferenceConfig, ReferenceGenerator
 from hybrid_av.planning.route import Route, RouteBuilder
 from hybrid_av.planning.world_model import WorldModel
+from hybrid_av.prediction.blend import PredictionConfig, predict_objects
 from hybrid_av.sim.litesim.lanes import LaneSet
+from hybrid_av.sim.litesim.lidar2d import lidar2d
 from hybrid_av.types import (
     ActuatorCommand,
     Control,
@@ -38,6 +43,7 @@ HOLD_SPEED = 0.5  # m/s: below this a stop request holds the car (about one MPC 
 HOLD_BRAKE = 0.5  # brake held at standstill
 _EXTEND_M = 150.0  # straight continuation past the route end so the lattice never plans off the route
 _PRED_RANGE = 100.0  # m, ground-truth objects farther than this get no constant-velocity prediction
+_MOUNT_Z = 1.9  # m, lidar2d's default sensor height
 _T31 = np.arange(31) * 0.1
 _STOP_LEAD_M = 10.0  # m beyond the comfortable braking distance at which a stop point reaches the lattice
 _RESET_M, _RESET_V = (
@@ -123,11 +129,22 @@ class AutonomyStack:
         planner: Literal["route", "frenet"] = "route",
         lattice_cfg: LatticeConfig | None = None,
         behavior_cfg: BehaviorConfig | None = None,
+        mapping: Literal["off", "local"] = "off",
+        tracker=None,
+        pred_cfg: PredictionConfig | None = None,
+        map_cfg: MappingConfig | None = None,
     ):
+        """frenet mode only: `tracker` (anything with track_details(), i.e. Tracker with filter imm) replaces the
+        constant-velocity predictions; mapping "local" feeds the lattice a costmap from the voxel grid."""
         self.params, self.lm, self.mpc_cfg, self.ref_cfg = params, lm, mpc_cfg, ref_cfg
         if planner not in ("route", "frenet"):
             raise ValueError(f"planner must be 'route' or 'frenet', got {planner!r}")
-        self.planner = planner
+        if mapping not in ("off", "local"):
+            raise ValueError(f"mapping must be 'off' or 'local', got {mapping!r}")
+        if planner == "route" and (mapping == "local" or tracker is not None):
+            raise ValueError("mapping and tracker feed the frenet planner only")
+        self.planner, self.mapping, self.tracker = planner, mapping, tracker
+        self.pred_cfg, self.map_cfg = pred_cfg or PredictionConfig(), map_cfg or MappingConfig()
         self.lattice_cfg, self.behavior_cfg = lattice_cfg or LatticeConfig(), behavior_cfg or BehaviorConfig()
         self.ref_gen = ReferenceGenerator(ref_cfg, mpc_cfg)
         self.mpc = BicycleMPC(params, mpc_cfg)
@@ -140,6 +157,12 @@ class AutonomyStack:
             self._graph, self._k, self.traj = graph, 0, None
             self._frame = graph.nearest_segment(route.x[0], route.y[0], route.psi[0]) if graph else 0
             self.lattice = FrenetPlanner(self.params, self.lattice_cfg)
+            m = self.map_cfg
+            self._grid = (
+                VoxelGrid(m.size_xyz, m.res, m.origin_z, m.l_occ, m.l_free, m.l_min, m.l_max, m.decay)
+                if self.mapping == "local"
+                else None
+            )
             self.behavior = BehaviorPlanner(self.behavior_cfg, graph)
         if hasattr(self, "extractor"):
             self.extractor.reset(route)
@@ -191,7 +214,12 @@ class AutonomyStack:
     def _act_frenet(self, obs: Observation, action: PolicyAction, feats: FeatureFrame) -> StackOutput:
         ego, c = obs.ego, self.mpc_cfg
         action = self._overtaking(action, feats)
-        preds = _cv_predictions(obs.objects, ego)  # every tick, so the stamp solve assumes (ego.t) is exact
+        # every tick, so the stamp solve assumes (ego.t) is exact
+        preds = (
+            _cv_predictions(obs.objects, ego)
+            if self.tracker is None
+            else tuple(predict_objects(self.tracker.track_details(), self._graph, self.pred_cfg))
+        )
         if self._k % self.plan_every == 0 or self.traj is None:  # planner at 10 Hz, MPC at 20 Hz
             self.traj = self._plan(obs, action, feats, preds)
         self._k += 1
@@ -260,7 +288,8 @@ class AutonomyStack:
         lane = self._graph.nearest_segment(ego.x, ego.y, ego.psi) if self._graph else 0
         odd = OddStatus(True, (), feats.mu_est, 0.0)
         plan = lambda r, i: LanePlan((i,), r, ("follow",), goal, ())
-        world = WorldModel(ego, plan(rb, self._frame), lane, (), preds, None, tr, feats.mu_est, odd)
+        cm = self._costmap(obs) if self._grid is not None else None
+        world = WorldModel(ego, plan(rb, self._frame), lane, (), preds, cm, tr, feats.mu_est, odd)
         m = self.behavior.step(world, ego.t)
         action = self._overtaking(action, feats)
         rt = self._routes[m.target_lane]
@@ -288,6 +317,28 @@ class AutonomyStack:
             return self.lattice.stop_trajectory(world, ego.t)
         half = rt.lane_width[0] / 2 - self.lattice_cfg.corridor_margin
         return self.lattice.plan(world, m, ego.t, d_pref=float(np.clip(action.delta_y, -half, half)))
+
+    def _costmap(self, obs: Observation):
+        """Scan -> voxel grid -> costmap (odom = LiteSim world). shortcut: the scan is lidar2d over ground-truth boxes,
+        the LiteSim stand-in for the sensor; no ground segmentation (ground_z NaN = ego plane at z 0), no lane layer, no
+        dynamic layer. CARLA gets /map/costmap from mapping_node (A19)."""
+        ego, g, m = obs.ego, self._grid, self.map_cfg
+        pts, _ = lidar2d(ego, obs.objects)
+        c, s = np.cos(ego.psi), np.sin(ego.psi)
+        world = np.column_stack(
+            [
+                ego.x + c * pts[:, 0] - s * pts[:, 1],
+                ego.y + s * pts[:, 0] + c * pts[:, 1],
+                pts[:, 2] + _MOUNT_Z,
+            ]
+        )
+        g.scroll((ego.x, ego.y, 0.0))
+        g.update(world, (ego.x, ego.y, _MOUNT_Z))
+        nx, ny, _ = g._n
+        return build_costmap(
+            g, np.full((nx, ny), np.nan), None, np.zeros((nx, ny), bool), h_lo=m.h_lo, h_hi=m.h_hi,
+            r_inscribed=m.r_inscribed, r_inflate=m.r_inflate, k=m.k, stamp=ego.t,
+        )  # fmt: skip
 
     def _obstacles(self, obs: Observation, route_s: float, delta_y: float) -> list[ObjectState]:
         """Objects whose constant-velocity path enters the ego corridor within the horizon, nearest first."""
