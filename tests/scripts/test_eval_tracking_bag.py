@@ -4,6 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+pytest.importorskip("trackeval")  # eval extra
+
 from hybrid_av.config import load_dataclass
 from hybrid_av.eval.synthetic_targets import make_scenario
 from hybrid_av.eval.tracking_metrics import tracking_scores
