@@ -1,6 +1,7 @@
 """build_map.py --bag PATH --poses TUM --out maps/<town> --removal {none,labels,tracks,dufomap}
 
-Accumulates every PointCloud2 of the bag at its TUM pose (sensor-to-map), voxel-downsamples to 0.2 m and writes the cloud.
+Accumulates every PointCloud2 of the bag at its TUM pose (sensor-to-map), voxel-downsamples to 0.2 m and writes the map files.
+--removal labels|tracks|dufomap need per-scan labels or tracks that a bare bag does not carry: call remove_dynamic from Python.
 """
 
 import argparse
@@ -10,7 +11,13 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from hybrid_av.mapping.offline import accumulate, voxel_downsample
+from hybrid_av.mapping.offline import (
+    build_blocks,
+    build_cloud,
+    build_drivable,
+    make_meta,
+    save_map,
+)
 
 
 def read_scans(bag: Path, topic: str | None = None):
@@ -45,9 +52,14 @@ def main(argv=None) -> None:
     ap.add_argument("--removal", choices=["none", "labels", "tracks", "dufomap"], default="none")
     ap.add_argument("--topic")
     ap.add_argument("--res", type=float, default=0.2)
+    ap.add_argument(
+        "--origin", type=float, nargs=2, default=(0.0, 0.0), help="CARLA world x y of the map origin"
+    )
     a = ap.parse_args(argv)
     if a.removal != "none":
-        raise SystemExit(f"--removal {a.removal}: not wired yet (task A14)")
+        raise SystemExit(
+            f"--removal {a.removal}: needs per-scan labels/tracks, use hybrid_av.mapping.offline"
+        )
     t0 = time.time()
     stamps, poses = tum_to_poses(np.loadtxt(a.poses, ndmin=2))
     scans, used = [], []
@@ -55,11 +67,11 @@ def main(argv=None) -> None:
         k = int(np.argmin(np.abs(stamps - t)))
         scans.append(s)
         used.append(poses[k])
-    raw = accumulate(scans, used)
-    cloud = voxel_downsample(raw, a.res)
-    a.out.mkdir(parents=True, exist_ok=True)
-    np.save(a.out / "cloud.npy", cloud.astype(np.float32))
-    print(f"{len(raw)} raw -> {len(cloud)} points in {time.time() - t0:.1f} s -> {a.out}")
+    cloud = build_cloud(scans, used, res=a.res)
+    meta = make_meta(a.out.name, a.origin, a.poses.name, a.removal, [a.bag], {"res": a.res})
+    ground = cloud[cloud[:, 2] < np.percentile(cloud[:, 2], 5) + 0.2, :3]
+    save_map(a.out, cloud, build_blocks(cloud), build_drivable(ground, []), meta)
+    print(f"{len(cloud)} points in {time.time() - t0:.1f} s -> {a.out}")
 
 
 if __name__ == "__main__":
