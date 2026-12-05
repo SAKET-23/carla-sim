@@ -87,6 +87,6 @@ class Guarded:
         from hybrid_av.mpc import nmpc
 
         return mock.patch.object(
-            nmpc, "solve_ipopt", lambda m, c, t, x0, ref, mu, warm=None: (
+            nmpc, "solve_ipopt", lambda m, c, *a, **k: (
                 np.zeros((c.N + 1, 8)), np.zeros((c.N, 2)), "Infeasible_Problem_Detected")
         )  # fmt: skip

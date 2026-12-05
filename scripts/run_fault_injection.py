@@ -133,11 +133,18 @@ def run_f301(seed=0, speeds=(5.0, 10.0, 15.0, 20.0), mus=(1.0, 0.35), media=Fals
                 v0 = min(v, 0.8 * float(np.sqrt(0.7 * mu * G * rmin)))  # L0 must be able to drive it at all
                 cases.append((name, mu, v0, int(rng.integers(20, 100)), RouteBuilder.concat(*segs)))
     res = {}
-    for variant in ("pure_pursuit", "stanley"):
+    base = FallbackConfig()
+    cap = {"l2_v_cap": 8.0}  # B: Stanley steady-arc offset 0.42 m at 10 m/s, so slower than 10
+    variants = {
+        "pure_pursuit": replace(base, l2="pure_pursuit"), "stanley": replace(base, l2="stanley"),
+        "lqr": replace(base, l2="lqr"), "stanley_cap": replace(base, l2="stanley", **cap),
+        "lqr_cap": replace(base, l2="lqr", **cap),
+    }  # fmt: skip
+    for variant, vcfg in variants.items():
         eps = []
         for name, mu, v0, tick, route in cases:
             route = replace(route, speed_limit=np.full_like(route.speed_limit, v0))
-            e = run_episode("exception", tick, "ltv", route, v0, mu, replace(FallbackConfig(), l2=variant),
+            e = run_episode("exception", tick, "ltv", route, v0, mu, vcfg,
                             freeze=False, stop_after=102)  # fmt: skip
             tr, i0 = e["trace"], tick + 2  # levels 1, 1, then L2 from the third failure
             ct, d = tr["cross_track"][i0:], tr["delta"][i0:]
@@ -159,14 +166,9 @@ def run_f301(seed=0, speeds=(5.0, 10.0, 15.0, 20.0), mus=(1.0, 0.35), media=Fals
         if media:
             typ = sorted(eps, key=lambda e: e["max_ct"])[len(eps) // 2]
             for tag, e in (("worst", worst), ("typical", typ)):
-                save_media(e, ROOT / "runs/videos/x6_f13" / f"{variant}_{tag}", e["tick"] + 2,
+                save_media(e, ROOT / "runs/videos/r3" / f"{variant}_{tag}", e["tick"] + 2,
                            f"F3-01 {variant} {tag}: {e['case']}")  # fmt: skip
-    pp, st = res["pure_pursuit"], res["stanley"]
-    res["winner"] = (
-        "stanley"
-        if (st["max_cross_track_m"], st["rmse_m"]) < (pp["max_cross_track_m"], pp["rmse_m"])
-        else "pure_pursuit"
-    )
+    res["winner"] = min(variants, key=lambda k: (res[k]["max_cross_track_m"], res[k]["rmse_m"]))
     res["bar_max_cross_track_m"] = 1.0
     return res
 

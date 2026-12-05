@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
+from scipy.linalg import solve_continuous_are
 
 from hybrid_av.mpc.controller import MPCResult
 from hybrid_av.planning.route import Route
@@ -40,8 +41,22 @@ class FallbackConfig:
     stop_mu_factor: float = 0.7
     mu_floor: float = 0.1
     jerk_max: float = 3.0
-    l2: Literal["pure_pursuit", "stanley"] = "stanley"  # F3-01: lower max cross-track
-    l2_ff: bool = True  # F3-01: curvature feedforward with the understeer gradient
+    l2: Literal["pure_pursuit", "stanley", "lqr"] = "lqr"  # F3-01: lower max cross-track
+    l2_ff: bool = (
+        True  # F3-01: curvature feedforward with the understeer gradient (not for lqr, which has its own)
+    )
+    l2_v_cap: float = 1e9  # m/s, L2 slows to this at l2_decel after the handover (degraded fallback)
+    l2_decel: float = 2.0  # m/s2, comfort decel of that speed cap
+    lqr_q: tuple[float, float, float, float] = (
+        1.0,
+        0.1,
+        1.0,
+        0.1,
+    )  # error, rate, heading error, rate weights
+    l2_ay_frac: float = (
+        0.9  # L2 steering is limited so the steady-state ay stays below this fraction of mu_hat g
+    )
+    lqr_r: float = 10.0  # steering weight
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +92,38 @@ def stanley(ego, traj: LocalTrajectory, wheelbase: float, cfg) -> float:
     e = -np.sin(path_psi) * (fx - traj.x[i]) + np.cos(path_psi) * (fy - traj.y[i])  # left positive
     head = np.arctan2(np.sin(path_psi - ego.psi), np.cos(path_psi - ego.psi))
     return float(head + np.arctan2(-_K_STANLEY * e, ego.vx + _K_SOFT))
+
+
+def lqr_gains(p: VehicleParams, cfg: FallbackConfig, v: float) -> np.ndarray:
+    """K for u = -K [e, e', e_psi, e_psi'] on the dynamic bicycle error model (Rajamani 3.3), axle stiffnesses."""
+    m, iz, a, b, cf, cr = p.m, p.Iz, p.a, p.b, p.Cf, p.Cr
+    A = np.array([
+        [0, 1, 0, 0],
+        [0, -(cf + cr) / (m * v), (cf + cr) / m, (b * cr - a * cf) / (m * v)],
+        [0, 0, 0, 1],
+        [0, (b * cr - a * cf) / (iz * v), (a * cf - b * cr) / iz, -(a * a * cf + b * b * cr) / (iz * v)],
+    ])  # fmt: skip
+    B = np.array([[0.0], [cf / m], [0.0], [a * cf / iz]])
+    S = solve_continuous_are(A, B, np.diag(cfg.lqr_q), np.array([[cfg.lqr_r]]))
+    return (B.T @ S / cfg.lqr_r)[0]
+
+
+def lqr(ego, traj: LocalTrajectory, p: VehicleParams, gains) -> float:
+    """Path error at the CG, gain scheduled on speed, plus the steady-state feedforward for the curvature."""
+    vg, kg = gains
+    i = int(np.argmin(np.hypot(traj.x - ego.x, traj.y - ego.y)))
+    j = min(i, len(traj.x) - 2)
+    path_psi = np.arctan2(traj.y[j + 1] - traj.y[j], traj.x[j + 1] - traj.x[j])
+    kappa, v = float(traj.kappa[i]), float(np.clip(ego.vx, vg[0], vg[-1]))
+    e = -np.sin(path_psi) * (ego.x - traj.x[i]) + np.cos(path_psi) * (ego.y - traj.y[i])
+    epsi = float(np.arctan2(np.sin(ego.psi - path_psi), np.cos(ego.psi - path_psi)))
+    x = np.array([e, ego.vy + ego.vx * np.sin(epsi), epsi, ego.r - ego.vx * kappa])
+    k = np.array([np.interp(v, vg, kg[:, c]) for c in range(4)])
+    k_us = p.m / p.L * (p.b / p.Cf - p.a / p.Cr)
+    epsi_ss = (
+        -(p.b - p.a * p.m * v**2 / (p.Cr * p.L)) * kappa
+    )  # CG heading minus path heading at steady state
+    return float(-k @ x + (p.L + k_us * v**2) * kappa + k[2] * epsi_ss)
 
 
 def speed_pi(state: PiState, ego, v_ref, a_ref, mu_hat, kappa, cfg) -> tuple[float, PiState]:
@@ -120,6 +167,9 @@ class FallbackSelector:
         self.misses: deque[bool] = deque(maxlen=cfg.misses_window)
         self.last = Control(0.0, 0.0)  # what the last step returned
         self.pi = PiState()
+        self.v_lim: float | None = None  # speed cap ramp while in L2
+        vg = np.arange(2.0, 31.0)
+        self.gains = (vg, np.array([lqr_gains(params, cfg, v) for v in vg])) if cfg.l2 == "lqr" else None
 
     def step(
         self, *, result: MPCResult | None, compute_s: float, traj_age_s: float | None, ego: EgoState,
@@ -156,6 +206,8 @@ class FallbackSelector:
         if level < 2 <= self.level and self.clean < c.clean_to_l0:
             level = self.level  # L2/L3 hand back only after clean_to_l0 clean solves
         self.level = level
+        if level != 2:
+            self.v_lim = None
         if level <= 1:
             u = result.control if result is not None and self._finite(result) else self.last
         elif level == 2:
@@ -171,12 +223,23 @@ class FallbackSelector:
 
     def _l2(self, ego, traj: LocalTrajectory, mu_hat: float) -> Control:
         c, p = self.cfg, self.params
-        steer = stanley(ego, traj, p.a, c) if c.l2 == "stanley" else pure_pursuit(ego, traj, p.L, p.b, c)
+        if c.l2 == "lqr":
+            steer = lqr(ego, traj, p, self.gains)
+        else:
+            steer = stanley(ego, traj, p.a, c) if c.l2 == "stanley" else pure_pursuit(ego, traj, p.L, p.b, c)
         tq = float(np.clip(ego.t - traj.t0, traj.t[0], traj.t[-1]))
         v_ref, a_ref, kappa = (float(np.interp(tq, traj.t, f)) for f in (traj.v, traj.a, traj.kappa))
+        self.v_lim = max(c.l2_v_cap, (ego.vx if self.v_lim is None else self.v_lim) - c.l2_decel * DT)
+        if v_ref > self.v_lim:
+            v_ref, a_ref = self.v_lim, 0.0
         ax, self.pi = speed_pi(self.pi, ego, v_ref, a_ref, mu_hat, kappa, c)
-        if c.l2_ff:  # delta = kappa (L + K_us v^2); pure pursuit already carries the kappa L part
+        if (
+            c.l2_ff and c.l2 != "lqr"
+        ):  # delta = kappa (L + K_us v^2); pure pursuit already carries the kappa L part
             k_us = p.m / p.L * (p.b / p.Cf - p.a / p.Cr)
             steer += kappa * ((0.0 if c.l2 == "pure_pursuit" else p.L) + k_us * ego.vx**2)
-        delta = float(np.clip(_slew(steer, self.last.delta), -p.max_steer, p.max_steer))
+        k_us = p.m / p.L * (p.b / p.Cf - p.a / p.Cr)
+        grip = c.l2_ay_frac * max(mu_hat, c.mu_floor) * G * (p.L + k_us * ego.vx**2) / max(ego.vx, 1.0) ** 2
+        lim = min(p.max_steer, grip)  # steady-state ay = v^2 delta / (L + K_us v^2)
+        delta = float(np.clip(_slew(steer, self.last.delta), -lim, lim))
         return Control(delta, ax)

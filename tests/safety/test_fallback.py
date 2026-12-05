@@ -259,11 +259,52 @@ def test_l2_curvature_feedforward_adds_understeer_term():
     traj = replace(_circle_traj(R), v=np.full(400, v), kappa=np.full(400, 1 / R))
     ego = _ego(0.0, 0.0, 0.0, v)
     k_us = P.m / P.L * (P.b / P.Cf - P.a / P.Cr)
-    off = _l2_delta(traj, ego, replace(CFG, l2_ff=False))
-    on = _l2_delta(traj, ego, CFG)
+    off = _l2_delta(traj, ego, replace(CFG, l2="stanley", l2_ff=False))
+    on = _l2_delta(traj, ego, replace(CFG, l2="stanley"))
     assert on - off == pytest.approx((P.L + k_us * v**2) / R, abs=1e-6)
 
 
 def test_l2_feedforward_zero_on_straight():
     ego = _ego(0.0, 0.2, 0.05, 10.0)
-    assert _l2_delta(TRAJ, ego, CFG) == _l2_delta(TRAJ, ego, replace(CFG, l2_ff=False))
+    stan = replace(CFG, l2="stanley")
+    assert _l2_delta(TRAJ, ego, stan) == _l2_delta(TRAJ, ego, replace(stan, l2_ff=False))
+
+
+def test_lqr_straight_zero_and_pulls_back():
+    cfg = replace(CFG, l2="lqr")
+    assert _l2_delta(TRAJ, _ego(0.0, 0.0, 0.0, 10.0), cfg) == pytest.approx(0.0, abs=1e-9)
+    assert _l2_delta(TRAJ, _ego(0.0, 0.3, 0.0, 10.0), cfg) < -0.005  # left of the path: steer right
+
+
+def test_lqr_on_circle_steers_the_steady_state_angle():
+    R, v = 100.0, 20.0
+    traj = replace(_circle_traj(R, step=0.01), v=np.full(400, v), kappa=np.full(400, 1 / R))
+    # on the path, with the steady-state body slip and yaw rate, the error feedback is zero: delta = kappa (L + K_us v^2)
+    k_us = P.m / P.L * (P.b / P.Cf - P.a / P.Cr)
+    beta = P.b / R - P.a * P.m * v**2 / (P.Cr * P.L * R)
+    ego = EgoState(0.0, 0.0, 0.0, -beta, v * np.cos(beta), v * np.sin(beta), v / R)
+    d = _l2_delta(traj, ego, replace(CFG, l2="lqr"))
+    assert d == pytest.approx((P.L + k_us * v**2) / R, abs=0.01)
+
+
+def test_l2_speed_cap_ramps_down_at_comfort_decel():
+    cfg = replace(CFG, l2="lqr", l2_v_cap=8.0, l2_decel=2.0)
+    sel = FallbackSelector(P, cfg)
+    ego = _ego(0.0, 0.0, 0.0, 20.0)
+    for _ in range(3):
+        _step(sel, _res("fallback_shift"), ego=ego)
+    assert sel.v_lim == pytest.approx(20.0 - 2.0 * 0.05, abs=1e-6)
+    for _ in range(300):
+        _step(sel, _res("fallback_shift"), ego=ego)
+    assert sel.v_lim == 8.0
+
+
+def test_l2_steering_limited_to_grip():
+    R, v, mu = 100.0, 20.0, 0.35  # needs 0.41 g, grip allows 0.9 * 0.35 g
+    traj = replace(_circle_traj(R, step=0.01), v=np.full(400, v), kappa=np.full(400, 1 / R))
+    sel = FallbackSelector(P, CFG)
+    for _ in range(40):
+        _, u = sel.step(result=_res("fallback_shift"), compute_s=0.001, traj_age_s=0.0, ego=_ego(0.0, 0.0, 0.0, v),
+                        mu_hat=mu, traj=traj, route=ROUTE)  # fmt: skip
+    k_us = P.m / P.L * (P.b / P.Cf - P.a / P.Cr)
+    assert abs(u.delta) <= 0.9 * mu * G * (P.L + k_us * v**2) / v**2 + 1e-9
