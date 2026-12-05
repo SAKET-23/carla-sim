@@ -16,42 +16,42 @@
  "checks": [
   {
    "name": "radius coverage at 1 s, pooled over the three dev data sets (shipped values, r_max <= 4 m)",
-   "value": "0.906 ellipse a0=1.2, a1=0.05 (circle 0.912, before 0.897); in-lane PRD-02 alone 0.931",
+   "value": "0.903 ellipse a0=1.2, a1=0.05 (circle 0.909, before 0.877); in-lane PRD-02 alone 0.931",
    "bar": ">= 0.90",
    "outcome": "PASSED",
    "note": ""
   },
   {
    "name": "radius coverage at 2 s, pooled over the three dev data sets (shipped values, r_max <= 4 m)",
-   "value": "0.757 ellipse a0=1.2, a1=0.05 (circle 0.766, before 0.602); in-lane PRD-02 alone 0.929",
+   "value": "0.766 ellipse a0=1.2, a1=0.05 (circle 0.773, before 0.580); in-lane PRD-02 alone 0.929",
    "bar": ">= 0.90",
    "outcome": "FAILED",
    "note": "measured miss from model error: no grid point (r_max up to 12 m, c up to 2 m/s) reaches 0.90 pooled; turn and brake onset errors of 5-16 m at 3 s exceed any radius"
   },
   {
    "name": "radius coverage at 3 s, pooled over the three dev data sets (shipped values, r_max <= 4 m)",
-   "value": "0.656 ellipse a0=1.2, a1=0.05 (circle 0.671, before 0.464); in-lane PRD-02 alone 0.925",
+   "value": "0.654 ellipse a0=1.2, a1=0.05 (circle 0.666, before 0.442); in-lane PRD-02 alone 0.925",
    "bar": ">= 0.90",
    "outcome": "FAILED",
    "note": "measured miss from model error: no grid point (r_max up to 12 m, c up to 2 m/s) reaches 0.90 pooled; turn and brake onset errors of 5-16 m at 3 s exceed any radius"
   },
   {
    "name": "[hold-out] pooled radius coverage at 1 s with the shipped values",
-   "value": "0.896; in-lane PRD-02 alone 0.911",
+   "value": "0.898; in-lane PRD-02 alone 0.911",
    "bar": ">= 0.90",
    "outcome": "FAILED",
    "note": ""
   },
   {
    "name": "[hold-out] pooled radius coverage at 2 s with the shipped values",
-   "value": "0.760; in-lane PRD-02 alone 0.920",
+   "value": "0.768; in-lane PRD-02 alone 0.920",
    "bar": ">= 0.90",
    "outcome": "FAILED",
    "note": ""
   },
   {
    "name": "[hold-out] pooled radius coverage at 3 s with the shipped values",
-   "value": "0.658; in-lane PRD-02 alone 0.915",
+   "value": "0.655; in-lane PRD-02 alone 0.915",
    "bar": ">= 0.90",
    "outcome": "FAILED",
    "note": ""
@@ -59,28 +59,28 @@
  ],
  "coverage_before_after": {
   "before (A11 defaults)|PRD-01 straight/turn/brake": [
-   0.9666666666666667,
-   0.5875,
-   0.27395833333333336,
-   3.7389800182131125
+   0.9010416666666666,
+   0.521875,
+   0.20729166666666668,
+   3.7566934588625776
   ],
   "before (A11 defaults)|PRD-02 curved lanes": [
-   0.8929110105580694,
+   0.8944193061840121,
    0.726998491704374,
    0.6742081447963801,
-   1.3977705381125374
+   1.3744203079403552
   ],
   "before (A11 defaults)|PRD-03 cut-in": [
-   0.830110497237569,
+   0.835635359116022,
    0.49171270718232046,
    0.4447513812154696,
-   1.3610820178165763
+   1.3374764062991356
   ],
   "after (tuned)|PRD-01 straight/turn/brake": [
-   0.9083333333333333,
-   0.48541666666666666,
-   0.2125,
-   2.8153434089733307
+   0.9010416666666666,
+   0.5135416666666667,
+   0.20729166666666668,
+   3.6858217584590283
   ],
   "after (tuned)|PRD-02 curved lanes": [
    0.9306184012066365,
@@ -96,7 +96,7 @@
   ]
  },
  "data": "(a) PRD-01 (seeds 0-29, stride 0.5 s), PRD-02 (60 seeds) and PRD-03 (60 cut-in + 60 wobble seeds) development data; coverage = truth inside the radius of a hypothesis with prob >= 0.15",
- "decision": "t_blend = 1.0, q_scale = 0.003, r_max = 3.0, r0 = 0.8, c = 1.6 (before: t_blend 1.5, q_scale 1.0, r_max 4.0, r0 0.3, c 0.4); in-lane feasible point within the guard: True; ellipse (across 1.2 + 0.05 t m) loses no coverage against the circle on PRD-02/03: True; pooled bar reachable anywhere on the grid: False; pooled 1 s coverage: ellipse 0.906 against circle 0.912 (the ellipse lies inside the circle of its along axis, so it can only lose coverage; the fit keeps the loss on the lane sets at zero)\n\nD6 per-model hypotheses: union (spec metric) pooled dev cov@1/2/3 = [0.906, 0.757, 0.656], hold-out [0.896, 0.76, 0.658]; most probable hypothesis only: dev [0.887, 0.742, 0.641], hold-out [0.88, 0.747, 0.644]; before D6 (single combined physics hypothesis, same radii procedure): dev [0.903, 0.766, 0.654], hold-out [0.898, 0.768, 0.655]\n\nCoverage (1 s, 2 s, 3 s) and mean radius:\n- PRD-01 straight/turn/brake: before cov@1/2/3 = [0.967, 0.588, 0.274] (mean radius 3.74 m), after [0.908, 0.485, 0.212] (2.82 m); hold-out [0.901, 0.509, 0.231]\n- PRD-02 curved lanes: before cov@1/2/3 = [0.893, 0.727, 0.674] (mean radius 1.40 m), after [0.931, 0.929, 0.925] (4.00 m); hold-out [0.911, 0.92, 0.915]\n- PRD-03 cut-in: before cov@1/2/3 = [0.83, 0.492, 0.445] (mean radius 1.36 m), after [0.878, 0.856, 0.83] (4.00 m); hold-out [0.876, 0.849, 0.828]\n\nBy regime:\n- PRD-01 straight: cov@1/2/3 before [1.0, 0.789, 0.467] (radius 3.49 m), after [0.997, 0.728, 0.422] (2.63 m)\n- PRD-01 turn: cov@1/2/3 before [0.998, 0.583, 0.198] (radius 3.94 m), after [0.983, 0.442, 0.125] (2.96 m)\n- PRD-01 brake: cov@1/2/3 before [0.742, 0.0, 0.0] (radius 3.67 m), after [0.342, 0.0, 0.0] (2.81 m)",
+ "decision": "t_blend = 1.0, q_scale = 0.3, r_max = 4.0, r0 = 0.8, c = 1.6 (before: t_blend 1.5, q_scale 1.0, r_max 4.0, r0 0.3, c 0.4); in-lane feasible point within the guard: True; ellipse (across 1.2 + 0.05 t m) loses no coverage against the circle on PRD-02/03: True; pooled bar reachable anywhere on the grid: False; pooled 1 s coverage: ellipse 0.903 against circle 0.909 (the ellipse lies inside the circle of its along axis, so it can only lose coverage; the fit keeps the loss on the lane sets at zero)\n\nCoverage (1 s, 2 s, 3 s) and mean radius:\n- PRD-01 straight/turn/brake: before cov@1/2/3 = [0.901, 0.522, 0.207] (mean radius 3.76 m), after [0.901, 0.514, 0.207] (3.69 m); hold-out [0.908, 0.535, 0.222]\n- PRD-02 curved lanes: before cov@1/2/3 = [0.894, 0.727, 0.674] (mean radius 1.37 m), after [0.931, 0.929, 0.925] (4.00 m); hold-out [0.911, 0.92, 0.915]\n- PRD-03 cut-in: before cov@1/2/3 = [0.836, 0.492, 0.445] (mean radius 1.34 m), after [0.878, 0.856, 0.83] (4.00 m); hold-out [0.876, 0.849, 0.828]\n\nBy regime:\n- PRD-01 straight: cov@1/2/3 before [0.961, 0.761, 0.428] (radius 3.53 m), after [0.961, 0.742, 0.428] (3.36 m)\n- PRD-01 turn: cov@1/2/3 before [0.944, 0.473, 0.094] (radius 3.95 m), after [0.944, 0.473, 0.094] (3.93 m)\n- PRD-01 brake: cov@1/2/3 before [0.55, 0.0, 0.0] (radius 3.67 m), after [0.55, 0.0, 0.0] (3.66 m)",
  "exp": "PRD-04",
  "title": "Blend ramp and radius growth",
  "bar": "radius covers the truth >= 90 % at each horizon with the smallest radius",

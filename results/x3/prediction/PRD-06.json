@@ -7,8 +7,8 @@
   },
   "predictor [test] / vehicle+pedestrian / all four scenarios": {
    "n": 42330,
-   "FN rate": 0.014308943089430894,
-   "FA rate": 0.03197044962425169
+   "FN rate": 0.016260162601626018,
+   "FA rate": 0.03008533944720418
   },
   "straight-line baseline [test] / vehicle+pedestrian / lead_braking": {
    "n": 3920,
@@ -18,7 +18,7 @@
   "predictor [test] / vehicle+pedestrian / lead_braking": {
    "n": 3920,
    "FN rate": 0.031541218637992835,
-   "FA rate": 0.06534653465346535
+   "FA rate": 0.06455445544554456
   },
   "straight-line baseline [test] / vehicle+pedestrian / crossing": {
    "n": 3797,
@@ -37,8 +37,8 @@
   },
   "predictor [test] / vehicle+pedestrian / junction": {
    "n": 34105,
-   "FN rate": 0.0,
-   "FA rate": 0.019185579582973913
+   "FN rate": 0.012345679012345678,
+   "FA rate": 0.017043933489990778
   },
   "straight-line baseline [test] / vehicle+pedestrian / cutin": {
    "n": 508,
@@ -54,14 +54,14 @@
  "checks": [
   {
    "name": "false-negative rate below the straight-line baseline (test seeds, all four scenarios)",
-   "value": "0.0143 vs 0.1980 (3075 true conflicts of 42330 object-scans)",
+   "value": "0.0163 vs 0.1980 (3075 true conflicts of 42330 object-scans)",
    "bar": "<",
    "outcome": "PASSED",
    "note": ""
   },
   {
    "name": "false-alarm rate (reported)",
-   "value": "0.0320 vs baseline 0.0041",
+   "value": "0.0301 vs baseline 0.0041",
    "bar": "reported, no pass bar",
    "outcome": "PASSED",
    "note": ""
