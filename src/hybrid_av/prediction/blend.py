@@ -7,7 +7,7 @@ import numpy as np
 
 from hybrid_av.prediction.lane_aligned import LanePredConfig, lane_hypotheses, road_edge_from_graph
 from hybrid_av.prediction.pedestrian import PedestrianConfig, predict_pedestrian
-from hybrid_av.prediction.physics import PhysicsConfig, rollout_physics_models_batch
+from hybrid_av.prediction.physics import PhysicsConfig, rollout_physics_batch
 from hybrid_av.types import Hypothesis, ObjectClass, PredictedObject, TrackDetail
 
 
@@ -44,7 +44,8 @@ def blend(
 def predict_objects(details: Sequence[TrackDetail], graph, cfg: PredictionConfig) -> list[PredictedObject]:
     """One tick: the vehicle physics rollouts and the lane-graph matching run batched in numpy (PRD-09)."""
     cars = [d for d in details if d.obj.cls != ObjectClass.PEDESTRIAN]
-    near, edge, lanes = {}, None, {}
+    phys = iter(rollout_physics_batch(cars, cfg.physics) if cars else [])
+    near, edge = {}, None
     if graph is not None and details:
         o = [d.obj for d in details]
         xy, vel = np.array([[q.x, q.y] for q in o]), np.array([[q.vx, q.vy] for q in o])
@@ -53,23 +54,18 @@ def predict_objects(details: Sequence[TrackDetail], graph, cfg: PredictionConfig
         near = {id(d): (s, c) for d, s, c in zip(details, by_psi.tolist(), closest.tolist())}
         if len(cars) < len(details):
             edge = road_edge_from_graph(graph, {(q.x, q.y): c for q, c in zip(o, closest.tolist())})
-        lanes = {
-            id(d): lane_hypotheses(d, graph, cfg.lane, physics=cfg.physics, near=near[id(d)]) for d in cars
-        }
-    # per-model hypotheses (D6); an object with lane hypotheses blends them with its most probable model only
-    phys = iter(
-        rollout_physics_models_batch(cars, cfg.physics, top_only=[bool(lanes.get(id(d))) for d in cars])
-        if cars
-        else []
-    )
     out = []
     for d in details:
         o = d.obj
         if o.cls == ObjectClass.PEDESTRIAN:
             hyps = predict_pedestrian(d, edge, cfg.pedestrian)
         else:
-            ph, ln = next(phys), lanes.get(id(d))
-            hyps = blend(ph[0], ln, cfg.t_blend) if ln else tuple(ph)
+            lanes = (
+                []
+                if graph is None
+                else lane_hypotheses(d, graph, cfg.lane, physics=cfg.physics, near=near[id(d)])
+            )
+            hyps = blend(next(phys), lanes, cfg.t_blend)
         out.append(PredictedObject(o.id, o.cls, (o.length, o.width, o.height), hyps))
     return out
 

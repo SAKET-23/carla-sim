@@ -1,6 +1,5 @@
 """Damped physics rollout (topics/prediction.md 4.1): decaying acceleration and yaw rate, covariance radius."""
 
-import dataclasses
 from dataclasses import dataclass
 
 import numpy as np
@@ -19,9 +18,6 @@ class PhysicsConfig:
     v_max: float = 40.0
     r_max: float = 4.0
     v_stationary: float = 0.3
-    p_min: float = (
-        0.15  # IMM models below this probability get no hypothesis (the planner ignores them: spec_prob_min)
-    )
     q_scale: float = 0.3  # prediction-time process noise over the tracker's, PRD-04 fits
 
 
@@ -98,67 +94,11 @@ def rollout_physics_batch(
     details: list[TrackDetail], cfg: PhysicsConfig, steps: int = 30, dt: float = 0.1
 ) -> list[Hypothesis]:
     """rollout_physics for N objects at once: the 30 steps run in numpy over the object axis (PRD-09)."""
+    n = len(details)
     x = np.stack([d.x for d in details]).astype(float)
     P = np.stack([d.P for d in details]).astype(float)
     mu = np.stack([d.mu for d in details])
-    # a is weighted by the CA probability and its signal-to-noise (F9): noise extrapolated over 3 s is worse than a straight
-    # line. The same shrinkage on yaw rate was tried and rejected: turn FDE@1 1.252 -> 1.810 m
-    a0 = x[:, 6] * mu[:, 1] * x[:, 6] ** 2 / (x[:, 6] ** 2 + P[:, _A, _A] + 1e-12)
-    return _rollout(x, P, np.argmax(mu, 1), a0, x[:, 5], cfg, steps, dt)
-
-
-def rollout_physics_models_batch(
-    details: list[TrackDetail],
-    cfg: PhysicsConfig,
-    steps: int = 30,
-    dt: float = 0.1,
-    top_only: list[bool] | None = None,
-) -> list[list[Hypothesis]]:
-    """D6: one hypothesis per IMM model with mu >= cfg.p_min (the most probable always), rolled out from that model's own
-    state and covariance (CV has no yaw rate and no acceleration, CA no yaw rate, CTRV no acceleration); prob = mu
-    renormalised, sorted by it. top_only keeps the most probable model alone (the lane blend uses only that one). A detail
-    without per-model states, or a stationary one, keeps the single combined hypothesis."""
-    out = [None] * len(details)
-    sel = {}  # detail -> model indices to roll out, most probable first
-    for i, d in enumerate(details):
-        if d.xm is not None and d.x[3] >= cfg.v_stationary:
-            order = np.argsort(-d.mu, kind="stable")
-            sel[i] = (
-                order[:1]
-                if top_only and top_only[i]
-                else order[(d.mu[order] >= cfg.p_min) | (np.arange(3) == 0)]
-            )
-    if sel:
-        x = np.concatenate([details[i].xm[k] for i, k in sel.items()]).astype(float)
-        P = np.concatenate([details[i].Pm[k] for i, k in sel.items()]).astype(float)
-        x[:, 4] = np.repeat(
-            [details[i].x[4] for i in sel], [len(k) for k in sel.values()]
-        )  # the tracker's smoothed heading
-        m = np.concatenate(list(sel.values()))
-        snr = x[:, 6] ** 2 / (x[:, 6] ** 2 + P[:, _A, _A] + 1e-12)
-        hs = _rollout(
-            x, P, m, np.where(m == 1, x[:, 6] * snr, 0.0), np.where(m == 2, x[:, 5], 0.0), cfg, steps, dt
-        )
-        at = 0
-        for i, k in sel.items():
-            p = details[i].mu[k] / details[i].mu[k].sum()
-            out[i] = [dataclasses.replace(h, prob=float(q)) for h, q in zip(hs[at : at + len(k)], p)]
-            at += len(k)
-    rest = [i for i in range(len(details)) if out[i] is None]
-    for i, h in zip(rest, rollout_physics_batch([details[i] for i in rest], cfg, steps, dt) if rest else []):
-        out[i] = [h]
-    return out
-
-
-def rollout_physics_models(
-    detail: TrackDetail, cfg: PhysicsConfig, steps: int = 30, dt: float = 0.1
-) -> list[Hypothesis]:
-    return rollout_physics_models_batch([detail], cfg, steps, dt)[0]
-
-
-def _rollout(x, P, m, a0, w0, cfg: PhysicsConfig, steps: int, dt: float) -> list[Hypothesis]:
-    """Damped rollout of N states x (N, 7) with covariances P, model index m (0 cv, 1 ca, 2 ctrv), initial a0 and w0."""
-    n = len(x)
+    m = np.argmax(mu, 1)
     noise = ImmConfig()
     Q = np.stack(
         [
@@ -172,6 +112,10 @@ def _rollout(x, P, m, a0, w0, cfg: PhysicsConfig, steps: int, dt: float) -> list
     )[m]
     stationary = x[:, 3] < cfg.v_stationary
     v, psi = x[:, 3].copy(), x[:, 4].copy()
+    # a is weighted by the CA probability and its signal-to-noise (F9): noise extrapolated over 3 s is worse than a straight
+    # line. The same shrinkage on yaw rate was tried and rejected: turn FDE@1 1.252 -> 1.810 m
+    a0 = x[:, 6] * mu[:, 1] * x[:, 6] ** 2 / (x[:, 6] ** 2 + P[:, _A, _A] + 1e-12)
+    w0 = x[:, 5]
     # the state path does not depend on P, so the Jacobians of all steps are built in one call and only the P recursion loops
     px, py, ppsi, vs, ws, as_ = np.empty((6, steps + 1, n))
     px[0], py[0], ppsi[0] = x[:, 0], x[:, 1], psi
