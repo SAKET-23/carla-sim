@@ -117,8 +117,21 @@ def test_sensor_failure_cases_enumerated():
 
 
 def test_night_fog_trips_visibility_in_odd_only():
-    pytest.importorskip("hybrid_av.safety.odd", reason="OddMonitor (A5) not merged yet")
-    raise AssertionError("write once A5 exists: scripted camera_conf drop -> OddMonitor reports 'visibility'")
+    from hybrid_av.safety.odd import OddInputs, OddMonitor
+
+    cfg = {**yaml.safe_load(Path("configs/safety/odd.yaml").read_text()), "cam_conf_min": 0.5, "sat_max": 0.9}
+
+    def violated(conf, lidar_ok):
+        m = OddMonitor(cfg)
+        for i in range(4):  # camera_conf drops to 0.0 after 2 clear samples
+            c = 0.9 if i < 2 else conf
+            s = m.update(
+                OddInputs(0.1 * i, 0.8, 15.0, True, c, 0.1, lidar_ok, True, 0.1, 0.0, {"camera": True}, 0, 0)
+            )
+        return s.violated
+
+    assert violated(0.0, True) == ()  # LiDAR and radar still cover it: inside the ODD
+    assert violated(0.0, False) == ("visibility",)
 
 
 def test_pass_rules_registered():
