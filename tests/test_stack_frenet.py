@@ -312,12 +312,6 @@ def test_stopped_vehicle_free_lane_return_does_not_overshoot_the_lane_centre():
 
 
 @pytest.mark.slow
-@pytest.mark.xfail(
-    strict=True,
-    reason="seed 7 ends 0.16 m off the lane centre (bar 0.1; 50 seeds: up to 0.32): the plan is never replanned from the "
-    "measured state. Resetting the plan start to it (0.15 m lateral threshold, also gated on heading or on lane keeping) "
-    "fixes the offset but overshoots the return by 0.4-1.6 m, so it was removed. Bar unchanged.",
-)
 def test_stopped_vehicle_free_lane_ends_within_0p1m_of_the_lane_centre():
     r = _episode(("stopped_vehicle", 7, {"adjacent_lane": "free"}, "frenet"))
     assert abs(r["final_y"]) < 0.1, r["final_y"]
