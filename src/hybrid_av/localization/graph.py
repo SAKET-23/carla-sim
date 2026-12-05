@@ -92,12 +92,16 @@ class FusionGraph:
         )
         self.lag_s, self.dropped_stamps = lag_s, 0
         self._ts: list[tuple[int, float]] = []  # fixed lag: timestamps of the keys in the pending update
+        # QR, not the default Cholesky: with no absolute fix the information matrix spans about 1e17 (stiff IMU
+        # and bias chains against a soft absolute yaw/position), so Cholesky threw an indeterminant-system error after about 1 km
+        prm = gtsam.ISAM2Params()
+        prm.setFactorization("QR")
         if lag_s is None:
-            self._smoother, self._full = None, gtsam.ISAM2()
+            self._smoother, self._full = None, gtsam.ISAM2(prm)
         else:
             from gtsam_unstable import IncrementalFixedLagSmoother
 
-            self._smoother = IncrementalFixedLagSmoother(float(lag_s))
+            self._smoother = IncrementalFixedLagSmoother(float(lag_s), prm)
         self._graph, self._values = gtsam.NonlinearFactorGraph(), gtsam.Values()
         self._times: list[float] = []
         self._psi_ref: list[float] = []
@@ -224,8 +228,17 @@ class FusionGraph:
             return
         self._imu.append((float(t), np.asarray(accel, float), np.asarray(gyro, float)))
 
+    def _stale(self, t: float) -> bool:
+        """A measurement older than the latest key cannot attach to it: drop and count (equal is the normal case)."""
+        if t < self._times[-1]:
+            self.dropped_stamps += 1
+            return True
+        return False
+
     def add_wheel(self, t: float, v: float) -> None:
         gtsam, k = self._gt, self._need_key()
+        if self._stale(t):
+            return
         kx, kv = self._X(k), self._V(k)
 
         def err(_f, vals, H):
@@ -250,6 +263,8 @@ class FusionGraph:
         returning after a long dropout), outside it Huber (an isolated or biased fix).
         """
         gtsam, cfg, k = self._gt, self.cfg, self._need_key()
+        if self._stale(t):
+            return
         xyz = np.asarray(xyz, float)
         R = np.eye(3) * cfg.gnss_sigma**2 if cov is None else np.asarray(cov, float)
         self._flush()
@@ -275,6 +290,8 @@ class FusionGraph:
         gtsam's body-frame tangent. A rejected match must not call this: no factor is added for it.
         """
         gtsam, k = self._gt, self._need_key()
+        if self._stale(t):
+            return
         T = np.asarray(T, float)
         Rr = np.kron(np.eye(2), T[:3, :3].T)
         noise = gtsam.noiseModel.Gaussian.Covariance(Rr @ np.asarray(cov, float) @ Rr.T)

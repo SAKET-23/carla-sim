@@ -252,3 +252,58 @@ def test_odom_jacobian_matches_numeric():
             lo = f(x.retract(-d), x1, 0.01) if j == 0 else f(x0, x.retract(-d), 0.01)
             assert np.allclose(H[j][:, i], (hi - lo) / (2 * e), atol=1e-6)
     assert np.allclose(H[2][:, 0], (f(x0, x1, 0.01 + e) - f(x0, x1, 0.01 - e)) / (2 * e), atol=1e-6)
+
+
+def _tunnel(seed):
+    s = np.linspace(0, 3000, 301)
+    return make_run(
+        np.stack([s, 20 * np.sin(s / 300)], 1), np.full(301, 20.0), seed=seed, dropouts=[(0.0, 1e9)]
+    )
+
+
+def _run_tunnel(seed, ticks=(1000, 2000, 2999)):
+    run = _tunnel(seed)
+    g, tr = FusionGraph(CFG, 5.0), []
+    for k, t in enumerate(run.t):
+        g.add_imu(float(t), run.imu_accel[k], run.imu_gyro[k])
+        g.add_odometry(float(t), run.odom[k])
+        if k in ticks:
+            tr.append(np.trace(g.estimate(float(t))[1][:2, :2]))
+    return run, g, tr
+
+
+def test_no_absolute_fix_3km_estimate_does_not_throw():
+    # 3 km at 20 Hz with no GNSS and no map: Cholesky used to throw "indeterminant system" after about 1 km
+    run, g, tr = _run_tunnel(0)
+    _, P = g.estimate(float(run.t[-1]))
+    assert np.isfinite(P).all() and 0 < tr[0] < tr[1] < tr[2], tr
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="NEES 3e6/7e3/1e4/4e4 vs [0.545, 4.38]: with a strong IMU and no absolute fix the estimate diverges "
+    "(yaw jumps, scale variable collapses) after about 1.8 km in both modes; not fixed by QR, dogleg or "
+    "finer relinearization",
+)
+def test_no_absolute_fix_3km_nees_in_bounds():
+    nees = []
+    for seed in range(4):
+        run, g, _ = _run_tunnel(seed, ticks=())
+        e, P = g.estimate(float(run.t[-1]))
+        d = np.array([e.x, e.y]) - run.gt_xyz[-1][:2]
+        nees.append(d @ np.linalg.solve(P[:2, :2], d))
+    assert 0.545 <= float(np.mean(nees)) <= 4.38, nees  # chi2(8)/4, 95 %
+
+
+def test_stale_wheel_gnss_map_stamps_ignored():
+    run = make_run(*_line(300, speed=15.0), seed=11)
+    g = FusionGraph(CFG, 5.0)
+    run_graph(g, run)
+    t = float(run.t[-1])
+    before, P0 = g.estimate(t)
+    n = g.dropped_stamps
+    g.add_wheel(t - 10.0, 99.0)
+    g.add_gnss(t - 10.0, np.array([1e4, 0.0, 0.0]))
+    g.add_map_pose(t - 10.0, np.eye(4), np.eye(6) * 1e-6)
+    after, P1 = g.estimate(t)
+    assert after == before and np.allclose(P0, P1) and g.dropped_stamps == n + 3
