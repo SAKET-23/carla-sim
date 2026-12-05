@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
 
 from hybrid_av.geometry import unwrap_near
 from hybrid_av.mpc.controller import MPCResult, Reference
+from hybrid_av.safety.fallback import FallbackConfig, _pursuit
 from hybrid_av.types import ConstraintSpec, Control, Corridor, EgoState, ObjectState, PredictedObject
 from hybrid_av.vehicle.dynamics import TAU_KIN, V_BLEND_LO, V_FLOOR_EPS, V_KIN_SWITCH, rk4_step
 from hybrid_av.vehicle.params import TyreParams, VehicleParams, stiffness_to_B
@@ -87,6 +90,13 @@ class NMPCConfig:
     w_r: float = 0.5
     R: tuple[float, float] = (1.0, 0.5)  # [delta, ax]
     R_delta: tuple[float, float] = (50.0, 1.0)  # per-step change of [delta, ax], applied as (u dt)^2
+    init_iters: int = 5  # SQP iterations of a cold start or re-initialisation (acados)
+    init_step: float = (
+        0.7  # step length of those iterations; 1.0 limit-cycles on hard states (200-state test)
+    )
+    reinit_jump: float = (
+        1.0  # m, reference-to-prediction distance (or rad of heading) that forces a re-initialisation
+    )
 
 
 _NLP_CACHE: dict = {}
@@ -170,23 +180,184 @@ def solve_ipopt(
     return w[:nx].reshape(N + 1, 8), w[nx:].reshape(N, 2), status
 
 
+def to_legacy(x8: np.ndarray) -> np.ndarray:
+    """(..., 8) [X, Y, psi, vx, vy, r, delta, ax] -> (..., 6) [vx, vy, r, X, Y, psi]."""
+    return np.asarray(x8)[..., [3, 4, 5, 0, 1, 2]]
+
+
+def make_acados_solver(cfg: NMPCConfig, tyre: TyreParams, params: VehicleParams):
+    """SQP-RTI + HPIPM over the same model and cost as `_build_nlp`; generated code goes to build/acados/ (ignored)."""
+    from acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver
+
+    if cfg.grid != "uniform":
+        raise ValueError("the acados solver supports the uniform grid only (nonuniform comes with N-05)")
+    N, dt = cfg.N, cfg.dt
+    f = build_model(params, tyre).f
+    x, u, xdot, p = ca.SX.sym("x", 8), ca.SX.sym("u", 2), ca.SX.sym("xdot", 8), ca.SX.sym("p", 8)
+    xr, yr, pr, vr, kr = (
+        p[i] for i in range(5)
+    )  # p = (X_ref, Y_ref, psi_ref, v_ref, kappa_ref, mu, c_x, c_y)
+    dX, dY = x[0] - xr, x[1] - yr
+    ys = ca.vertcat(
+        -ca.sin(pr) * dX + ca.cos(pr) * dY, ca.cos(pr) * dX + ca.sin(pr) * dY, x[2] - pr,
+        x[3] - vr, x[5] - vr * kr, x[6], x[7],
+    )  # fmt: skip
+    m = AcadosModel()
+    m.name = "nmpc_" + hashlib.sha1(repr((cfg, tyre, params)).encode()).hexdigest()[:10]
+    m.x, m.u, m.xdot, m.p = x, u, xdot, p
+    m.f_expl_expr = f(x, u, p[5])
+    m.f_impl_expr = xdot - m.f_expl_expr
+    m.cost_y_expr = ca.vertcat(ys, u[0] * dt, u[1] * dt)
+    m.cost_y_expr_e = ys
+    w = [cfg.w_lat, cfg.w_lon, cfg.w_psi, cfg.w_v, cfg.w_r, *cfg.R]
+    ocp = AcadosOcp()
+    ocp.model = m
+    ocp.parameter_values = np.zeros(8)
+    ocp.cost.cost_type = ocp.cost.cost_type_e = "NONLINEAR_LS"
+    ocp.cost.W, ocp.cost.W_e = 2 * np.diag([*w, *cfg.R_delta]), 2 * np.diag(w)  # acados cost is 1/2 y'Wy
+    ocp.cost.yref, ocp.cost.yref_e = np.zeros(9), np.zeros(7)
+    ocp.constraints.x0 = np.zeros(8)
+    ocp.constraints.idxbx = ocp.constraints.idxbx_e = np.array([6, 7])
+    ocp.constraints.lbx = ocp.constraints.lbx_e = np.array([-cfg.delta_max, cfg.ax_min])
+    ocp.constraints.ubx = ocp.constraints.ubx_e = np.array([cfg.delta_max, cfg.ax_max])
+    ocp.constraints.idxbu = np.array([0, 1])
+    ocp.constraints.lbu = -np.array([cfg.ddelta_max / dt, cfg.jerk_max])
+    ocp.constraints.ubu = np.array([cfg.ddelta_max / dt, cfg.jerk_max])
+    o = ocp.solver_options
+    o.N_horizon, o.tf = N, N * dt
+    o.cost_scaling = np.ones(N + 1)  # the IPOPT cost has no dt weighting
+    o.integrator_type, o.sim_method_num_stages, o.sim_method_num_steps = (
+        "ERK",
+        4,
+        2,
+    )  # RK4, 2 steps per interval
+    o.qp_solver, o.hessian_approx, o.nlp_solver_type = "PARTIAL_CONDENSING_HPIPM", "GAUSS_NEWTON", "SQP_RTI"
+    out = Path(__file__).resolve().parents[3] / "build/acados" / m.name
+    out.mkdir(parents=True, exist_ok=True)
+    ocp.code_export_directory = str(out / "c_generated_code")
+    return AcadosOcpSolver(ocp, verbose=False)
+
+
 class BicycleNMPC:
     def __init__(
-        self, params: VehicleParams, tyre: TyreParams, cfg: NMPCConfig, backend: str = "ipopt"
+        self,
+        params: VehicleParams,
+        tyre: TyreParams,
+        cfg: NMPCConfig,
+        backend: Literal["acados", "ipopt"] = "acados",
     ) -> None:
-        if backend != "ipopt":
-            raise ValueError(f"backend {backend!r} not available yet (acados comes in A6)")
+        if backend not in ("acados", "ipopt"):
+            raise ValueError(f"unknown backend {backend!r}")
         self.params, self.tyre, self.cfg = params, tyre, cfg
         self.model = build_model(params, tyre)
+        self._solver = make_acados_solver(cfg, tyre, params) if backend == "acados" else None
+        self.osqp_times = (0.0, 0.0)  # (preparation, feedback) s of the last acados tick, read by bench_mpc
         self.reset()
 
     def reset(self) -> None:
         self._u_applied = np.zeros(2)  # [delta, ax] commanded last tick
-        self._warm: np.ndarray | None = None
+        self._warm: np.ndarray | None = None  # IPOPT primal guess
+        self._X: np.ndarray | None = None  # last (shifted on a fallback) plan, (N+1, 8)
+        self._fails = 0
+        self._reinit = True  # acados: the next tick runs the multi-iteration start
 
     def notify_applied(self, control: Control) -> None:
         """A fallback level commanded `control`: the next solve starts from it (the IPOPT warm start has no input to overwrite)."""
         self._u_applied = np.array([control.delta, control.ax])
+
+    # --- acados ---------------------------------------------------------
+    def _stage_params(self, ref: Reference, mu: float) -> np.ndarray:
+        n = self.cfg.N + 1
+        return np.column_stack(
+            [ref.x, ref.y, ref.psi, ref.v, ref.kappa, np.full(n, mu), np.full(n, self.cfg.c_x), np.full(n, self.cfg.c_y)]
+        )  # fmt: skip
+
+    def _cold(self, x0: np.ndarray, ref: Reference, mu: float) -> tuple[np.ndarray, np.ndarray, int]:
+        """init_iters SQP iterations from a kinematic roll-out at the reference speed with pure-pursuit steering."""
+        s, c, p = self._solver, self.cfg, self.params
+        ego = EgoState(0.0, x0[0], x0[1], x0[2], x0[3], x0[4], x0[5])
+        delta = float(
+            np.clip(_pursuit(ego, ref.x, ref.y, p.L, p.b, FallbackConfig()), -c.delta_max, c.delta_max)
+        )
+        Xg = np.tile(x0, (c.N + 1, 1))
+        for k in range(c.N):
+            v, psi = ref.v[k + 1], Xg[k, 2]
+            r = v * np.tan(delta) / p.L
+            Xg[k + 1] = [Xg[k, 0] + v * np.cos(psi) * c.dt, Xg[k, 1] + v * np.sin(psi) * c.dt, psi + r * c.dt, v, 0.0, r, delta, 0.0]  # fmt: skip
+        s.reset()
+        for k, pk in enumerate(self._stage_params(ref, mu)):
+            s.set(k, "p", pk)
+            s.set(k, "x", Xg[k])
+            if k < c.N:
+                s.set(k, "u", np.zeros(2))
+        s.set(0, "lbx", x0), s.set(0, "ubx", x0)
+        s.options_set("rti_phase", 0)
+        s.options_set("globalization_fixed_step_length", c.init_step)
+        st = 0
+        for _ in range(c.init_iters):
+            st = s.solve()
+            if st != 0:
+                break
+        s.options_set("globalization_fixed_step_length", 1.0)
+        return self._read(), np.array([s.get(k, "u") for k in range(c.N)]), st
+
+    def _read(self) -> np.ndarray:
+        return np.array([self._solver.get(k, "x") for k in range(self.cfg.N + 1)])
+
+    def _acados(self, x0: np.ndarray, ref: Reference, mu: float) -> tuple[np.ndarray, np.ndarray, str]:
+        s, c, P = self._solver, self.cfg, self._stage_params(ref, mu)
+        X = self._X
+        if not np.isfinite(x0).all():  # keep NaN out of the solver memory
+            return np.full((c.N + 1, 8), np.nan), np.zeros((c.N, 2)), "nan_state"
+        jump = X is not None and (
+            np.hypot(ref.x[0] - X[1, 0], ref.y[0] - X[1, 1]) > c.reinit_jump
+            or abs(x0[2] - X[1, 2]) > c.reinit_jump
+        )
+        self.osqp_times = (0.0, 0.0)
+        if X is None or self._reinit or jump:
+            t = time.perf_counter()
+            X, U, st = self._cold(x0, ref, mu)
+            fb = time.perf_counter() - t
+        else:
+            t = time.perf_counter()
+            s.set(0, "lbx", x0), s.set(0, "ubx", x0)
+            s.options_set("rti_phase", 2)  # the preparation phase ran after the previous command
+            st = s.solve()
+            fb = time.perf_counter() - t
+            X, U = self._read(), np.array([s.get(k, "u") for k in range(c.N)])
+        ok = st == 0 and np.isfinite(X).all() and np.isfinite(U).all()
+        self._reinit = not ok
+        if (
+            ok
+        ):  # shift the solution one node and linearise it now; the next tick only needs the feedback phase
+            Ps = np.vstack([P[1:], 2 * P[-1] - P[-2]])
+            Ps[-1, 3:5] = P[-1, 3:5]
+            Xs, Us = np.vstack([X[1:], X[-1:]]), np.vstack([U[1:], U[-1:]])
+            for k in range(c.N + 1):
+                s.set(k, "p", Ps[k]), s.set(k, "x", Xs[k])
+                if k < c.N:
+                    s.set(k, "u", Us[k])
+            s.options_set("rti_phase", 1)
+            t = time.perf_counter()
+            s.solve()
+            self.osqp_times = (time.perf_counter() - t, fb)
+        return X, U, "Solve_Succeeded" if ok else f"acados_{st}"
+
+    # --- IPOPT ----------------------------------------------------------
+    def _ipopt(self, x0: np.ndarray, ref: Reference, mu: float) -> tuple[np.ndarray, np.ndarray, str]:
+        N = self.cfg.N
+        warm = self._warm
+        if warm is not None:  # the previous plan's heading may sit a lap away from the wrapped ego heading
+            warm = warm.copy()
+            warm[2 : 8 * (N + 1) : 8] += unwrap_near(warm[2], x0[2]) - warm[2]
+        X, U, status = solve_ipopt(self.model, self.cfg, self.tyre, x0, ref, mu, warm)
+        ok = status in _OK and np.all(np.isfinite(X)) and np.all(np.isfinite(U))
+        self._warm = (
+            np.concatenate([np.vstack([X[1:], X[-1:]]).ravel(), np.vstack([U[1:], U[-1:]]).ravel()])
+            if ok
+            else None
+        )
+        return X, U, status
 
     def solve(
         self,
@@ -206,21 +377,22 @@ class BicycleNMPC:
         x0 = np.concatenate([s[3:6], s[0:3], self._u_applied])  # [X, Y, psi, vx, vy, r, delta, ax]
         shift = unwrap_near(ref.psi[0], x0[2]) - ref.psi[0]
         ref = Reference(ref.x, ref.y, ref.psi + shift, ref.v, ref.kappa, ref.s)
-        warm = self._warm
-        if warm is not None:  # the previous plan's heading may sit a lap away from the wrapped ego heading
-            warm = warm.copy()
-            warm[2 : 8 * (N + 1) : 8] += unwrap_near(warm[2], x0[2]) - warm[2]
-        X, U, status = solve_ipopt(self.model, c, self.tyre, x0, ref, mu, warm)
-        if status in _OK and np.all(np.isfinite(X)) and np.all(np.isfinite(U)):
-            self._warm = np.concatenate(
-                [np.vstack([X[1:], X[-1:]]).ravel(), np.vstack([U[1:], U[-1:]]).ravel()]
-            )
+        X, U, status = (self._ipopt if self._solver is None else self._acados)(x0, ref, mu)
+        if status in _OK and np.isfinite(X).all() and np.isfinite(U).all():
+            self._fails = 0
+            self._X = X
             control, status, X1 = Control(delta=float(X[1, 6]), ax=float(X[1, 7])), _OK[status], X
-        else:  # shortcut: brake with held steering; the full fallback chain is A9
+        else:
+            self._fails += 1
             self._warm = None
-            control = Control(delta=float(self._u_applied[0]), ax=c.ax_min)
-            status, X1 = "fallback_brake", np.tile(x0, (N + 1, 1))
+            if self._fails <= 2 and self._X is not None:  # reuse the previous plan shifted one node
+                X1 = np.vstack([self._X[1:], self._X[-1:]])
+                if np.isfinite(x0).all():
+                    X1[:, 2] += unwrap_near(X1[0, 2], x0[2]) - X1[0, 2]
+                self._X, status = X1, "fallback_shift"
+                control = Control(delta=float(X1[1, 6]), ax=float(X1[1, 7]))
+            else:  # shortcut: brake with held steering; the full fallback chain is A9
+                self._X, status = None, "fallback_brake"
+                control, X1 = Control(delta=float(self._u_applied[0]), ax=c.ax_min), np.tile(x0, (N + 1, 1))
         self._u_applied = np.array([control.delta, control.ax])
-        return MPCResult(
-            control, status, time.perf_counter() - t0, X1[:, [3, 4, 5, 0, 1, 2]].copy(), 0.0, 0.0, 0.0
-        )
+        return MPCResult(control, status, time.perf_counter() - t0, to_legacy(X1).copy(), 0.0, 0.0, 0.0)

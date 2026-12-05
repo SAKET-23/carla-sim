@@ -22,3 +22,6 @@ w_v: 1.0
 w_r: 0.5
 R: [1.0, 0.5]
 R_delta: [50.0, 1.0]
+init_iters: 5
+reinit_jump: 1.0
+init_step: 0.7
