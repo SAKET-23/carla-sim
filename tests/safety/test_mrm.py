@@ -76,13 +76,15 @@ def test_pullover_deadline_falls_back_to_in_lane():
     assert s.step(0.3, OUT, NONE, False, far, None).mrm_variant == "in_lane_stop"  # sticky
 
 
-def test_pullover_deadline_met_when_shoulder_reached():
+def test_pull_over_arrival_switches_to_in_lane_stop():
     pos = {"d": 100.0}
     s = Supervisor("l4", {**CFG, "planner": "frenet"}, shoulder_fn=lambda e, p: pos["d"])
     s.step(0.0, OUT, NONE, False, ego(20.0), None)
     pos["d"] = None  # on the shoulder
-    past = EgoState(0, 100.0, 0, 0, 20.0, 0, 0)
-    assert s.step(0.1, OUT, NONE, False, past, None).mrm_variant == "pull_over"
+    near = EgoState(0, 40.0, 0, 0, 20.0, 0, 0)  # well before the deadline
+    assert (
+        s.step(0.1, OUT, NONE, False, near, None).mrm_variant == "in_lane_stop"
+    )  # stop where it is: on the shoulder
 
 
 def test_critical_during_pull_over_goes_in_lane():

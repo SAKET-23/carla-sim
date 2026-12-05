@@ -210,6 +210,13 @@ class AutonomyStack:
         controlled stop at a_stop(min(mu_est, mu_odd))."""
         if sup is None:
             return self._act(obs, action, features)
+        if (
+            mu_odd is not None
+        ):  # the ODD's friction (LiteSim: the true one) caps what the MPC and the planner assume;
+            features = features or self.features(
+                obs
+            )  # the estimator starts at its prior 1.0 and converges slowly
+            features = replace(features, mu_est=min(features.mu_est, mu_odd))
         if sup.speed_scale != 1.0:
             action = replace(action, alpha_v=action.alpha_v * sup.speed_scale)
         self._pull_over = sup.mrm_variant == "pull_over"
@@ -226,7 +233,8 @@ class AutonomyStack:
         if sup.mrm_variant != "in_lane_stop":  # MRM_IMMEDIATE and STOPPED always carry it
             return out
         ego, mu = obs.ego, min(out.features.mu_est, 1.0 if mu_odd is None else mu_odd)
-        u = controlled_stop(ego, self.route, prev, mu, self.fb_cfg, self.params)
+        route = self._routes[self._frame] if self.planner == "frenet" else self.route  # the lane being driven
+        u = controlled_stop(ego, route, prev, mu, self.fb_cfg, self.params)
         cmd = control_to_actuator(u, ego.vx, self.params, self.lm)
         self.last_control = u
         return replace(out, command=cmd, control=u)
@@ -330,11 +338,13 @@ class AutonomyStack:
             return ego
         return replace(ego, x=x, y=y, psi=psi, vx=v, vy=0.0, r=v * ip(prev.kappa), ax=ip(prev.a))
 
-    def _pull_wait(self, m: Maneuver, rb: Route, ego, elapsed: float, mu: float) -> Maneuver:
-        """Stop point for the 3 s wait: brake at most wait_decel (never accelerate; s_stop None when coasting) so that the
-        stop point left at the end of the wait is long enough for the lane change: the larger of the curvature-limited
-        S-curve (sqrt(5.77 D / kappa_max)) and the lane-change time at the lateral grip left beside braking at the MRM
-        deceleration, times the speed, plus PULL_MARGIN_M."""
+    def _pull_stop_point(self, m: Maneuver, rb: Route, ego, elapsed: float, mu: float) -> Maneuver:
+        """Stop point of a pull-over. The road a lane change needs, req(v): the larger of the curvature-limited S-curve
+        (sqrt(5.77 D / kappa_max)) and the lane-change time at the lateral grip left beside braking at the MRM
+        deceleration, times the speed, plus PULL_MARGIN_M. During the 3 s wait brake at most wait_decel (never
+        accelerate; s_stop None when coasting) so that req still fits at its end; afterwards the stop point is at least
+        req ahead (the behaviour's own v^2/(2a) leaves the lattice no slack to steer). Once on the shoulder the
+        supervisor switches to the in-lane stop."""
         d = abs(self._routes[self.shoulder_lane].project(ego.x, ego.y).lateral)
         b, g = self.behavior.cfg, 9.81
         a_after = min(b.mrm_decel, b.mrm_mu_frac * mu * g)
@@ -342,11 +352,11 @@ class AutonomyStack:
         t_lc = np.sqrt(5.77 * d / max(np.sqrt(max(mug**2 - a_after**2, 0.0)), 0.3 * mug))
         l_kappa = np.sqrt(5.77 * d / self.lattice_cfg.kappa_max)
         req = lambda v: max(l_kappa, v * t_lc) + PULL_MARGIN_M
-        a = wait_decel(ego.vx, PULL_DELAY_S - elapsed, a_after, req, self.ref_cfg.a_lon_comfort)
-        s = rb.project(ego.x, ego.y).s
-        return replace(
-            m, v_target=min(m.v_target, ego.vx), s_stop=s + ego.vx**2 / (2 * a) if a > 1e-3 else None
-        )
+        s, v = rb.project(ego.x, ego.y).s, ego.vx
+        if elapsed >= PULL_DELAY_S:
+            return replace(m, v_target=min(m.v_target, v), s_stop=s + max(v**2 / (2 * a_after), req(v)))
+        a = wait_decel(v, PULL_DELAY_S - elapsed, a_after, req, self.ref_cfg.a_lon_comfort)
+        return replace(m, v_target=min(m.v_target, v), s_stop=s + v**2 / (2 * a) if a > 1e-3 else None)
 
     def _curve_cap(self, route: Route, obs: Observation, mu: float) -> float:
         """Speed now from which the comfort lateral acceleration holds on the curves ahead at comfort deceleration: the
@@ -375,8 +385,8 @@ class AutonomyStack:
             {"supervisor": "mrm", "shoulder": self.shoulder_lane if late else None} if self._pull_over else {}
         )
         m = self.behavior.step(world, ego.t, **kw)
-        if self._pull_over and not late:
-            m = self._pull_wait(m, rb, ego, ego.t - self._pull_t0, feats.mu_est)
+        if self._pull_over:
+            m = self._pull_stop_point(m, rb, ego, ego.t - self._pull_t0, feats.mu_est)
         action = self._overtaking(action, feats)
         rt = self._routes[m.target_lane]
         s_stop = m.s_stop

@@ -42,7 +42,7 @@ spec.loader.exec_module(mv)
 def build(a):
     faults = () if a.case == "pull_over" else (FaultEvent("camera", "dropout", 1.0, None),)
     scn = Scenario(
-        a.case, 0, RouteBuilder.straight(1000.0, a.v0), None, (), a.mu, (), (), (), 90.0, a.v0, 0.0,
+        a.case, 0, RouteBuilder.straight(1000.0, a.lim or a.v0), None, (), a.mu, (), (), (), 90.0, a.v0, 0.0,
         lanes=(0, 1) if a.case == "pull_over" else (0, 0), faults=faults,
     )  # fmt: skip
     cfg = yaml.safe_load((ROOT / "configs/safety/supervisor.yaml").read_text())
@@ -55,7 +55,7 @@ def build(a):
         planner="frenet" if frenet else "route",
     )
     st.shoulder_lane = 0
-    shoulder = (lambda e, p: None if e.y < -2.0 else 149.0) if frenet else None
+    shoulder = (lambda e, p: None if e.y < -3.0 else 149.0) if frenet else None
     sup = Supervisor("l3" if a.case == "takeover" else "l4", {**cfg, "planner": "frenet" if frenet else "route"},
                      a.tor_s, shoulder)  # fmt: skip
     return scn, st, sup
@@ -95,6 +95,9 @@ def main(argv=None) -> None:
     ap.add_argument("--case", choices=("in_lane", "pull_over", "takeover"), default="in_lane")
     ap.add_argument("--v0", type=float, default=15.0)
     ap.add_argument("--mu", type=float, default=0.8)
+    ap.add_argument(
+        "--lim", type=float, help="route speed limit (default v0); above 25 leaves the ODD without a fault"
+    )
     ap.add_argument("--reaction", type=float)
     ap.add_argument("--tor-s", type=float, default=10.0)
     ap.add_argument("--out", type=Path, required=True)

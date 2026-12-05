@@ -118,6 +118,7 @@ def test_mrm_stop_matrix_litesim(v0, mu):  # E-7
     assert r.stop_distance == pytest.approx(ideal, rel=0.10)
     assert r.peak_decel <= min(4.0, 0.7 * mu * 9.81) + 0.1
     assert _peak_jerk(r) <= 3.0
+    assert _peak_combined_accel(r) <= 1.05 * mu * 9.81
 
 
 def test_hazard_lights_from_mrm_start():
@@ -149,7 +150,7 @@ def _pull_over(v0, mu, lim, parked=()):
     st = AutonomyStack(VehicleParams(), LongitudinalMap(), MPCConfig(), ReferenceConfig(), planner="frenet")
     st.shoulder_lane = 0
     sup = Supervisor(
-        "l4", {**SUP, "planner": "frenet"}, shoulder_fn=lambda e, p: None if e.y < -2.0 else 149.0
+        "l4", {**SUP, "planner": "frenet"}, shoulder_fn=lambda e, p: None if e.y < -3.0 else 149.0
     )
     return run_supervised_episode(
         LiteSim(VehicleParams(), LongitudinalMap()), scn, st, ConstantAction(), sup, ScriptedDriver(None),
@@ -157,23 +158,21 @@ def _pull_over(v0, mu, lim, parked=()):
     )  # fmt: skip
 
 
-_LATTICE = (
-    "final y {y} vs < -2.5: after the 3 s wait the lattice picks the slowest lane change (T = 4 s, lowest jerk cost), its"
-    " lateral progress is scheduled in time, so it stalls when the car stops first (curvature rejects every candidate"
-    " at low speed)"
-)
 PULL = [
     pytest.param(15, 0.25, 15, id="15-mu0.25"),
     pytest.param(20, 0.25, 20, id="20-mu0.25"),
     pytest.param(25, 0.25, 25, id="25-mu0.25"),
-    pytest.param(
-        15, 0.8, 26, id="15-mu0.8", marks=pytest.mark.xfail(strict=True, reason=_LATTICE.format(y=-1.1))
-    ),
-    pytest.param(
-        20, 0.8, 26, id="20-mu0.8", marks=pytest.mark.xfail(strict=True, reason=_LATTICE.format(y=-2.07))
-    ),
+    pytest.param(15, 0.8, 26, id="15-mu0.8"),
+    pytest.param(20, 0.8, 26, id="20-mu0.8"),
     pytest.param(25, 0.8, 26.5, id="25-mu0.8"),
 ]
+
+
+def _peak_combined_accel(r) -> float:
+    """Largest |a| (m/s2) of the ego's world-frame path, from positions (the first 5 samples are start-up)."""
+    tr = r.episode.trace
+    v = np.stack([np.diff(tr["x"]), np.diff(tr["y"])]) / 0.05
+    return float(np.hypot(*(np.diff(v) / 0.05))[5:].max())
 
 
 @pytest.mark.parametrize("v0,mu,lim", PULL)

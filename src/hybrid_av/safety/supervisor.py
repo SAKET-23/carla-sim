@@ -145,8 +145,9 @@ class Supervisor:
             )
         elif self.state in MRM_STATES and self.variant == "pull_over":
             x0, y0, d = self._pull  # type: ignore[misc]
-            if math.hypot(ego.x - x0, ego.y - y0) >= d and self.shoulder_fn(ego, plan) is not None:  # type: ignore[misc]
-                self.variant = "in_lane_stop"  # lane change not done at the deadline
+            left = self.shoulder_fn(ego, plan)  # type: ignore[misc]
+            if left is None or math.hypot(ego.x - x0, ego.y - y0) >= d:
+                self.variant = "in_lane_stop"  # arrived on the shoulder, or the lane change missed its deadline: stop here
         s = self.state
         d = self.cfg["degraded"]
         scales = [d[f].get("speed_scale", 1.0) for f in degr] + (
