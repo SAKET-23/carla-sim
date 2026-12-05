@@ -237,3 +237,24 @@ def test_aeb_uses_the_wet_mu_hat(monkeypatch):
     scn = dataclasses.replace(straight(10, 0.25, 300.0), faults=())
     episode(dataclasses.replace(scn, time_limit=3.0))
     assert seen and max(seen) <= 0.6 + 1e-9, max(seen)
+
+
+def test_aeb_uses_the_route_path(monkeypatch):  # D2: route centreline, delta 0, not the constant-steering arc
+    import hybrid_av.eval.supervised as sup
+
+    calls, deltas = [], []
+    real_r, real_a = sup.objects_from_route, sup.aeb
+    monkeypatch.setattr(sup, "objects_from_route", lambda *a, **k: calls.append(1) or real_r(*a, **k))
+    monkeypatch.setattr(sup, "aeb", lambda *a, **k: deltas.append(a[5:6]) or real_a(*a, **k))
+    episode(
+        dataclasses.replace(
+            straight(
+                10,
+                0.8,
+                300.0,
+            ),
+            faults=(),
+            time_limit=2.0,
+        )
+    )
+    assert calls and all(d in ((), (0.0,)) for d in deltas)

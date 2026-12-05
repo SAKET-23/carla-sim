@@ -12,7 +12,7 @@ import numpy as np
 
 from hybrid_av.eval.runner import EpisodeResult, run_episode
 from hybrid_av.rl.expert import ActionSource
-from hybrid_av.safety.aeb import AebConfig, AebState, aeb, objects_from_ground_truth
+from hybrid_av.safety.aeb import AebConfig, AebState, aeb, objects_from_ground_truth, objects_from_route
 from hybrid_av.safety.odd import OddInputs, OddMonitor
 from hybrid_av.safety.supervisor import MRM_STATES, Supervisor, SupervisorOutput, fault_names
 from hybrid_av.sim.base import Scenario, Sim
@@ -91,9 +91,15 @@ class _Supervised:
             self.end_tick = self.k + END_AFTER[self.out.state]
         out = self.stack.act(obs, action, feats, sup=self.out, mu_odd=obs.friction_true)
         p = self.stack.params
+        route = getattr(
+            self.stack, "route", None
+        )  # D2: route path (delta 0); the arc only when no route exists
+        if route is not None:
+            objs, delta = objects_from_route(obs.ego, obs.objects, route, out.features.route_s), 0.0
+        else:
+            objs, delta = objects_from_ground_truth(obs.ego, obs.objects, self.aeb_cfg), out.control.delta
         engaged, brake, self.aeb_state = aeb(
-            objects_from_ground_truth(obs.ego, obs.objects, self.aeb_cfg), obs.ego.vx, out.features.mu_est,
-            self.aeb_state, self.aeb_cfg, out.control.delta, p.L, p.width, self.stack.lm,
+            objs, obs.ego.vx, out.features.mu_est, self.aeb_state, self.aeb_cfg, delta, p.L, p.width, self.stack.lm,
         )  # fmt: skip
         if engaged:  # brake only, above whatever the MRM asks for
             out = dataclasses.replace(
