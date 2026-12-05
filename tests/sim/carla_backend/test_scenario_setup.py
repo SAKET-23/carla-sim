@@ -14,7 +14,7 @@ from hybrid_av.sim.carla_backend.scenario_setup import (
     build_route,
     route_lights,
 )
-from hybrid_av.types import ObjectClass
+from hybrid_av.types import EgoState, ObjectClass
 
 
 def test_route_from_fake_planner(fake_carla):
@@ -95,6 +95,9 @@ def test_friction_readback_mismatch_raises(fake_carla):
         fc.verify()
 
 
+EGO = EgoState(0.0, 1.0, 2.0, 0.0, 5.0, 0.0, 0.0)
+
+
 # --- ActorDirector --------------------------------------------------------------------------------------------
 
 
@@ -123,7 +126,7 @@ def test_director_spawns_lead_parked_and_pedestrian(fake_carla):
     )
     ped = ScriptedActor(3, ObjectClass.PEDESTRIAN, "pedestrian_crossing", {"s": 100.0, "trigger_dist": 30.0, "speed": 1.4, "side": 1.0})  # fmt: skip
     session, director = _director(fake_carla, lead, parked, ped)
-    lead_v, parked_v, walker = director.spawn()
+    lead_v, parked_v, walker = director.spawn(EGO)
     assert lead_v.get_transform().location.x == pytest.approx(30.0) and lead_v.autopilot is True
     assert fake_carla.last_tm.desired_speed == pytest.approx(8.0 * 3.6)
     assert parked_v.get_transform().location.y == pytest.approx(-3.0)  # library +3 m left = CARLA y -3
@@ -134,10 +137,10 @@ def test_director_spawns_lead_parked_and_pedestrian(fake_carla):
 def test_director_pedestrian_walks_when_triggered(fake_carla):
     ped = ScriptedActor(3, ObjectClass.PEDESTRIAN, "pedestrian_crossing", {"s": 100.0, "trigger_dist": 30.0, "speed": 1.4, "side": 1.0})  # fmt: skip
     _, director = _director(fake_carla, ped)
-    (walker,) = director.spawn()
-    director.tick(0.05, 10.0)
+    (walker,) = director.spawn(EGO)
+    director.tick(0.05, 10.0, EGO)
     assert not hasattr(walker, "control") or walker.control.speed == 0.0
-    director.tick(0.10, 80.0)  # within trigger_dist
+    director.tick(0.10, 80.0, EGO)  # within trigger_dist
     assert walker.control.speed == pytest.approx(1.4)
     d = walker.control.direction  # side +1 walks towards library -y = CARLA +y
     assert d.x == pytest.approx(0.0, abs=1e-9) and d.y == pytest.approx(1.0)
@@ -146,22 +149,22 @@ def test_director_pedestrian_walks_when_triggered(fake_carla):
 def test_director_lead_braking_via_traffic_manager(fake_carla):
     lead = ScriptedActor(1, ObjectClass.CAR, "lead", {"s0": 30.0, "v_cruise": 8.0, "brake_t": 2.0, "brake_to": 2.0, "brake_decel": 3.0, "brake_hold": 4.0})  # fmt: skip
     _, director = _director(fake_carla, lead)
-    director.spawn()
-    director.tick(1.0, 0.0)
+    director.spawn(EGO)
+    director.tick(1.0, 0.0, EGO)
     assert fake_carla.last_tm.desired_speed == pytest.approx(8.0 * 3.6)
-    director.tick(2.1, 0.0)
+    director.tick(2.1, 0.0, EGO)
     assert fake_carla.last_tm.desired_speed == pytest.approx(2.0 * 3.6)
-    director.tick(8.5, 0.0)  # hold (reached at t = 4 s, 4 s long) is over: back to cruise
+    director.tick(8.5, 0.0, EGO)  # hold (reached at t = 4 s, 4 s long) is over: back to cruise
     assert fake_carla.last_tm.desired_speed == pytest.approx(8.0 * 3.6)
 
 
 def test_director_cross_stream_is_driven_every_tick_and_destroyed_after_passing(fake_carla):
     stream = ScriptedActor(1, ObjectClass.CAR, "cross_stream", {"junction_index": 0, "direction": 1.0, "speed": 10.0, "gap_mean": 3.0, "gap_min": 2.5, "path_offset": 3.0})  # fmt: skip
     session, director = _director(fake_carla, stream, junction_s=((100.0, 110.0),))
-    director.spawn()
+    director.spawn(EGO)
     seen: set[int] = set()
     for k in range(1, 400):
-        director.tick(0.05 * k, 0.0)
+        director.tick(0.05 * k, 0.0, EGO)
         for v in session.actors:
             seen.add(v.id)
             vel = v.target_velocity  # re-applied every tick, no autopilot
@@ -201,7 +204,7 @@ _PARKED = {"s": 50.0, "lateral": 3.0, "length": 4.5, "width": 1.9}
 def test_spawn_retries_with_the_actor_lifted(fake_carla):
     session, director = _director(fake_carla, ScriptedActor(2, ObjectClass.CAR, "parked", _PARKED))
     session.world.spawn_failures = 2
-    (car,) = director.spawn()
+    (car,) = director.spawn(EGO)
     z = [t.location.z for t in session.world.try_spawn_poses]
     assert z[1] - z[0] == pytest.approx(0.5) and z[2] - z[0] == pytest.approx(1.0)
     assert car.get_transform().location.z == z[2] and director.skipped == []
@@ -211,7 +214,7 @@ def test_parked_is_skipped_with_a_warning_after_three_failures(fake_carla):
     session, director = _director(fake_carla, ScriptedActor(2, ObjectClass.CAR, "parked", _PARKED))
     session.world.spawn_failures = 3
     with pytest.warns(UserWarning, match="2"):
-        assert director.spawn() == []
+        assert director.spawn(EGO) == []
     assert director.skipped == [2] and len(session.world.try_spawn_poses) == 3
 
 
@@ -219,4 +222,36 @@ def test_lead_raises_naming_id_and_pose_after_three_failures(fake_carla):
     session, director = _director(fake_carla, ScriptedActor(1, ObjectClass.CAR, "lead", _LEAD))
     session.world.spawn_failures = 3
     with pytest.raises(RuntimeError, match=r"lead actor 1 .*30\.0"):
-        director.spawn()
+        director.spawn(EGO)
+
+
+def test_carla_director_receives_ego(fake_carla):
+    ped = ScriptedActor(3, ObjectClass.PEDESTRIAN, "pedestrian_crossing", {"s": 100.0, "trigger_dist": 30.0, "speed": 1.4, "side": 1.0})  # fmt: skip
+    _, director = _director(fake_carla, ped)
+    seen = []
+    real = director._mgr.step
+    director._mgr.step = lambda t, dt, ego, s: seen.append(ego) or real(t, dt, ego, s)
+    director.spawn(EGO)
+    later = EgoState(0.1, 9.0, 0.0, 0.0, 6.0, 0.0, 0.0)
+    director.tick(0.1, 9.0, later)
+    assert seen == [EGO, later]  # the real ego state, not a zero state
+
+
+def test_director_lead_braking_is_enforced_by_velocity(fake_carla):
+    lead = ScriptedActor(1, ObjectClass.CAR, "lead", {"s0": 30.0, "v_cruise": 8.0, "brake_t": 0.0, "brake_to": 0.0, "brake_decel": 6.0})  # fmt: skip
+    _, director = _director(fake_carla, lead)
+    (car,) = director.spawn(EGO)
+    for k in range(1, 11):
+        director.tick(0.05 * k, 0.0, EGO)
+    vel = car.target_velocity  # 6 m/s^2 for 0.5 s from 8 m/s
+    assert math.hypot(vel.x, vel.y) == pytest.approx(8.0 - 6.0 * 0.5, abs=0.1)
+
+
+def test_director_cut_in_is_velocity_driven_with_lateral_component(fake_carla):
+    cutter = ScriptedActor(7, ObjectClass.CAR, "cut_in", {"s0": 20.0, "v": 10.0, "lane": 1.0, "t_cut": 0.0, "t_lc": 2.0})  # fmt: skip
+    _, director = _director(fake_carla, cutter)
+    (car,) = director.spawn(EGO)
+    for k in range(1, 21):
+        director.tick(0.05 * k, 0.0, EGO)
+    vel = car.target_velocity  # library lateral speed -1.75 m/s (right) = CARLA +y after the flip
+    assert vel.x == pytest.approx(10.0) and vel.y == pytest.approx(1.75)

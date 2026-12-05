@@ -1,0 +1,72 @@
+{
+ "n_seeds": 200,
+ "variants": {
+  "legacy cv": {
+   "IDSW": 727,
+   "MOTA": 0.91162109375,
+   "IDF1": 0.7483164840236456,
+   "HOTA": 0.77521868728604
+  },
+  "imm coast 1.0, lost list 2 s (default)": {
+   "IDSW": 53,
+   "MOTA": 0.9683541666666667,
+   "IDF1": 0.9672318541830456,
+   "HOTA": 0.9341214517724322
+  },
+  "imm coast 1.0, lost list off": {
+   "IDSW": 124,
+   "MOTA": 0.9678138020833333,
+   "IDF1": 0.9284168166790261,
+   "HOTA": 0.9150767279350339
+  },
+  "imm coast 0.25, lost list 2 s": {
+   "IDSW": 65,
+   "MOTA": 0.9280130208333334,
+   "IDF1": 0.9384117386307764,
+   "HOTA": 0.8926183246502895
+  },
+  "imm coast 0.25, lost list off": {
+   "IDSW": 515,
+   "MOTA": 0.9245572916666666,
+   "IDF1": 0.7594136471792018,
+   "HOTA": 0.7994951922560759
+  }
+ },
+ "checks": [
+  {
+   "name": "ID switches, default imm vs legacy (total over seeds)",
+   "value": "53 vs 727",
+   "bar": "imm < legacy",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "MOTA, default imm vs legacy (mean)",
+   "value": "0.9684 vs 0.9116",
+   "bar": "imm >= legacy",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "lost list reduces ID switches (default coast 1.0)",
+   "value": "53 on vs 124 off",
+   "bar": "on < off",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "lost list reduces ID switches (coast 0.25, where tracks die in the 1 s occlusion)",
+   "value": "65 on vs 515 off",
+   "bar": "on < off",
+   "outcome": "PASSED",
+   "note": ""
+  }
+ ],
+ "data": "(a) 2-8 crossing targets (seed % 4), 10 % dropout, 1 s occlusion, clutter 0.5/scan",
+ "not_run": "greedy and BEV-IoU association variants are not implemented in the tracker (the plan ships them only if they win)",
+ "exp": "TRK-05",
+ "title": "Association and life cycle",
+ "bar": "fewer ID switches than today's tracker, MOTA not lower; lost list reduces switches",
+ "decision": "Association and life-cycle defaults stay as in A7. After the duplicate-birth fix (a true box outside its track's 99 % gate used to birth a second track) MOTA is above legacy.",
+ "verdict": "pass"
+}

@@ -1,0 +1,2 @@
+method=kiss_icp bag=/Users/saketkohinkar/data/slam_public/bags/kitti00 gt=/Users/saketkohinkar/data/slam_public/gt/kitti00.tum
+status=ok

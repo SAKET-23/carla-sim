@@ -33,6 +33,7 @@ ARGS = {  # name -> default; empty string means "not set"
     "weather": "",  # carla only; a traffic.WEATHER preset or a JSON dict of WeatherParameters fields; empty: scenario default
     "bg_vehicles": "0",  # carla only; background Traffic Manager vehicles
     "bg_walkers": "0",
+    "supervisor": "off",  # off | l3 | l4: the ODD supervisor node
 }
 
 
@@ -69,6 +70,8 @@ def _nodes(context):
         raise RuntimeError(f"sim must be litesim or carla, got {a['sim']!r}")
     if a["mode"] not in ("ground_truth", "perception"):
         raise RuntimeError(f"mode must be ground_truth or perception, got {a['mode']!r}")
+    if a["supervisor"] not in ("off", "l3", "l4"):
+        raise RuntimeError(f"supervisor must be off, l3 or l4, got {a['supervisor']!r}")
     perception = a["mode"] == "perception"
     if perception and a["sim"] == "litesim":
         raise RuntimeError("perception mode needs sim:=carla (LiteSim has no sensors)")
@@ -101,6 +104,8 @@ def _nodes(context):
         node("hybrid_av_nodes", "mpc_node", mode=a["mode"], peer_wait_s=30.0),
         node("hybrid_av_nodes", "localization_node", mode=a["mode"], kiss_icp=kiss),
     ]
+    if a["supervisor"] != "off":
+        actions.append(node("hybrid_av_nodes", "supervisor_node", mode=a["supervisor"]))
     if perception:
         seg_cfg = a["seg_config"] or _repo_path("configs/perception/segmentation.yaml")
         det_cfg = a["det_config"] or _repo_path("configs/perception/detection3d.yaml")

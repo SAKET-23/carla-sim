@@ -1,0 +1,42 @@
+{
+ "data": "(b) LiteSim lidar2d, 1440 rays, 3 slabs; truck 10 x 2.4 m at the kerb, pedestrian 1.6 m/s, static fleet car on the far kerb; occlusion.visible not needed (lidar2d ray-casts occlusion itself)",
+ "checks": [
+  {
+   "name": "ego reaction distance gain with the fleet car (gap to the pedestrian at AEB trigger, m)",
+   "value": "13.0 m earlier (own sensors 14.8 m, with fleet 27.8 m)",
+   "bar": "> 5 m (starting guess)",
+   "outcome": "PASSED",
+   "note": "the trigger rule (pedestrian in the costmap within 30 m) is ours"
+  },
+  {
+   "name": "AEB outcome, own sensors only",
+   "value": "collision False, final gap 9.0 m",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": ""
+  },
+  {
+   "name": "AEB outcome, with fleet car",
+   "value": "collision False, final gap 22.0 m",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": ""
+  }
+ ],
+ "skipped": [],
+ "media": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x3-tracking-mapping/runs/videos/x3_a23/M1-E8",
+ "own": {
+  "trigger_gap_m": 14.75,
+  "collision": false,
+  "stopped_gap_m": 8.989999999999995
+ },
+ "fleet": {
+  "trigger_gap_m": 27.75,
+  "collision": false,
+  "stopped_gap_m": 21.989999999999995
+ },
+ "exp": "M1-E8",
+ "title": "Occluded pedestrian, fleet car",
+ "bar": "ego reacts > 5 m earlier (starting guess); AEB trigger",
+ "verdict": "pass"
+}

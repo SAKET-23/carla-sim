@@ -19,6 +19,7 @@ pytest.importorskip("tensorrt")
 pytestmark = pytest.mark.gpu
 
 from hybrid_av.geometry import iou_3d
+from hybrid_av.perception.trt_common import engine_path
 
 CFGS = Path(__file__).resolve().parents[2] / "configs/perception"
 SEG = Path(os.environ.get("SEG_DATA", "/workspace/datasets/seg"))
@@ -30,6 +31,8 @@ N_FRAMES, N_RUNS = 100, 500
 def _cfg(name: str) -> dict:
     cfg = yaml.safe_load((CFGS / name).read_text())
     for k in ("checkpoint", "weights", "engine"):
+        if k == "engine" and k in cfg:
+            cfg[k] = str(engine_path(cfg))
         if k in cfg and not Path(cfg[k]).exists():
             pytest.skip(f"{cfg[k]} missing")
     return cfg

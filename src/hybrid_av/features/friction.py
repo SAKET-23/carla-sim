@@ -13,6 +13,7 @@ TAU_RECOVER = 3.0  # s
 AY_MIN = 1.0  # m/s^2, model lateral acceleration needed to judge saturation
 RHO_SAT = 0.7
 N_SAT = 3
+MU_WET_PRIOR = 0.6  # starting value, to be fixed from the B9 frames
 
 
 class FrictionEstimator:
@@ -26,7 +27,7 @@ class FrictionEstimator:
         self._vy_r: np.ndarray | None = None  # parallel linear-tyre model state [vy, r]
         self._count = 0
 
-    def update(self, ego: EgoState, delta: float, dt: float) -> float:
+    def update(self, ego: EgoState, delta: float, dt: float, wetness: float | None = None) -> float:
         vx, ay = ego.vx, ego.vx * ego.r
         u = float(np.hypot(ego.ax, ay)) / G
         saturated = False
@@ -46,6 +47,12 @@ class FrictionEstimator:
         if saturated:
             self._mu += dt / self.tau * (u / 0.9 - self._mu)
         else:
-            self._mu += dt / TAU_RECOVER * (self._prior - self._mu)
+            prior = self._prior if wetness is None else 1 - (1 - MU_WET_PRIOR) * wetness
+            # a wet cue is a prior, not a measurement: it takes effect at once (no slip on a straight to show it)
+            self._mu = (
+                prior
+                if wetness is not None and prior < self._mu
+                else self._mu + dt / TAU_RECOVER * (prior - self._mu)
+            )
         self._mu = float(np.clip(max(self._mu, u / 0.95), MU_LO, MU_HI))
         return self._mu

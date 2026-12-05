@@ -2,7 +2,7 @@ backend: gt  # gt | torch | trt
 name: pidnet_s  # pidnet_s | segformer_b0 (torch backend)
 weights: /workspace/models/checkpoints/seg.pth
 onnx: /workspace/models/onnx/seg.onnx
-engine: /workspace/models/engines/rtx-4000-ada/seg.plan  # trt backend
+engine: /workspace/models/engines/${GPU_SLUG}/seg.plan  # trt backend
 mean: [0.485, 0.456, 0.406]
 std: [0.229, 0.224, 0.225]
 input_hw: [720, 1280]

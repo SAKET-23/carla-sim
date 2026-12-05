@@ -1,0 +1,10 @@
+{
+ "skipped": "no public sample at hand: nuScenes mini and Argoverse 2 sample sizes, licences and download terms are unverified and no download is trivially available; not attempted (optional experiment)",
+ "rows": {},
+ "checks": [],
+ "data": "public sample (not run)",
+ "exp": "PRD-07",
+ "title": "Public real-world sample",
+ "bar": "reported, no pass bar (optional)",
+ "verdict": "skipped"
+}

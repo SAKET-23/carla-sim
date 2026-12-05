@@ -6,6 +6,10 @@ from typing import Literal
 import numpy as np
 
 from hybrid_av.features.extractor import BUMPER_EXTRA, FeatureExtractor, FeatureFrame
+from hybrid_av.mapping.config import MappingConfig
+from hybrid_av.mapping.costmap import build_costmap
+from hybrid_av.mapping.dynamic import points_in_boxes
+from hybrid_av.mapping.voxel_grid import VoxelGrid
 from hybrid_av.mpc.controller import BicycleMPC, MPCConfig, MPCResult, Reference
 from hybrid_av.mpc.corridor import corridor_from_trajectory, reference_from_trajectory
 from hybrid_av.planning.behavior import BehaviorConfig, BehaviorPlanner
@@ -14,7 +18,11 @@ from hybrid_av.planning.lattice import FrenetPlanner, LatticeConfig
 from hybrid_av.planning.reference import ReferenceConfig, ReferenceGenerator
 from hybrid_av.planning.route import Route, RouteBuilder
 from hybrid_av.planning.world_model import WorldModel
+from hybrid_av.prediction.blend import PredictionConfig, predict_objects
+from hybrid_av.safety.fallback import FallbackConfig, controlled_stop
+from hybrid_av.safety.supervisor import SupervisorOutput
 from hybrid_av.sim.litesim.lanes import LaneSet
+from hybrid_av.sim.litesim.lidar2d import lidar2d
 from hybrid_av.types import (
     ActuatorCommand,
     Control,
@@ -22,6 +30,7 @@ from hybrid_av.types import (
     LanePlan,
     LaneSegment,
     LocalTrajectory,
+    Maneuver,
     ObjectState,
     Observation,
     OddStatus,
@@ -35,15 +44,31 @@ from hybrid_av.vehicle.params import VehicleParams
 _CORRIDOR_AHEAD = 80.0  # m
 _CORRIDOR_MARGIN = 0.5  # m added to the ego half-width
 HOLD_SPEED = 0.5  # m/s: below this a stop request holds the car (about one MPC step of braking from here)
+PULL_DELAY_S = 3.0  # s, MRM start to the first lane change
+PULL_MARGIN_M = 5.0  # m of road beyond the minimum lane-change length that must remain after the wait
 HOLD_BRAKE = 0.5  # brake held at standstill
 _EXTEND_M = 150.0  # straight continuation past the route end so the lattice never plans off the route
 _PRED_RANGE = 100.0  # m, ground-truth objects farther than this get no constant-velocity prediction
+_MOUNT_Z = 1.9  # m, lidar2d's default sensor height
 _T31 = np.arange(31) * 0.1
 _STOP_LEAD_M = 10.0  # m beyond the comfortable braking distance at which a stop point reaches the lattice
 _RESET_M, _RESET_V = (
     1.5,
     3.0,
 )  # m, m/s: planning restarts from the measured state beyond this distance from the plan
+
+
+def wait_decel(v: float, t_left: float, a_after: float, req, a_max: float) -> float:
+    """Largest deceleration in [0, a_max] such that, when t_left has passed, the stop point v_w^2/(2 a_after) (a_after
+    is the deceleration the MRM uses once the lane change may start) still holds the lane change: >= req(v_w)."""
+    ok = lambda a: (v - a * t_left) ** 2 / (2 * a_after) >= req(v - a * t_left)
+    if ok(a_max):
+        return a_max
+    lo, hi = 0.0, a_max  # shortcut: ok(0) is not checked, a coast is the floor (never accelerate)
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if ok(mid) else (lo, mid)
+    return lo
 
 
 @dataclass
@@ -123,15 +148,31 @@ class AutonomyStack:
         planner: Literal["route", "frenet"] = "route",
         lattice_cfg: LatticeConfig | None = None,
         behavior_cfg: BehaviorConfig | None = None,
+        mapping: Literal["off", "local"] = "off",
+        tracker=None,
+        pred_cfg: PredictionConfig | None = None,
+        map_cfg: MappingConfig | None = None,
     ):
+        """frenet mode only: `tracker` (anything with track_details(), i.e. Tracker with filter imm) replaces the
+        constant-velocity predictions; mapping "local" feeds the lattice a costmap from the voxel grid."""
         self.params, self.lm, self.mpc_cfg, self.ref_cfg = params, lm, mpc_cfg, ref_cfg
         if planner not in ("route", "frenet"):
             raise ValueError(f"planner must be 'route' or 'frenet', got {planner!r}")
-        self.planner = planner
+        if mapping not in ("off", "local"):
+            raise ValueError(f"mapping must be 'off' or 'local', got {mapping!r}")
+        if planner == "route" and (mapping == "local" or tracker is not None):
+            raise ValueError("mapping and tracker feed the frenet planner only")
+        self.planner, self.mapping, self.tracker = planner, mapping, tracker
+        self.pred_cfg, self.map_cfg = pred_cfg or PredictionConfig(), map_cfg or MappingConfig()
         self.lattice_cfg, self.behavior_cfg = lattice_cfg or LatticeConfig(), behavior_cfg or BehaviorConfig()
         self.ref_gen = ReferenceGenerator(ref_cfg, mpc_cfg)
         self.mpc = BicycleMPC(params, mpc_cfg)
         self.last_control = Control(0.0, 0.0)
+        self.fb_cfg, self.shoulder_lane = (
+            FallbackConfig(),
+            None,
+        )  # shoulder_lane: lane id the pull_over targets
+        self._pull_over, self._pull_t0 = False, None  # _pull_t0: sim time the pull_over request began
 
     def reset(self, route: Route, lanes: tuple[int, int] = (0, 0)) -> None:
         self.route = route
@@ -140,6 +181,12 @@ class AutonomyStack:
             self._graph, self._k, self.traj = graph, 0, None
             self._frame = graph.nearest_segment(route.x[0], route.y[0], route.psi[0]) if graph else 0
             self.lattice = FrenetPlanner(self.params, self.lattice_cfg)
+            m = self.map_cfg
+            self._grid = (
+                VoxelGrid(m.size_xyz, m.res, m.origin_z, m.l_occ, m.l_free, m.l_min, m.l_max, m.decay)
+                if self.mapping == "local"
+                else None
+            )
             self.behavior = BehaviorPlanner(self.behavior_cfg, graph)
         if hasattr(self, "extractor"):
             self.extractor.reset(route)
@@ -152,8 +199,48 @@ class AutonomyStack:
         return self.extractor.extract(obs, self.last_control, self.mpc_cfg.dt)
 
     def act(
-        self, obs: Observation, action: PolicyAction, features: FeatureFrame | None = None
+        self,
+        obs: Observation,
+        action: PolicyAction,
+        features: FeatureFrame | None = None,
+        sup: SupervisorOutput | None = None,
+        mu_odd: float | None = None,
     ) -> StackOutput:
+        """`sup` None is the legacy path. With a supervisor output: speed_scale scales the target speed, headway_scale
+        the behaviour headway, and an in-lane stop (variant in_lane_stop: MRM_IMMEDIATE and STOPPED carry it) replaces the command by X6's
+        controlled stop at a_stop(min(mu_est, mu_odd))."""
+        if sup is None:
+            return self._act(obs, action, features)
+        if (
+            mu_odd is not None
+        ):  # the ODD's friction (LiteSim: the true one) caps what the MPC and the planner assume;
+            features = features or self.features(
+                obs
+            )  # the estimator starts at its prior 1.0 and converges slowly
+            features = replace(features, mu_est=min(features.mu_est, mu_odd))
+        if sup.speed_scale != 1.0:
+            action = replace(action, alpha_v=action.alpha_v * sup.speed_scale)
+        self._pull_over = sup.mrm_variant == "pull_over"
+        if not self._pull_over:
+            self._pull_t0 = None
+        elif self._pull_t0 is None:
+            self._pull_t0 = obs.ego.t
+        if self.planner == "frenet":
+            self.behavior.cfg = replace(
+                self.behavior_cfg, headway=self.behavior_cfg.headway * sup.headway_scale
+            )
+        prev = self.last_control
+        out = self._act(obs, action, features)
+        if sup.mrm_variant != "in_lane_stop":  # MRM_IMMEDIATE and STOPPED always carry it
+            return out
+        ego, mu = obs.ego, min(out.features.mu_est, 1.0 if mu_odd is None else mu_odd)
+        route = self._routes[self._frame] if self.planner == "frenet" else self.route  # the lane being driven
+        u = controlled_stop(ego, route, prev, mu, self.fb_cfg, self.params)
+        cmd = control_to_actuator(u, ego.vx, self.params, self.lm)
+        self.last_control = u
+        return replace(out, command=cmd, control=u)
+
+    def _act(self, obs: Observation, action: PolicyAction, features: FeatureFrame | None) -> StackOutput:
         feats = features or self.features(obs)
         if self.planner == "frenet":
             return self._act_frenet(obs, action, feats)
@@ -191,7 +278,12 @@ class AutonomyStack:
     def _act_frenet(self, obs: Observation, action: PolicyAction, feats: FeatureFrame) -> StackOutput:
         ego, c = obs.ego, self.mpc_cfg
         action = self._overtaking(action, feats)
-        preds = _cv_predictions(obs.objects, ego)  # every tick, so the stamp solve assumes (ego.t) is exact
+        # every tick, so the stamp solve assumes (ego.t) is exact
+        preds = (
+            _cv_predictions(obs.objects, ego)
+            if self.tracker is None
+            else tuple(predict_objects(self.tracker.track_details(), self._graph, self.pred_cfg))
+        )
         if self._k % self.plan_every == 0 or self.traj is None:  # planner at 10 Hz, MPC at 20 Hz
             self.traj = self._plan(obs, action, feats, preds)
         self._k += 1
@@ -220,9 +312,13 @@ class AutonomyStack:
     def _overtaking(self, action: PolicyAction, feats: FeatureFrame) -> PolicyAction:
         """The policy sees the stopped car as a lead in its own lane and answers with alpha_v -> 0 and the brake flag;
         while the behaviour layer overtakes that very car both would stall the ego half-way into the other lane. Any
-        other lead (a pedestrian, a braking car) keeps the policy's say."""
+        other lead (a pedestrian, a braking car) keeps the policy's say; the rest of a cone row counts as that car."""
         b = self.behavior
-        if b.state == "OVERTAKE" and feats.lead is not None and feats.lead.id == b._d["ob"].id:
+        if (
+            b.state == "OVERTAKE"
+            and feats.lead is not None
+            and feats.lead.id in b._d.get("row", {b._d["ob"].id})
+        ):
             return replace(action, alpha_v=1.0, brake=0.0)
         return action
 
@@ -243,6 +339,26 @@ class AutonomyStack:
             return ego
         return replace(ego, x=x, y=y, psi=psi, vx=v, vy=0.0, r=v * ip(prev.kappa), ax=ip(prev.a))
 
+    def _pull_stop_point(self, m: Maneuver, rb: Route, ego, elapsed: float, mu: float) -> Maneuver:
+        """Stop point of a pull-over. The road a lane change needs, req(v): the larger of the curvature-limited S-curve
+        (sqrt(5.77 D / kappa_max)) and the lane-change time at the lateral grip left beside braking at the MRM
+        deceleration, times the speed, plus PULL_MARGIN_M. During the 3 s wait brake at most wait_decel (never
+        accelerate; s_stop None when coasting) so that req still fits at its end; afterwards the stop point is at least
+        req ahead (the behaviour's own v^2/(2a) leaves the lattice no slack to steer). Once on the shoulder the
+        supervisor switches to the in-lane stop."""
+        d = abs(self._routes[self.shoulder_lane].project(ego.x, ego.y).lateral)
+        b, g = self.behavior.cfg, 9.81
+        a_after = min(b.mrm_decel, b.mrm_mu_frac * mu * g)
+        mug = self.lattice_cfg.fric_margin * mu * g
+        t_lc = np.sqrt(5.77 * d / max(np.sqrt(max(mug**2 - a_after**2, 0.0)), 0.3 * mug))
+        l_kappa = np.sqrt(5.77 * d / self.lattice_cfg.kappa_max)
+        req = lambda v: max(l_kappa, v * t_lc) + PULL_MARGIN_M
+        s, v = rb.project(ego.x, ego.y).s, ego.vx
+        if elapsed >= PULL_DELAY_S:
+            return replace(m, v_target=min(m.v_target, v), s_stop=s + max(v**2 / (2 * a_after), req(v)))
+        a = wait_decel(v, PULL_DELAY_S - elapsed, a_after, req, self.ref_cfg.a_lon_comfort)
+        return replace(m, v_target=min(m.v_target, v), s_stop=s + v**2 / (2 * a) if a > 1e-3 else None)
+
     def _curve_cap(self, route: Route, obs: Observation, mu: float) -> float:
         """Speed now from which the comfort lateral acceleration holds on the curves ahead at comfort deceleration: the
         route-mode reference's rule 1 (same a_lat_max, same mu), so both modes slow for curves alike."""
@@ -260,8 +376,18 @@ class AutonomyStack:
         lane = self._graph.nearest_segment(ego.x, ego.y, ego.psi) if self._graph else 0
         odd = OddStatus(True, (), feats.mu_est, 0.0)
         plan = lambda r, i: LanePlan((i,), r, ("follow",), goal, ())
-        world = WorldModel(ego, plan(rb, self._frame), lane, (), preds, None, tr, feats.mu_est, odd)
-        m = self.behavior.step(world, ego.t)
+        cm = self._costmap(obs) if self._grid is not None else None
+        world = WorldModel(ego, plan(rb, self._frame), lane, (), preds, cm, tr, feats.mu_est, odd)
+        # R157 5.2.6.5.2.3: no lane change in the first 3 s of the MRM. The lane is kept, braking gently enough that
+        # the road left at the end of the wait still holds the lane change (wait_decel). A hazard drops the pull-over
+        # (the supervisor switches to in_lane_stop), which is the "unless needed" case.
+        late = self._pull_over and ego.t - self._pull_t0 >= PULL_DELAY_S
+        kw = (
+            {"supervisor": "mrm", "shoulder": self.shoulder_lane if late else None} if self._pull_over else {}
+        )
+        m = self.behavior.step(world, ego.t, **kw)
+        if self._pull_over:
+            m = self._pull_stop_point(m, rb, ego, ego.t - self._pull_t0, feats.mu_est)
         action = self._overtaking(action, feats)
         rt = self._routes[m.target_lane]
         s_stop = m.s_stop
@@ -288,6 +414,32 @@ class AutonomyStack:
             return self.lattice.stop_trajectory(world, ego.t)
         half = rt.lane_width[0] / 2 - self.lattice_cfg.corridor_margin
         return self.lattice.plan(world, m, ego.t, d_pref=float(np.clip(action.delta_y, -half, half)))
+
+    def _costmap(self, obs: Observation):
+        """Scan -> voxel grid -> costmap (odom = LiteSim world). shortcut: the scan is lidar2d over ground-truth boxes,
+        the LiteSim stand-in for the sensor, planar, so no ground segmentation (ground_z NaN = ego plane at z 0); no lane
+        layer, no radar (the stack has no radar input). Points inside the tracker's confirmed boxes (inflated) carve
+        free space but add no hit, so a passing car leaves no ghost trail (F26). CARLA gets /map/costmap from mapping_node (A19)."""
+        ego, g, m = obs.ego, self._grid, self.map_cfg
+        pts, _ = lidar2d(ego, obs.objects)
+        c, s = np.cos(ego.psi), np.sin(ego.psi)
+        world = np.column_stack(
+            [
+                ego.x + c * pts[:, 0] - s * pts[:, 1],
+                ego.y + s * pts[:, 0] + c * pts[:, 1],
+                pts[:, 2] + _MOUNT_Z,
+            ]
+        )
+        g.scroll((ego.x, ego.y, 0.0))
+        dyn = None
+        if self.tracker is not None:
+            dyn = ~points_in_boxes(world, [d.obj for d in self.tracker.track_details()])
+        g.update(world, (ego.x, ego.y, _MOUNT_Z), dyn)
+        nx, ny, _ = g._n
+        return build_costmap(
+            g, np.full((nx, ny), np.nan), None, np.zeros((nx, ny), bool), h_lo=m.h_lo, h_hi=m.h_hi,
+            r_inscribed=m.r_inscribed, r_inflate=m.r_inflate, k=m.k, stamp=ego.t,
+        )  # fmt: skip
 
     def _obstacles(self, obs: Observation, route_s: float, delta_y: float) -> list[ObjectState]:
         """Objects whose constant-velocity path enters the ego corridor within the horizon, nearest first."""

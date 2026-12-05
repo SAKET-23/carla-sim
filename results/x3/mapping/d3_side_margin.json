@@ -1,0 +1,2022 @@
+{
+ "rows": [
+  {
+   "family": "cone_row",
+   "seed": 0,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.3277241175979219
+  },
+  {
+   "family": "cone_row",
+   "seed": 1,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.27423377995089276
+  },
+  {
+   "family": "cone_row",
+   "seed": 2,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.4806715336999907
+  },
+  {
+   "family": "cone_row",
+   "seed": 3,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.14673756628950435
+  },
+  {
+   "family": "cone_row",
+   "seed": 4,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.41124014874968257
+  },
+  {
+   "family": "cone_row",
+   "seed": 5,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.3507114237172129
+  },
+  {
+   "family": "cone_row",
+   "seed": 6,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.2841059372435015
+  },
+  {
+   "family": "cone_row",
+   "seed": 7,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.32238764340611364
+  },
+  {
+   "family": "cone_row",
+   "seed": 8,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.48503999853005
+  },
+  {
+   "family": "cone_row",
+   "seed": 9,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.3821242169767604
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50000,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7947126969811438
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50001,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.4042770721259127,
+   "gap": 2.838067818740436
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50002,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.313945884511146,
+   "gap": 2.60620044712167
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50003,
+   "margin": 0.05,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.2960606705391459,
+   "gap": 1.6608650890773136
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50004,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.40169251164955444,
+   "gap": 5.741219453691554
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50005,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7260791004631826
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50006,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7132816077473754
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50007,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.3409475246956888,
+   "gap": 5.6871016984283695
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50008,
+   "margin": 0.05,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.2734218015070163,
+   "gap": 1.4874629429697297
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50009,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7894830515038571
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50010,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.8901620014187823
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50011,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.9077029058346173
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 0,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.2776600633394809,
+   "gap": 5.656245150383585
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 1,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.40126619706555594,
+   "gap": 5.689978047675132
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 2,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.154866660848533
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 3,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.1534581755328752
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 4,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.32149515780260624,
+   "gap": 5.67416588062566
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 5,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.37543706693130674,
+   "gap": 5.6714765633593105
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 6,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.2908601021843126,
+   "gap": 5.691608753590974
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 7,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.39166083714653366,
+   "gap": 5.673161771403004
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 8,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.1209063521944655
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 9,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.28058226548116894,
+   "gap": 5.694583431393598
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 10,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.2663832741683335,
+   "gap": 5.652945944827709
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 11,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.1967291993001026
+  },
+  {
+   "family": "nominal",
+   "seed": 0,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 1,
+   "margin": 0.05,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.44828024309222586,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 2,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 3,
+   "margin": 0.05,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.7194760369782353,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 4,
+   "margin": 0.05,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.3615777533408627,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 5,
+   "margin": 0.05,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.19364527937020934,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 6,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 7,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 8,
+   "margin": 0.05,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.7679488397219076,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 9,
+   "margin": 0.05,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.6138762356855457,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 10,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 11,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 12,
+   "margin": 0.05,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.23199514384356507,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 13,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 14,
+   "margin": 0.05,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.2955944721851131,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 15,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 16,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 17,
+   "margin": 0.05,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.7668204863417051,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 18,
+   "margin": 0.05,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 19,
+   "margin": 0.05,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.22053272939660443,
+   "gap": Infinity
+  },
+  {
+   "family": "cone_row",
+   "seed": 0,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.24901414369342761
+  },
+  {
+   "family": "cone_row",
+   "seed": 1,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.27423377995089276
+  },
+  {
+   "family": "cone_row",
+   "seed": 2,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.4806715336999907
+  },
+  {
+   "family": "cone_row",
+   "seed": 3,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.3971965416466505
+  },
+  {
+   "family": "cone_row",
+   "seed": 4,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.41124014874968257
+  },
+  {
+   "family": "cone_row",
+   "seed": 5,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.3593723913956075
+  },
+  {
+   "family": "cone_row",
+   "seed": 6,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.2841059372435015
+  },
+  {
+   "family": "cone_row",
+   "seed": 7,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.6106647479344746
+  },
+  {
+   "family": "cone_row",
+   "seed": 8,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.500947949812869
+  },
+  {
+   "family": "cone_row",
+   "seed": 9,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.3821242169767604
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50000,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7947126969811438
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50001,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.4042770721259127,
+   "gap": 2.838067818740436
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50002,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.313945884511146,
+   "gap": 2.60620044712167
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50003,
+   "margin": 0.1,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.2960606705391459,
+   "gap": 1.6608650890773136
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50004,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.40169251164955444,
+   "gap": 5.741219453691554
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50005,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7260791004631826
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50006,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7132816077473754
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50007,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.3409475246956888,
+   "gap": 5.6871016984283695
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50008,
+   "margin": 0.1,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.2734218015070163,
+   "gap": 1.4874629429697297
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50009,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7894830515038571
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50010,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.8901620014187823
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50011,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.9077029058346173
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 0,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.2776600633394809,
+   "gap": 5.656245150383585
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 1,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.40126619706555594,
+   "gap": 5.689978047675132
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 2,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.154866660848533
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 3,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.1534581755328752
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 4,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.32149515780260624,
+   "gap": 5.67416588062566
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 5,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.37543706693130674,
+   "gap": 5.6714765633593105
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 6,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.2908601021843126,
+   "gap": 5.691608753590974
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 7,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.39166083714653366,
+   "gap": 5.673161771403004
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 8,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.1209063521944655
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 9,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.28058226548116894,
+   "gap": 5.694583431393598
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 10,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.2663832741683335,
+   "gap": 5.652945944827709
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 11,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.1967291993001026
+  },
+  {
+   "family": "nominal",
+   "seed": 0,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 1,
+   "margin": 0.1,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.43897107809378116,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 2,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 3,
+   "margin": 0.1,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.7194760369782353,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 4,
+   "margin": 0.1,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.3614211320165917,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 5,
+   "margin": 0.1,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.19329975998931065,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 6,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 7,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 8,
+   "margin": 0.1,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.7679488397219076,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 9,
+   "margin": 0.1,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.61346823294132,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 10,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 11,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 12,
+   "margin": 0.1,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.23199514384356507,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 13,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 14,
+   "margin": 0.1,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.2955944721851131,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 15,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 16,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 17,
+   "margin": 0.1,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.7668204863417051,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 18,
+   "margin": 0.1,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 19,
+   "margin": 0.1,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.22053272939660443,
+   "gap": Infinity
+  },
+  {
+   "family": "cone_row",
+   "seed": 0,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.36228308771637596
+  },
+  {
+   "family": "cone_row",
+   "seed": 1,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.5865188234757585
+  },
+  {
+   "family": "cone_row",
+   "seed": 2,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.42731458595924315
+  },
+  {
+   "family": "cone_row",
+   "seed": 3,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.3545330037204808
+  },
+  {
+   "family": "cone_row",
+   "seed": 4,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.30080611005228725
+  },
+  {
+   "family": "cone_row",
+   "seed": 5,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.2699390070212132
+  },
+  {
+   "family": "cone_row",
+   "seed": 6,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.5476977988925927
+  },
+  {
+   "family": "cone_row",
+   "seed": 7,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.37351977633692895
+  },
+  {
+   "family": "cone_row",
+   "seed": 8,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.4860990239370174
+  },
+  {
+   "family": "cone_row",
+   "seed": 9,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.2643035906905131
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50000,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7947126969811438
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50001,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.4042770721259127,
+   "gap": 2.838067818740436
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50002,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.313945884511146,
+   "gap": 2.60620044712167
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50003,
+   "margin": 0.2,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.2960606705391459,
+   "gap": 1.6608650890773136
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50004,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.40169251164955444,
+   "gap": 5.741219453691554
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50005,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7260791004631826
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50006,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7132816077473754
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50007,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.3409475246956888,
+   "gap": 5.6871016984283695
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50008,
+   "margin": 0.2,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.2734218015070163,
+   "gap": 1.4874629429697297
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50009,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7894830515038571
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50010,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.8901620014187823
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50011,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.9077029058346173
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 0,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.2776600633394809,
+   "gap": 5.656245150383585
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 1,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.40126619706555594,
+   "gap": 5.689978047675132
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 2,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.154866660848533
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 3,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.1534581755328752
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 4,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.32149515780260624,
+   "gap": 5.67416588062566
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 5,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.37543706693130674,
+   "gap": 5.6714765633593105
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 6,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.2908601021843126,
+   "gap": 5.691608753590974
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 7,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.39166083714653366,
+   "gap": 5.673161771403004
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 8,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.1209063521944655
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 9,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.28058226548116894,
+   "gap": 5.694583431393598
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 10,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.2663832741683335,
+   "gap": 5.652945944827709
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 11,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.1967291993001026
+  },
+  {
+   "family": "nominal",
+   "seed": 0,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 1,
+   "margin": 0.2,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.4391156962604512,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 2,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 3,
+   "margin": 0.2,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.7194760369782353,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 4,
+   "margin": 0.2,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.36159029811772686,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 5,
+   "margin": 0.2,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.19361059111172096,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 6,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 7,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 8,
+   "margin": 0.2,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.7679488397219076,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 9,
+   "margin": 0.2,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.6137482832682717,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 10,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 11,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 12,
+   "margin": 0.2,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.23199514384356507,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 13,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 14,
+   "margin": 0.2,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.2955944721851131,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 15,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 16,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 17,
+   "margin": 0.2,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.7668543531460814,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 18,
+   "margin": 0.2,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 19,
+   "margin": 0.2,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.22053272939660443,
+   "gap": Infinity
+  },
+  {
+   "family": "cone_row",
+   "seed": 0,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.570700760344298
+  },
+  {
+   "family": "cone_row",
+   "seed": 1,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.5327076015978391
+  },
+  {
+   "family": "cone_row",
+   "seed": 2,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.42731458595924315
+  },
+  {
+   "family": "cone_row",
+   "seed": 3,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.3545330037204808
+  },
+  {
+   "family": "cone_row",
+   "seed": 4,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.2982343057941698
+  },
+  {
+   "family": "cone_row",
+   "seed": 5,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.4637262057367544
+  },
+  {
+   "family": "cone_row",
+   "seed": 6,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.5222344021297565
+  },
+  {
+   "family": "cone_row",
+   "seed": 7,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.5655296293190399
+  },
+  {
+   "family": "cone_row",
+   "seed": 8,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.45477045857155546
+  },
+  {
+   "family": "cone_row",
+   "seed": 9,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 0.3671672252849344
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50000,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7947126969811438
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50001,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.4042770721259127,
+   "gap": 2.838067818740436
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50002,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.313945884511146,
+   "gap": 2.60620044712167
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50003,
+   "margin": 0.3,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.2960606705391459,
+   "gap": 1.6608650890773136
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50004,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.40169251164955444,
+   "gap": 5.741219453691554
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50005,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7260791004631826
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50006,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7132816077473754
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50007,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.3409475246956888,
+   "gap": 5.6871016984283695
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50008,
+   "margin": 0.3,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.2734218015070163,
+   "gap": 1.4874629429697297
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50009,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.7894830515038571
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50010,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.8901620014187823
+  },
+  {
+   "family": "construction_bypass",
+   "seed": 50011,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.9077029058346173
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 0,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.2776600633394809,
+   "gap": 5.656245150383585
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 1,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.40126619706555594,
+   "gap": 5.689978047675132
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 2,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.154866660848533
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 3,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.1534581755328752
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 4,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.32149515780260624,
+   "gap": 5.67416588062566
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 5,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.37543706693130674,
+   "gap": 5.6714765633593105
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 6,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.2908601021843126,
+   "gap": 5.691608753590974
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 7,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.39166083714653366,
+   "gap": 5.673161771403004
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 8,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.1209063521944655
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 9,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.28058226548116894,
+   "gap": 5.694583431393598
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 10,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 0.2663832741683335,
+   "gap": 5.652945944827709
+  },
+  {
+   "family": "stopped_vehicle",
+   "seed": 11,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": 1.1967291993001026
+  },
+  {
+   "family": "nominal",
+   "seed": 0,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 1,
+   "margin": 0.3,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.44581706131240845,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 2,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 3,
+   "margin": 0.3,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.7194760369782353,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 4,
+   "margin": 0.3,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.3617930315947247,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 5,
+   "margin": 0.3,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.19362079209532568,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 6,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 7,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 8,
+   "margin": 0.3,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.7679488397219076,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 9,
+   "margin": 0.3,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.6134044481649171,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 10,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 11,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 12,
+   "margin": 0.3,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.23199514384356507,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 13,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 14,
+   "margin": 0.3,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.2955944721851131,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 15,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 16,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 17,
+   "margin": 0.3,
+   "passed": false,
+   "hits": 0,
+   "completion": 0.7670247728640287,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 18,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  },
+  {
+   "family": "nominal",
+   "seed": 19,
+   "margin": 0.3,
+   "passed": true,
+   "hits": 0,
+   "completion": 1.0,
+   "gap": Infinity
+  }
+ ],
+ "summary": {
+  "0.05": {
+   "r_inscribed": 1.0,
+   "pass": {
+    "cone_row": 10,
+    "construction_bypass": 10,
+    "stopped_vehicle": 12,
+    "nominal": 10
+   },
+   "min_gap": {
+    "cone_row": 0.14673756628950435,
+    "construction_bypass": 1.4874629429697297,
+    "stopped_vehicle": 1.1209063521944655,
+    "nominal": Infinity
+   },
+   "no_loss": true,
+   "gap_ok": true,
+   "qualifies": true
+  },
+  "0.1": {
+   "r_inscribed": 1.05,
+   "pass": {
+    "cone_row": 10,
+    "construction_bypass": 10,
+    "stopped_vehicle": 12,
+    "nominal": 10
+   },
+   "min_gap": {
+    "cone_row": 0.24901414369342761,
+    "construction_bypass": 1.4874629429697297,
+    "stopped_vehicle": 1.1209063521944655,
+    "nominal": Infinity
+   },
+   "no_loss": true,
+   "gap_ok": true,
+   "qualifies": true
+  },
+  "0.2": {
+   "r_inscribed": 1.15,
+   "pass": {
+    "cone_row": 10,
+    "construction_bypass": 10,
+    "stopped_vehicle": 12,
+    "nominal": 10
+   },
+   "min_gap": {
+    "cone_row": 0.2643035906905131,
+    "construction_bypass": 1.4874629429697297,
+    "stopped_vehicle": 1.1209063521944655,
+    "nominal": Infinity
+   },
+   "no_loss": true,
+   "gap_ok": true,
+   "qualifies": true
+  },
+  "0.3": {
+   "r_inscribed": 1.25,
+   "pass": {
+    "cone_row": 10,
+    "construction_bypass": 10,
+    "stopped_vehicle": 12,
+    "nominal": 11
+   },
+   "min_gap": {
+    "cone_row": 0.2982343057941698,
+    "construction_bypass": 1.4874629429697297,
+    "stopped_vehicle": 1.1209063521944655,
+    "nominal": Infinity
+   },
+   "no_loss": true,
+   "gap_ok": true,
+   "qualifies": true
+  }
+ }
+}

@@ -291,3 +291,63 @@ def test_lane_edges_drawn_when_in_trace():
     )
     got = np.asarray(mv.render_litesim_frame(tr, 5)).astype(int)
     assert (np.abs(got - plain).sum(axis=2) > 0).sum() > 500
+
+
+def _bev_scene():
+    from hybrid_av.types import Costmap, Hypothesis, PredictedObject
+    from tests.prediction.test_lane_aligned import car
+
+    cost = np.zeros((400, 400), np.uint8)
+    cost[200:210, 230:240] = 254  # a lethal block 6 m ahead of the ego
+    cm = Costmap(cost, np.zeros_like(cost, bool), np.zeros((400, 400), np.float32), np.zeros((400, 400), np.float32),
+                 0.2, (-40.0, -40.0), 0.0)  # fmt: skip
+    tr = car(x=15.0, y=3.0, v=8.0)
+    h = Hypothesis(0.8, 15 + 8 * np.arange(31) * 0.1, np.full(31, 3.0), np.zeros(31), np.full(31, 0.5),
+                   np.full(31, 0.3))  # fmt: skip
+    po = PredictedObject(1, tr.obj.cls, (4.5, 1.8, 1.5), (h,))
+    return cm, np.array([[6.0, 0.0]]), [tr], [po]
+
+
+def test_render_bev_frame_shape_and_nonblank():
+    cm, vox, trs, preds = _bev_scene()
+    img = mv.render_bev_frame(cm, vox, trs, preds, (0.0, 0.0), size_px=(640, 640))
+    empty = mv.render_bev_frame(cm, vox[:0], [], [], (0.0, 0.0), size_px=(640, 640))
+    assert img.shape == (640, 640, 3) and img.dtype == np.uint8
+    assert (img != empty).any() and len(np.unique(img.reshape(-1, 3), axis=0)) > 4
+
+
+def test_bev_arrow_length_is_one_second_of_travel():
+    from tests.prediction.test_lane_aligned import car
+
+    (x0, y0), (x1, y1) = mv.bev_arrow(car(x=1.0, y=2.0, v=8.0, psi=np.pi / 2).obj)
+    assert (x0, y0) == (1.0, 2.0) and np.hypot(x1 - x0, y1 - y0) == pytest.approx(8.0)
+
+
+def test_make_video_bev_cli_writes_frames(tmp_path, monkeypatch):
+    from hybrid_av.types import Costmap
+
+    cm, vox, trs, preds = _bev_scene()
+    n = 3
+    np.savez(tmp_path / "run.npz", t=np.arange(n) * 0.1, ego_xy=np.zeros((n, 2)), cost=np.stack([cm.cost] * n),
+             res=cm.res, origin=np.array(cm.origin), vox_xy=np.concatenate([vox] * n), vox_n=np.full(n, len(vox)),
+             tracks=np.array([trs] * n, dtype=object), preds=np.array([preds] * n, dtype=object))  # fmt: skip
+    calls = []
+    monkeypatch.setattr(mv.subprocess, "run", lambda cmd, check: calls.append(cmd))
+    mv.main(["--bev", str(tmp_path / "run.npz"), "--out", str(tmp_path / "o.mp4")])
+    assert len(calls) == 1 and calls[0][0] == mv.FFMPEG and calls[0][-1] == str(tmp_path / "o.mp4")
+    assert isinstance(cm, Costmap)
+
+
+@pytest.mark.skipif(not Path(mv.FFMPEG).exists(), reason="no ffmpeg")
+def test_litesim_cli_supervisor_log_draws_hud(tmp_path):
+    np.savez(tmp_path / "trace.npz", **_lite_trace(40))
+    row = {"state": "TOR", "cause": "camera_lost", "tor_remaining": 7.3, "speed_scale": 0.8, "headway_scale": 1.0,
+           "mrm_variant": "", "hazard_lights": False, "behavior": "FOLLOW", "aeb": False}  # fmt: skip
+    log = tmp_path / "sup.jsonl"
+    log.write_text("\n".join(json.dumps(row) for _ in range(20)))
+    png = tmp_path / "last.png"
+    mv.main(["--litesim", str(tmp_path / "trace.npz"), "--out", str(tmp_path / "o.mp4"),
+             "--supervisor-log", str(log), "--last-png", str(png)])  # fmt: skip
+    img = Image.open(png)
+    assert img.size == (720, 1008)
+    assert np.asarray(img)[720:].any()  # HUD strip is not blank

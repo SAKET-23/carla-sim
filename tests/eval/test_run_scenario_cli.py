@@ -51,7 +51,7 @@ def test_cli_policy_source_missing_file_is_an_error(tmp_path):
 
 
 def test_wet_curve_constant_run_off_road_is_recorded(tmp_path):
-    """Seed 0 drifts to |cross_track| ~4 m: the whole car is out of its 3.5 m lane."""
+    """Seed 2 still leaves its lane (seed 0 stopped doing so once the stack knew the road was wet)."""
     subprocess.run(
         [
             sys.executable,
@@ -59,7 +59,7 @@ def test_wet_curve_constant_run_off_road_is_recorded(tmp_path):
             "--family",
             "wet_curve",
             "--seed",
-            "0",
+            "2",
             "--source",
             "constant",
         ]

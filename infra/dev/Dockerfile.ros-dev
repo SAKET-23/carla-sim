@@ -1,6 +1,6 @@
 FROM ros:humble-ros-base-jammy
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3-pip python3-colcon-common-extensions ros-humble-vision-msgs \
+    cmake build-essential git python3-pip python3-colcon-common-extensions ros-humble-vision-msgs \
     ros-humble-launch-testing ros-humble-launch-testing-ament-cmake \
     ros-humble-sensor-msgs-py ros-humble-tf2-ros ros-humble-rosbag2-storage-mcap \
     && rm -rf /var/lib/apt/lists/*
@@ -9,6 +9,7 @@ ENV VIRTUAL_ENV=/opt/venv UV_PROJECT_ENVIRONMENT=/opt/venv PATH=/opt/venv/bin:$P
 RUN uv venv /opt/venv --python /usr/bin/python3.10 --system-site-packages
 WORKDIR /build
 COPY pyproject.toml uv.lock ./
+# --extra dev also installs opencv-python-headless (stereo.py, X5 A2).
 RUN uv sync --frozen --no-install-project --extra dev
 # Humble tooling constraints: the venv must not carry its own setuptools (image-and-bootstrap.md section 1;
 # colcon and --symlink-install use apt's 59.6), and launch_testing's pytest plugin fails to load under pytest 9.

@@ -18,21 +18,21 @@ w_slack_obstacle: 100000.0
 max_obstacles: 8
 obstacle_margin: 1.0
 max_iter: 4000
-eps_abs: 0.0001
-eps_rel: 0.0001
+eps_abs: 0.00001  # F16: at 1e-4 OSQP leaves a 0.16 m lateral offset after an overtake (the ~0.01 rad correction is below its tolerance)
+eps_rel: 0.00001
 time_limit: 0.0
 cold_start_time_factor: 4.0
 obstacle_rows: spec
 w_slack_corridor: 10000.0
 use_corridor: true
-# A9b decisions (results/litesim/x2/c1_0{3,4}.json). Both kept off, not decided on: C1-03 as stated cannot separate the variants
-# (the 3 m gap bar is unreachable behind the expert's 2 m standoff). A controller-level run with a reference that ignores a parked
-# car shows the terminal bound stops the ego where plain rows do not (after the steering-lock fix), so enabling it is likely right,
-# but the orchestrator decides. C1-04's bar is met by keep and replace only because every variant saturates ax_min on the first
-# step, and the CBF variants cost 3x-6x more OSQP fallbacks at TTC 1.5.
+# A9b/D10 decisions (results/litesim/x2/c1_0{3,4}.json, d10_terminal_stop.json). terminal_stop ON: with a reference that ignores a
+# parked car 60 m ahead it stops the ego at mu 1.0 (1.70 m gap) where plain rows collide; nominal and cross_red seeds 0-19 are
+# unchanged (route completion differs by 1e-7). mu 0.35 collides either way (stopping distance 64.7 m > 60 m). C1-04's bar is met by
+# keep and replace only because every variant saturates ax_min on the first step, and the CBF variants cost 3x-6x more OSQP
+# fallbacks at TTC 1.5, so cbf stays off.
 cbf_gamma: 0.0
 cbf_mode: keep
-terminal_stop: false
+terminal_stop: true
 a_comfort: 3.0
 spec_prob_min: 0.15
 yield_slack_brake: 0.3

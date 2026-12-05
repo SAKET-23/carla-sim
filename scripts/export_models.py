@@ -32,7 +32,7 @@ def export_detector(cfg: dict, precision: str = "fp16") -> Path:
     load_openpcdet_state_dict(net, Path(cfg["checkpoint"]))
     p = 100  # example pillar count; the P axis is dynamic
     inputs = (
-        torch.zeros(p, pc.max_points, 10),
+        torch.zeros(p, pc.max_points, 10 + pc.extra_channels),
         torch.stack([torch.arange(p) // 640, torch.arange(p) % 640], 1).int(),
         torch.ones(p, dtype=torch.int32),
     )
@@ -56,16 +56,17 @@ def export_segmenter(cfg: dict, precision: str = "fp16") -> Path:
 def build_engines(det: dict, seg: dict, precision: str = "fp16") -> None:
     from hybrid_av.perception.build_engine import build_engine
     from hybrid_av.perception.pillars import PillarConfig
+    from hybrid_av.perception.trt_common import engine_path
 
     pc = PillarConfig.from_dict(det.get("pillars", {}))
-    f = pc.max_points
+    f, c = pc.max_points, 10 + pc.extra_channels
     profiles = {  # P in [1, max_pillars]
-        "pillar_features": ((1, f, 10), (6000, f, 10), (pc.max_pillars, f, 10)),
+        "pillar_features": ((1, f, c), (6000, f, c), (pc.max_pillars, f, c)),
         "coords": ((1, 2), (6000, 2), (pc.max_pillars, 2)),
         "num_points": ((1,), (6000,), (pc.max_pillars,)),
     }
-    build_engine(_onnx_path(det), Path(det["engine"]), fp16=precision == "fp16", profiles=profiles)
-    build_engine(_onnx_path(seg), Path(seg["engine"]), fp16=precision == "fp16")
+    build_engine(_onnx_path(det), engine_path(det), fp16=precision == "fp16", profiles=profiles)
+    build_engine(_onnx_path(seg), engine_path(seg), fp16=precision == "fp16")
 
 
 def main() -> None:

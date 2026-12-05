@@ -1,0 +1,70 @@
+{
+ "data": "(a) two vehicles 20 m apart on a synthetic street with buildings, 24 rings, 2 cm range noise, mean over 20 seeds; (c) KITTI split skipped",
+ "checks": [
+  {
+   "name": "IoU drop with ICP on non-ground points at 0.3 m pose noise (points; IoU of true poses minus IoU)",
+   "value": "1.29 points (IoU 0.902 vs 0.915 with true poses)",
+   "bar": "< 5",
+   "outcome": "PASSED",
+   "note": "synthetic stand-in for KITTI (c), which is absent; the non-ground choice was fixed before its result was seen, after ICP on all points drifted along the ground plane"
+  },
+  {
+   "name": "IoU drop with NO pose noise, ICP all points / ICP non-ground (the ICP's own error; points)",
+   "value": "0.00 / 1.29",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": "point-to-plane ICP (x, y, yaw) on raw non-ground points with PCA normals; the earlier point-to-point ICP on 0.2 m cell centres scored 35.70 / 21.48 points"
+  },
+  {
+   "name": "IoU drop at 0.1 m noise: no ICP / ICP all points / ICP non-ground (points)",
+   "value": "16.57 / 16.57 / 1.29",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": ""
+  },
+  {
+   "name": "IoU drop at 0.3 m noise: no ICP / ICP all points / ICP non-ground (points)",
+   "value": "40.55 / 40.55 / 1.29",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": ""
+  },
+  {
+   "name": "IoU drop at 1.0 m noise: no ICP / ICP all points / ICP non-ground (points)",
+   "value": "46.26 / 46.26 / 1.29",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": ""
+  }
+ ],
+ "skipped": [
+  "skipped: (c) KITTI and SemanticKITTI: no velodyne scans or labels on this Mac (~/data has poses only)"
+ ],
+ "noise_levels_m": [
+  0.1,
+  0.3,
+  1.0
+ ],
+ "iou_true_poses": 0.9149228335183379,
+ "iou": {
+  "0.1": {
+   "None": 0.7492203940579567,
+   "all": 0.7492203940579567,
+   "nonground": 0.9020126564120989
+  },
+  "0.3": {
+   "None": 0.5094008852719816,
+   "all": 0.5094008852719816,
+   "nonground": 0.9020152046875207
+  },
+  "1.0": {
+   "None": 0.4523576345591639,
+   "all": 0.4523576345591639,
+   "nonground": 0.9020103875697183
+  }
+ },
+ "exp": "M1-E7",
+ "title": "Fleet alignment under pose noise",
+ "bar": "IoU drop < 5 points with ICP at 0.3 m",
+ "verdict": "pass"
+}

@@ -17,6 +17,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from hybrid_av.eval.metrics import ood_failed
+from hybrid_av.safety.supervisor import SupervisorOutput
+from hybrid_av.viz.hud import draw_hud as draw_supervisor_hud
 
 FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 _NAMES = ["", "collision", "collision", "collision", "red light", "stop sign", "off road"]
@@ -277,16 +279,36 @@ def make_gif(video: Path, gif: Path, max_bytes: int = 6_000_000) -> None:
     raise SystemExit(f"{gif} still above {max_bytes} bytes at the smallest width")
 
 
+def load_supervisor_log(path: Path) -> list[tuple[SupervisorOutput, str, bool]]:
+    """JSON lines, one per 10 Hz supervisor step: SupervisorOutput fields plus `behavior` and `aeb`."""
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [(SupervisorOutput(**{k: r[k] for k in SupervisorOutput.__dataclass_fields__}), r["behavior"], r["aeb"])
+            for r in rows]  # fmt: skip
+
+
+def with_supervisor_strip(img: Image.Image, entry: tuple[SupervisorOutput, str, bool]) -> Image.Image:
+    """Frame with a black HUD strip below it (the BEV's own text sits top-left, so the HUD gets its own strip)."""
+    strip = draw_supervisor_hud(Image.new("RGB", (img.width, int(img.height * 0.4))), *entry)
+    out = Image.new("RGB", (img.width, img.height + strip.height))
+    out.paste(img, (0, 0))
+    out.paste(strip, (0, img.height))
+    return out
+
+
 def litesim_main(a) -> None:
     tr = with_final_row(np.load(a.litesim))
     ticks = litesim_ticks(len(tr["t"]), a.every)
     fps = a.speed / (float(np.median(np.diff(tr["t"]))) * a.every)
     outcome = outcome_label(a.litesim)
+    sup = load_supervisor_log(a.supervisor_log) if a.supervisor_log else None
+    sup_every = round(0.1 / float(np.median(np.diff(tr["t"]))))  # trace ticks per supervisor step
     hold = int(np.ceil(1.5 * fps))  # last frame held ~1.5 s
     with tempfile.TemporaryDirectory() as tmp:
         for n, i in enumerate(ticks):
             last = i == ticks[-1]
             img = render_litesim_frame(tr, i, outcome=outcome if last else None)
+            if sup:
+                img = with_supervisor_strip(img, sup[min(i // sup_every, len(sup) - 1)])
             if last and a.last_png:
                 a.last_png.parent.mkdir(parents=True, exist_ok=True)
                 img.save(a.last_png)
@@ -299,22 +321,107 @@ def litesim_main(a) -> None:
     print(f"{len(ticks)} frames -> {a.out}")
 
 
+def bev_arrow(obj) -> tuple[tuple[float, float], tuple[float, float]]:
+    """World-frame arrow of a track: from its centre to where it is one second later."""
+    return (obj.x, obj.y), (obj.x + obj.vx, obj.y + obj.vy)
+
+
+def render_bev_frame(
+    costmap, voxels_xy, tracks, preds, ego_xy, size_px=(640, 640), span_m=60.0
+) -> np.ndarray:
+    """RGB uint8 top-down view (odom x right, y up) centred on the ego: costmap, occupied voxels, track boxes with
+    id and a velocity arrow, predicted hypotheses as ellipses every 1 s (line width grows with probability)."""
+    w, h = size_px
+    k = w / span_m  # px per m
+    ex, ey = float(ego_xy[0]), float(ego_xy[1])
+    xs, ys = ex + (np.arange(w) + 0.5 - w / 2) / k, ey - (np.arange(h) + 0.5 - h / 2) / k
+    ci = np.floor((xs - costmap.origin[0]) / costmap.res).astype(int)
+    ri = np.floor((ys - costmap.origin[1]) / costmap.res).astype(int)
+    ok = ((ri >= 0) & (ri < costmap.cost.shape[0]))[:, None] & ((ci >= 0) & (ci < costmap.cost.shape[1]))[
+        None, :
+    ]
+    cost = np.where(
+        ok, costmap.cost[ri.clip(0, costmap.cost.shape[0] - 1)][:, ci.clip(0, costmap.cost.shape[1] - 1)], 0
+    )
+    f = (cost / 254.0)[..., None]
+    img = Image.fromarray((np.array([24, 24, 28]) * (1 - f) + np.array([220, 50, 50]) * f).astype(np.uint8))
+    d = ImageDraw.Draw(img)
+    px = lambda x, y: ((x - ex) * k + w / 2, h / 2 - (y - ey) * k)
+    for vx, vy in np.asarray(voxels_xy, float).reshape(-1, 2):
+        cx, cy = px(vx, vy)
+        d.rectangle([cx - 1, cy - 1, cx + 1, cy + 1], fill=(240, 240, 240))
+    for po in preds:
+        for hy in po.hypotheses:
+            for j in range(10, len(hy.x), 10):
+                a = hy.radius[j]
+                b = hy.radius_across[j] if hy.radius_across is not None else a
+                pts = [px(hy.x[j] + a * np.cos(u) * np.cos(hy.psi[j]) - b * np.sin(u) * np.sin(hy.psi[j]),
+                          hy.y[j] + a * np.cos(u) * np.sin(hy.psi[j]) + b * np.sin(u) * np.cos(hy.psi[j]))
+                       for u in np.linspace(0, 2 * np.pi, 25)]  # fmt: skip
+                d.line(pts, fill=(80, 200, 255), width=max(1, round(1 + 4 * hy.prob)))
+    font = _font(int(h * 0.028))
+    for t in tracks:
+        o = t.obj
+        d.polygon([px(*p) for p in _box(o.x, o.y, o.yaw, o.length, o.width)], outline=ACTOR_COLOR, width=2)
+        d.line([px(*p) for p in bev_arrow(o)], fill=(255, 230, 60), width=2)
+        d.text(px(o.x, o.y), f"#{o.id}", fill="white", font=font)
+    d.polygon([px(*p) for p in _box(ex, ey, 0.0, 4.7, 1.9)], fill=EGO_COLOR)
+    return np.asarray(img)
+
+
+def bev_frames(z):
+    """RGB frames of a replay npz (our own file: tracks and preds are object arrays)."""
+    off = np.concatenate([[0], np.cumsum(z["vox_n"])])
+    for i in range(len(z["t"])):
+        cm = SimpleNamespace(
+            cost=z["cost"][i],
+            res=float(z["res"]),
+            origin=tuple(z["origin"][i] if z["origin"].ndim == 2 else z["origin"]),
+        )
+        yield render_bev_frame(
+            cm, z["vox_xy"][off[i] : off[i + 1]], z["tracks"][i], z["preds"][i], z["ego_xy"][i]
+        )
+
+
+def bev_main(a) -> None:
+    z = np.load(a.bev, allow_pickle=True)
+    fps = a.speed / float(np.median(np.diff(z["t"])))
+    chase = sorted(a.chase.glob("*.jpg")) if a.chase else []
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, fr in enumerate(bev_frames(z)):
+            im = Image.fromarray(fr)
+            if chase:
+                c = Image.open(chase[min(i, len(chase) - 1)]).convert("RGB").resize((im.width, im.height))
+                im = Image.fromarray(np.hstack([np.asarray(c), fr]))
+            im.save(f"{tmp}/{i:06d}.jpg", quality=92)
+        a.out.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(ffmpeg_cmd(f"{tmp}/%06d.jpg", fps, a.out), check=True)
+    print(f"{len(z['t'])} frames -> {a.out}")
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--run", type=Path)
     ap.add_argument("--litesim", type=Path, metavar="TRACE", help="LiteSim BEV mode: render a trace.npz")
+    ap.add_argument(
+        "--bev", type=Path, metavar="NPZ", help="costmap + tracks + predictions BEV from a replay npz"
+    )
+    ap.add_argument("--chase", type=Path, help="--bev: directory of chase-camera jpgs shown beside the BEV")
     ap.add_argument("--every", type=int, default=2, help="--litesim: render every n-th tick")
     ap.add_argument("--last-png", type=Path, help="--litesim: also save the last frame as a PNG")
+    ap.add_argument("--supervisor-log", type=Path, help="--litesim: JSON-lines supervisor log, draws the HUD")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--view", default="chase")
     ap.add_argument("--speed", type=float, default=1.0, help="playback speed (1.0 = real time)")
     ap.add_argument("--preview-gif", type=Path)
     ap.add_argument("--title", help="title strip text (default: scenario, seed and run directory)")
     a = ap.parse_args(argv)
+    if a.bev:
+        return bev_main(a)
     if a.litesim:
         return litesim_main(a)
     if not a.run:
-        ap.error("one of --run or --litesim is required")
+        ap.error("one of --run, --litesim or --bev is required")
     tr = dict(np.load(a.run / "trace.npz"))
     meta = json.loads((a.run / "metrics.json").read_text())
     frames = load_frames(a.run, a.view, len(tr["t"]))

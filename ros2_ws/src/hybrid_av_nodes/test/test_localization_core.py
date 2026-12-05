@@ -65,3 +65,28 @@ def test_anchor_interpolates_and_keeps_heading():
     assert (e.x, e.y, e.psi) == pytest.approx((0.0, 10.5, math.pi / 2), abs=1e-9)
     e = c.on_odom(1.55, 5.0, 0.0, 0.0)
     assert (e.x, e.y) == pytest.approx((0.0, 15.5))
+
+
+def _ego(t, x=0.0, y=0.0, psi=0.0):
+    return EgoState(t=t, x=x, y=y, psi=psi, vx=0, vy=0, r=0)
+
+
+def test_anchor_waits_for_ground_truth_at_odom_stamp():
+    v = 6.74
+    c = LocalizationCore()
+    for t in (0.20, 0.25):
+        c.on_ground_truth(t, _ego(t, v * t))
+    assert c.on_odom(0.30, 0.0, 0.0, 0.0) is None  # odom beats its ground truth: stay pending
+    c.on_ground_truth(0.30, _ego(0.30, v * 0.30))
+    e = c.on_odom(0.35, v * 0.05, 0.0, 0.0)
+    assert e.x == pytest.approx(v * 0.35, abs=1e-9)
+
+
+def test_anchor_heading_near_pi():
+    g, yaw = math.radians(179.97), math.radians(-179.97)
+    c = LocalizationCore()
+    c.on_ground_truth(0.0, _ego(0.0, psi=g))
+    e = c.on_odom(0.0, 0.0, 0.0, yaw)
+    assert math.remainder(e.psi - g, 2 * math.pi) == pytest.approx(0.0, abs=1e-9)
+    e2 = c.on_odom(0.05, 0.1, 0.0, yaw)
+    assert abs(e2.psi - e.psi) < 1e-9

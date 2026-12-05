@@ -6,6 +6,7 @@ import json
 
 import networkx as nx
 import numpy as np
+from scipy.spatial import cKDTree
 
 from hybrid_av.types import LaneSegment
 
@@ -22,7 +23,7 @@ class LaneGraph:
     def __init__(self, segments: dict[int, LaneSegment], graph: nx.DiGraph):
         self.segments = segments
         self.graph = graph
-        self._pieces = None  # lazy (A, B, owner, heading) over every polyline piece
+        self._pieces = None  # lazy (A, B, owner, heading, midpoint tree, half longest piece)
 
     # --- construction ---
     @staticmethod
@@ -137,22 +138,44 @@ class LaneGraph:
 
     # --- queries ---
     def nearest_segment(self, x: float, y: float, psi: float | None = None) -> int:
-        # shortcut: brute force over every polyline piece, O(total points); upgrade to a grid index if called per tick on 20k+ nodes
+        return int(self.nearest_segments(np.array([[x, y]]), None if psi is None else np.array([psi]))[0])
+
+    def nearest_segments(self, xy: np.ndarray, psi: np.ndarray | None = None) -> np.ndarray:
+        """nearest_segment for N points at once (xy (N, 2), psi (N,))."""
+        closest, by_heading = self.nearest_pair(xy, psi)
+        return closest if psi is None else by_heading
+
+    def nearest_pair(
+        self, xy: np.ndarray, psi: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray | None]:
+        """(nearest_segment(x, y), nearest_segment(x, y, psi)) for N points in one pass. A KD-tree on the piece midpoints picks, per point,
+        a superset of the pieces within 2 m of the nearest; the exact distances are then taken over those alone."""
         if self._pieces is None:
             ids = list(self.segments)
             a = np.concatenate([self.segments[i].center[:-1] for i in ids])
             b = np.concatenate([self.segments[i].center[1:] for i in ids])
             owner = np.concatenate([np.full(len(self.segments[i].center) - 1, i) for i in ids])
-            self._pieces = (a, b, owner, np.arctan2(*(b - a).T[::-1]))
-        a, b, owner, head = self._pieces
-        ab = b - a
-        t = np.clip(((np.array([x, y]) - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-12), 0.0, 1.0)
-        dist = np.hypot(*(a + t[:, None] * ab - np.array([x, y])).T)
+            half = 0.5 * np.hypot(*(b - a).T).max()
+            self._pieces = (a, b, owner, np.arctan2(*(b - a).T[::-1]), cKDTree(0.5 * (a + b)), half)
+        a, b, owner, head, tree, half = self._pieces
+        # dist <= d_mid_nearest + half, and the heading window reaches 2 m beyond it: d_mid <= dmin + 2 + half
+        cand = tree.query_ball_point(xy, tree.query(xy)[0] + 2 * half + 2.0 + 1e-9)
+        width = max(map(len, cand))
+        idx = np.zeros((len(xy), width), int)  # padded with the first candidate, masked out below
+        pad = np.zeros((len(xy), width), bool)
+        for k, c in enumerate(cand):
+            idx[k, : len(c)], idx[k, len(c) :], pad[k, : len(c)] = np.sort(c), min(c), True
+        p = xy[:, None, :]
+        ab = b[idx] - a[idx]
+        t = np.clip(((p - a[idx]) * ab).sum(2) / np.maximum((ab * ab).sum(2), 1e-12), 0.0, 1.0)
+        dist = np.hypot(*(a[idx] + t[..., None] * ab - p).transpose(2, 0, 1))
+        dist[~pad] = np.inf
+        closest = owner[idx[np.arange(len(xy)), np.argmin(dist, 1)]]
         if psi is None:
-            return int(owner[np.argmin(dist)])
-        near = np.flatnonzero(dist <= dist.min() + 2.0)
-        dpsi = np.abs((head[near] - psi + np.pi) % (2 * np.pi) - np.pi)
-        return int(owner[near[np.argmin(dpsi)]])
+            return closest, None
+        dpsi = np.abs((head[idx] - psi[:, None] + np.pi) % (2 * np.pi) - np.pi)
+        dpsi[dist > dist.min(1, keepdims=True) + 2.0] = np.inf
+        return closest, owner[idx[np.arange(len(xy)), np.argmin(dpsi, 1)]]
 
     def in_junction(self, seg_id: int) -> bool:
         return any(d["kind"] == "junction" for _, _, d in self.graph.in_edges(seg_id, data=True))

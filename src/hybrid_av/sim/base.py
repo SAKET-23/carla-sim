@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from typing import Literal, Protocol, runtime_checkable
 
 from hybrid_av.planning.route import Route
+from hybrid_av.sim.faults import FaultEvent
+from hybrid_av.sim.triggers import ScriptStep
 from hybrid_av.types import ActuatorCommand, ObjectClass, Observation
 
 
@@ -21,9 +23,17 @@ class ScriptedActor:
     id: int
     cls: ObjectClass
     kind: Literal[
-        "lead", "cross_stream", "pedestrian_crossing", "parked", "idm_vehicle", "static_obstacle", "cut_in"
+        "lead",
+        "cross_stream",
+        "pedestrian_crossing",
+        "parked",
+        "idm_vehicle",
+        "static_obstacle",
+        "oncoming_stream",
+        "cut_in",
     ]
     params: dict[str, float]  # documented per kind in scenarios.md
+    script: tuple[ScriptStep, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,8 +58,10 @@ class Scenario:
     junction_s: tuple[tuple[float, float], ...]  # (entry_s, exit_s) along the route
     time_limit: float  # s
     ego_start_speed: float
-    base_roughness: float = 0.0  # LAST: surface_roughness outside wet zones (state-vector.md slot 7)
+    base_roughness: float = 0.0  # surface_roughness outside wet zones (state-vector.md slot 7)
     lanes: tuple[int, int] = (0, 0)  # same-direction lanes (left, right) beside the route lane
+    faults: tuple[FaultEvent, ...] = ()
+    weather: str = "default"  # LAST
 
 
 @dataclass(frozen=True, slots=True)

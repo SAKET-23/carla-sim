@@ -1,0 +1,12 @@
+# S10: the ego's lane ends at a barrier (the ramp end); it must merge into the left lane, which carries IDM traffic (ranges are [lo, hi])
+route_length: 300.0
+speed_limits: [13.89]
+lane_width: 3.5
+roughness: [0.0, 0.3]
+start_speed: 8.0
+ramp_end_s: [100.0, 160.0]  # m, barrier across the ego lane
+headway: [30.0, 60.0]  # m between consecutive traffic vehicles (density); closer than ~26 m at 13 m/s makes IDM brake on its own
+speed_diff: [0.0, 5.0]  # traffic desired speed minus ego start speed
+n_traffic: 6
+car_length: 4.5
+time_limit: 60.0

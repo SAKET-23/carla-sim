@@ -407,6 +407,8 @@ _CATALOG = (
     "vehicle.diamondback.century",
     "walker.pedestrian.0001",
     "walker.pedestrian.0002",
+    "static.prop.constructioncone",
+    "static.prop.streetbarrier",
 )
 
 

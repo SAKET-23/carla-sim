@@ -2,12 +2,13 @@
 
 import numpy as np
 
-from hybrid_av.vehicle.params import VehicleParams
+from hybrid_av.vehicle.params import TyreParams, VehicleParams, stiffness_to_B
 
 V_KIN_SWITCH: float = 5.0  # m/s; below → kinematic model
 V_EPS: float = 1.0  # m/s floor used inside tyre slip-angle denominators
 TAU_KIN: float = 0.1  # s, relaxation time of vy and r in the kinematic model
 V_BLEND_LO = 3.0
+V_FLOOR_EPS: float = 0.5  # m/s, smooth speed floor in the Pacejka slip angles
 
 
 def _pose_rates(x):
@@ -117,3 +118,45 @@ def rk4_step(x: np.ndarray, u: np.ndarray, p: VehicleParams, dt: float, substeps
         k4 = f_blended(x + h * k3, u, p)
         x = x + h / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4)
     return x
+
+
+def smoothstep_weight(vx: float) -> float:
+    """Cubic smoothstep over the f_blended ramp (3-5 m/s); differentiable, unlike the linear ramp."""
+    s = float(np.clip((vx - V_BLEND_LO) / (V_KIN_SWITCH - V_BLEND_LO), 0.0, 1.0))
+    return s * s * (3.0 - 2.0 * s)
+
+
+def _f_pacejka_dynamic(
+    x: np.ndarray, u: np.ndarray, p: VehicleParams, tyre: TyreParams, mu: float = 1.0
+) -> np.ndarray:
+    """Dynamic bicycle with Pacejka axle forces; x = [vx, vy, r, X, Y, psi], u = (delta, ax)."""
+    vx, vy, r = x[0], x[1], x[2]
+    delta, ax = u
+    v = 0.5 * (vx + np.sqrt(vx * vx + V_FLOOR_EPS**2))
+    af = delta - np.arctan2(vy + p.a * r, v)
+    ar = -np.arctan2(vy - p.b * r, v)
+    Bf = stiffness_to_B(tyre.C_alpha_f, tyre.C, tyre.D, tyre.Fzf)
+    Br = stiffness_to_B(tyre.C_alpha_r, tyre.C, tyre.D, tyre.Fzr)
+    fyf = mu * tyre.Fzf * tyre.D * np.sin(tyre.C * np.arctan(Bf * af))
+    fyr = mu * tyre.Fzr * tyre.D * np.sin(tyre.C * np.arctan(Br * ar))
+    xd, yd = _pose_rates(x)
+    cd = np.cos(delta)
+    return np.array(
+        [
+            ax + r * vy,
+            (fyf * cd + fyr) / p.m - r * vx,
+            (p.a * fyf * cd - p.b * fyr) / p.Iz,
+            xd,
+            yd,
+            r,
+        ],
+        dtype=np.float64,
+    )
+
+
+def f_pacejka(
+    x: np.ndarray, u: np.ndarray, p: VehicleParams, tyre: TyreParams, mu: float = 1.0
+) -> np.ndarray:
+    """f_blended with Pacejka tyres and a smoothstep blend weight (so CasADi can differentiate it)."""
+    w = smoothstep_weight(x[0])
+    return (1.0 - w) * f_kinematic(x, u, p) + w * _f_pacejka_dynamic(x, u, p, tyre, mu)

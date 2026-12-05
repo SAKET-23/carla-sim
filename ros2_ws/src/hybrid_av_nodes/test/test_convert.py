@@ -1,10 +1,12 @@
 import math
+from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
 from hybrid_av_nodes import convert as C
 from msgns import field, odometry, pointcloud2, track, track_array, traffic_context
 
+from hybrid_av.perception.base import Box3D
 from hybrid_av.types import (
     EgoState,
     ObjectClass,
@@ -97,6 +99,25 @@ def test_radar_and_detection_conversions():
     (back,) = C.boxes_from_detection_array(m)
     assert back == pytest.approx(box) or (back.cls, back.score, back.length) == (ObjectClass.CAR, 0.75, 4.5)
     assert back.yaw == pytest.approx(0.4, abs=1e-12)
+
+
+def test_votes_roundtrip_through_detection_array():
+    xyz = lambda: NS(x=0.0, y=0.0, z=0.0)
+    det = lambda: NS(
+        bbox=NS(center=NS(position=xyz(), orientation=NS(x=0.0, y=0.0, z=0.0, w=1.0)), size=xyz()),
+        results=[NS(hypothesis=NS(class_id="", score=0.0))],
+    )
+    box = Box3D(1.0, 2.0, 0.5, 4.5, 1.9, 1.5, 0.4, ObjectClass.CAR, 0.75)
+    votes = [np.array([0.25, 0.5, np.nan], np.float32)]
+    m = NS(detections=[])
+    C.fill_detection_array(m, [box], det, votes)
+    got = C.votes_from_detection_array(m)
+    np.testing.assert_array_equal(got[0], votes[0])
+    assert (
+        m.detections[0].results[0].hypothesis.class_id == "CAR" and len(C.boxes_from_detection_array(m)) == 1
+    )
+    C.fill_detection_array(m, [box], det)
+    assert C.votes_from_detection_array(m) is None
 
 
 def test_fill_pointcloud2_structured_fields():

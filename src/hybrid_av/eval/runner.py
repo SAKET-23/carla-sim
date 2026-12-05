@@ -17,6 +17,7 @@ from hybrid_av.geometry import wrap_angle
 from hybrid_av.rl.expert import ActionSource
 from hybrid_av.sim.base import Scenario, Sim
 from hybrid_av.sim.litesim.lanes import LaneSet
+from hybrid_av.sim.litesim.occlusion import first_visible_t
 from hybrid_av.sim.litesim.rules import ego_box_offset
 from hybrid_av.stack import AutonomyStack
 
@@ -101,6 +102,20 @@ def _actor_columns(frames: list[list]) -> dict[str, np.ndarray]:
     return {"actors_xy": xy, "actors_yaw": yaw, "actors_lw": lw}
 
 
+_ACT_FIELDS = ("x", "y", "yaw", "vx", "vy", "length", "width")
+
+
+def _all_actor_columns(frames: list[list]) -> dict[str, np.ndarray]:
+    """`act<id>_<field>` per-tick columns (NaN where the actor does not exist), ground truth incl. hidden actors."""
+    ids = sorted({o.id for objs in frames for o in objs})
+    cols = {f"act{i}_{f}": np.full(len(frames), np.nan, np.float32) for i in ids for f in _ACT_FIELDS}
+    for k, objs in enumerate(frames):
+        for o in objs:
+            for f in _ACT_FIELDS:
+                cols[f"act{o.id}_{f}"][k] = getattr(o, f)
+    return cols
+
+
 def run_episode(
     sim: Sim, scenario: Scenario, stack: AutonomyStack, source: ActionSource, record_activations=None
 ) -> EpisodeResult:
@@ -113,9 +128,12 @@ def run_episode(
     rows: dict[str, list] = {}
     action = None
     actors: list[list] = []
+    truth: list[list] = []
+    ground_truth = getattr(sim, "ground_truth", None)  # LiteSim lists hidden actors too
     k = 0
     while True:
         obs_now = obs
+        truth_now = list(ground_truth() if ground_truth else obs_now.objects)  # pre-step, like obs_now
         feats = stack.features(obs)
         is_policy = k % POLICY_PERIOD == 0
         if is_policy:
@@ -155,6 +173,7 @@ def run_episode(
             rows.setdefault(key, []).append(v)
         rows.setdefault("z", []).append(feats.z)
         actors.append(list(obs_now.objects))
+        truth.append(truth_now)
         final = obs  # post-step state; the last loop value is the contact pose
         k += 1
         if info.route_completed or info.route_deviation or info.blocked or info.timeout or collision:
@@ -172,6 +191,15 @@ def run_episode(
     fe, p = final.ego, stack.params
     tr["final_pose"] = np.array([fe.t, fe.x, fe.y, fe.psi])  # the rows above are pre-step states
     tr["ego_box"] = np.array([p.length, p.width, ego_box_offset(p)])  # length, width, centre offset from CG
+    tr.update(_all_actor_columns(truth))
+    occ = [a.id for a in scenario.actors if a.kind in ("parked", "static_obstacle")]
+    tr["occluder_ids"] = np.array(occ, int)
+    tr["right_of_way_ids"] = np.array([a.id for a in scenario.actors if a.params.get("right_of_way")], int)
+    fv = first_visible_t(tr)  # per non-occluder actor; NaN = never visible
+    tr["fv_ids"], tr["fv_t"] = (
+        np.array(list(fv), int),
+        np.array([np.nan if t is None else t for t in fv.values()]),
+    )
     tr["route_xy"] = np.column_stack([route.x, route.y])  # once per episode, not per tick
     if scenario.lanes != (0, 0):
         tr["lane_edges_xy"] = LaneSet(route, *scenario.lanes).edge_lines()  # for the BEV video

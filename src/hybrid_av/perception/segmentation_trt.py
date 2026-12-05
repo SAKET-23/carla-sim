@@ -6,7 +6,7 @@ import numpy as np
 
 from hybrid_av.perception.classes import TRAIN_CLASSES
 from hybrid_av.perception.segmentation_torch import postprocess, preprocess
-from hybrid_av.perception.trt_common import Engine, require_engine
+from hybrid_av.perception.trt_common import Engine, engine_path, require_engine
 
 
 class TrtSegmenter:
@@ -24,5 +24,5 @@ class TrtSegmenter:
 
 
 def build(cfg: dict) -> TrtSegmenter:
-    path = require_engine(Path(cfg["engine"]))
+    path = require_engine(engine_path(cfg))
     return TrtSegmenter(path, cfg["mean"], cfg["std"], cfg["input_hw"])

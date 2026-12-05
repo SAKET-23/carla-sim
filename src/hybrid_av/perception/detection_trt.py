@@ -7,7 +7,7 @@ import torch
 
 from hybrid_av.perception.base import Box3D
 from hybrid_av.perception.pillars import PillarConfig, detect
-from hybrid_av.perception.trt_common import Engine, require_engine
+from hybrid_av.perception.trt_common import Engine, engine_path, require_engine
 
 
 class TrtDetector:
@@ -30,5 +30,5 @@ class TrtDetector:
 
 
 def build(cfg: dict) -> TrtDetector:
-    path = require_engine(Path(cfg["engine"]))  # first: no other key is read for a missing engine
+    path = require_engine(engine_path(cfg))  # first: no other key is read for a missing engine
     return TrtDetector(path, PillarConfig.from_dict(cfg.get("pillars", {})))
