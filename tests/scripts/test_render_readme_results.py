@@ -88,3 +88,13 @@ def test_readme_has_no_forbidden_paths():
     text = (ROOT / "README.md").read_text()
     assert "Plan/" not in text and "docs/" not in text
     assert BEGIN in text and END in text
+
+
+def test_theoretical_failure_is_not_missed(tmp_path):
+    res = make_results(tmp_path / "results")
+    f = res / "x3/tracking/T-01.json"
+    d = json.loads(f.read_text())
+    d["checks"][0]["outcome"] = "THEORETICAL FAILURE"
+    f.write_text(json.dumps(d))
+    row = next(x for x in mod.render(res).splitlines() if "Solve time" in x)
+    assert "theoretical" in row and "MISSED" not in row

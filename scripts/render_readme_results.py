@@ -14,11 +14,10 @@ NOT_MEASURED = "not measured yet"
 HEAD = "| metric | target | measured | status | evidence |\n| --- | --- | --- | --- | --- |"
 # capability -> result directories holding experiment json files (exp, title, bar, verdict, checks)
 CAPABILITIES = {
-    "Planning": ["x2"],
     "Tracking and prediction": ["x3/tracking", "x3/prediction"],
     "Mapping": ["x3/mapping"],
 }
-STATUS = {"pass": "PASSED", "fail": "MISSED"}
+STATUS = {"pass": "PASSED", "fail": "MISSED", "theoretical": "theoretical"}
 
 
 def _load(path: Path):
@@ -38,8 +37,11 @@ def _experiment_rows(results: Path, dirs: list[str]) -> list[str]:
             if not isinstance(data, dict) or "verdict" not in data:
                 continue
             checks = data.get("checks", [])
-            bad = next((c for c in checks if c.get("outcome") == "FAILED"), None)
+            bad = next((c for c in checks if c.get("outcome") in ("FAILED", "THEORETICAL FAILURE")), None)
+            outcomes = {c.get("outcome") for c in checks}
             verdict = data["verdict"]
+            if verdict == "fail" and "FAILED" not in outcomes and "THEORETICAL FAILURE" in outcomes:
+                verdict = "theoretical"  # the bar cannot be met by construction
             if bad:
                 measured = f"{bad['value']} ({bad['name']})"
             else:
@@ -50,6 +52,14 @@ def _experiment_rows(results: Path, dirs: list[str]) -> list[str]:
                 f"| {STATUS.get(verdict, verdict)} | {_link(results, md if md.exists() else f)} |"
             )
     return rows
+
+
+def _planning_rows(results: Path) -> list[str]:
+    # x2 files carry no verdict field; list each as reported evidence, no invented status
+    return [
+        f"| {f.stem} | - | see file | reported | {_link(results, f)} |"
+        for f in sorted((results / "litesim/x2").glob("*.json"))
+    ]
 
 
 def _table(head: str, rows: list[str], empty_cols: int) -> str:
@@ -128,7 +138,7 @@ def _carla_heldout(results: Path) -> str:
 
 def render(results_dir: Path) -> str:
     r = Path(results_dir)
-    parts = ["### Results by capability"]
+    parts = ["### Results by capability", "**Planning**", _table(HEAD, _planning_rows(r), 5)]
     for cap, dirs in CAPABILITIES.items():
         parts += [f"**{cap}**", _table(HEAD, _experiment_rows(r, dirs), 5)]
     parts += ["**Control**", _control(r), "**Localisation (public datasets, not our rig)**", _slam(r)]

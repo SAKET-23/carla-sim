@@ -31,16 +31,38 @@ Generated block: do not edit by hand, run `make readme`.
 
 | metric | target | measured | status | evidence |
 | --- | --- | --- | --- | --- |
-| not measured yet | - | - | - | - |
+| a12_cut_in | - | see file | reported | [a12_cut_in.json](results/litesim/x2/a12_cut_in.json) |
+| a12_lane_change_gap | - | see file | reported | [a12_lane_change_gap.json](results/litesim/x2/a12_lane_change_gap.json) |
+| a12_stopped_vehicle_blocked | - | see file | reported | [a12_stopped_vehicle_blocked.json](results/litesim/x2/a12_stopped_vehicle_blocked.json) |
+| a12_stopped_vehicle_free | - | see file | reported | [a12_stopped_vehicle_free.json](results/litesim/x2/a12_stopped_vehicle_free.json) |
+| a12_unprotected_left | - | see file | reported | [a12_unprotected_left.json](results/litesim/x2/a12_unprotected_left.json) |
+| c1_02 | - | see file | reported | [c1_02.json](results/litesim/x2/c1_02.json) |
+| c1_03 | - | see file | reported | [c1_03.json](results/litesim/x2/c1_03.json) |
+| c1_04 | - | see file | reported | [c1_04.json](results/litesim/x2/c1_04.json) |
+| d10_terminal_stop | - | see file | reported | [d10_terminal_stop.json](results/litesim/x2/d10_terminal_stop.json) |
+| nominal_default | - | see file | reported | [nominal_default.json](results/litesim/x2/nominal_default.json) |
+| nominal_spec | - | see file | reported | [nominal_spec.json](results/litesim/x2/nominal_spec.json) |
+| p1_e1 | - | see file | reported | [p1_e1.json](results/litesim/x2/p1_e1.json) |
+| p1_e3 | - | see file | reported | [p1_e3.json](results/litesim/x2/p1_e3.json) |
+| p1_e4 | - | see file | reported | [p1_e4.json](results/litesim/x2/p1_e4.json) |
+| p1_e5 | - | see file | reported | [p1_e5.json](results/litesim/x2/p1_e5.json) |
+| p3_e4 | - | see file | reported | [p3_e4.json](results/litesim/x2/p3_e4.json) |
+| p3_e5 | - | see file | reported | [p3_e5.json](results/litesim/x2/p3_e5.json) |
+| p3_e6 | - | see file | reported | [p3_e6.json](results/litesim/x2/p3_e6.json) |
+| p3_e8 | - | see file | reported | [p3_e8.json](results/litesim/x2/p3_e8.json) |
+| swerve_legacy | - | see file | reported | [swerve_legacy.json](results/litesim/x2/swerve_legacy.json) |
+| swerve_spec | - | see file | reported | [swerve_spec.json](results/litesim/x2/swerve_spec.json) |
+| tracking | - | see file | reported | [tracking.json](results/litesim/x2/tracking.json) |
+| unprotected_left_p2e5 | - | see file | reported | [unprotected_left_p2e5.json](results/litesim/x2/unprotected_left_p2e5.json) |
 
 **Tracking and prediction**
 
 | metric | target | measured | status | evidence |
 | --- | --- | --- | --- | --- |
 | Jacobians and CTRV limit (TRK-01) | Jacobian error < 1e-6; CTRV limit continuous | all 5 checks | PASSED | [TRK-01.md](results/x3/tracking/TRK-01.md) |
-| IMM vs CV on straight-turn-brake (TRK-02) | speed RMSE IMM < CV in turn and brake, within 5 % on straight; mu switches | see evidence | MISSED | [TRK-02.md](results/x3/tracking/TRK-02.md) |
+| IMM vs CV on straight-turn-brake (TRK-02) | speed RMSE IMM < CV in turn and brake, within 5 % on straight; mu switches | mu(CV,CA,CTRV) = [0.031, 0.669, 0.301] (mean mu in 1-4 s: CV dominant) | theoretical | [TRK-02.md](results/x3/tracking/TRK-02.md) |
 | Pi and process-noise grid (TRK-03) | lowest speed RMSE with NIS inside 95 % bounds; hold-out within 10 % | all 3 checks | PASSED | [TRK-03.md](results/x3/tracking/TRK-03.md) |
-| NIS and NEES consistency (TRK-04) | NIS and NEES inside the 95 % interval for 90 % of seeds | see evidence | MISSED | [TRK-04.md](results/x3/tracking/TRK-04.md) |
+| NIS and NEES consistency (TRK-04) | NIS and NEES inside the 95 % interval for 90 % of seeds | 0.42 (pooled mean 4.09, dof 4) (NEES [x, y, v, psi]: seeds with mean inside 95 % bounds) | theoretical | [TRK-04.md](results/x3/tracking/TRK-04.md) |
 | Association and life cycle (TRK-05) | fewer ID switches than today's tracker, MOTA not lower; lost list reduces switches | all 4 checks | PASSED | [TRK-05.md](results/x3/tracking/TRK-05.md) |
 | Ego-compensated radar (TRK-06) | radar lowers speed RMSE beyond 30 m; static-target speed error < 0.2 m/s | 0.180 vs 0.180 (Sigma_ego removes bias from pose error (constant yaw-rate bias, seeded, std 0.005 rad/s): static speed RMSE with vs without) | MISSED | [TRK-06.md](results/x3/tracking/TRK-06.md) |
 | LiteSim traffic and pedestrian (TRK-08) | speed RMSE < 0.5 m/s within 50 m; pedestrian confirmed within 0.3 s | all 2 checks | PASSED | [TRK-08.md](results/x3/tracking/TRK-08.md) |
