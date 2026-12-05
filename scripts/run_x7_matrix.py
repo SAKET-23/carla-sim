@@ -19,6 +19,8 @@ from hybrid_av.eval.supervised import run_supervised_episode
 from hybrid_av.eval.supervisor import detection_delay
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
+from hybrid_av.policy.io import load_policy
+from hybrid_av.policy.network import TorchPolicySource
 from hybrid_av.rl.expert import ConstantAction
 from hybrid_av.safety.odd import OddMonitor
 from hybrid_av.safety.supervisor import Supervisor
@@ -75,9 +77,14 @@ def expand(cfg: dict) -> list[dict]:
 
 
 def litesim_episode(
-    job: dict, cfg: dict, log_path: Path | None = None, trace_path: Path | None = None
+    job: dict,
+    cfg: dict,
+    log_path: Path | None = None,
+    trace_path: Path | None = None,
+    policy: Path | None = None,
 ) -> dict:
-    """One supervised LiteSim episode as a table row. Route planner, neutral policy (the stack under test is the supervisor)."""
+    """One supervised LiteSim episode as a table row. Route planner; `policy` a checkpoint (the shipped base policy),
+    None the neutral ConstantAction (mpc_only)."""
     params, lm = VehicleParams(), LongitudinalMap()
     scn = make_scenario(job["family"], job["seed"])
     faults = ()
@@ -89,7 +96,8 @@ def litesim_episode(
     odd = OddMonitor(yaml.safe_load((ROOT / "configs/safety/odd.yaml").read_text()))
     driver = ScriptedDriver(cfg["l3_reaction_s"] if job["mode"] == "l3" else None)
     stack = AutonomyStack(params, lm, MPCConfig(), ReferenceConfig(), planner=cfg["planner"])
-    r = run_supervised_episode(LiteSim(params, lm), scn, stack, ConstantAction(), sup, driver, odd, faults=faults, log_path=log_path)  # fmt: skip
+    source = TorchPolicySource(load_policy(policy)[0]) if policy else ConstantAction()
+    r = run_supervised_episode(LiteSim(params, lm), scn, stack, source, sup, driver, odd, faults=faults, log_path=log_path)  # fmt: skip
     ep, tr = r.episode, r.episode.trace
     if trace_path:
         np.savez(trace_path, **tr)
@@ -102,7 +110,7 @@ def litesim_episode(
     jerk = peak_decel_jerk(tr)[1]
     det = detection_delay(r.states, (*scn.faults, *faults))
     return dict(
-        job, success=_success(job["family"], scn, ep), at_fault=int(af), unavoidable=int(collided and af == 0),
+        job, policy=policy.stem if policy else "neutral", success=_success(job["family"], scn, ep), at_fault=int(af), unavoidable=int(collided and af == 0),
         min_ttc=float(ep.min_ttc), peak_decel=float(peak_decel_jerk(tr)[0]), peak_jerk=jerk, states=states,
         detection={k: (v if np.isfinite(v) else None) for k, v in det.items()}, mrm_stop=r.stop_distance,
         mrm_lateral=r.lateral_offset,
@@ -130,6 +138,7 @@ def main(argv=None) -> None:
         default=[],
         help="save trace.npz + sup.jsonl of these seeds (for videos)",
     )
+    ap.add_argument("--policy", type=Path, help="base-policy checkpoint (default: neutral ConstantAction)")
     ap.add_argument("--tables-only", action="store_true")
     ap.add_argument("--in", dest="inp", type=Path)
     a = ap.parse_args(argv)
@@ -164,7 +173,7 @@ def main(argv=None) -> None:
                     d.mkdir(parents=True, exist_ok=True)
                 rows.append(
                     litesim_episode(
-                        j, cfg, d / "sup.jsonl" if keep else None, d / "trace.npz" if keep else None
+                        j, cfg, d / "sup.jsonl" if keep else None, d / "trace.npz" if keep else None, a.policy
                     )
                 )
                 f.write(json.dumps(rows[-1]) + "\n")

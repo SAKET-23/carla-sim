@@ -54,3 +54,11 @@ def test_seed_guard_rejects_heldout(tmp_path):
     with pytest.raises(SystemExit):
         m.main(["--config", str(CFG), "--backend", "litesim", "--only", "nominal", "--seeds", "100000", "1",
                 "--out", str(tmp_path)])  # fmt: skip
+
+
+def test_matrix_policy_flag_uses_checkpoint(tmp_path):
+    ck = ROOT / "results/litesim/phase3/actor_final.pt"
+    m.main(["--config", str(CFG), "--backend", "litesim", "--only", "lead_hard_brake", "--seeds", "50000", "1",
+            "--policy", str(ck), "--out", str(tmp_path)])  # fmt: skip
+    row = json.loads((tmp_path / "rows.jsonl").read_text().splitlines()[0])
+    assert row["policy"] == "actor_final"
