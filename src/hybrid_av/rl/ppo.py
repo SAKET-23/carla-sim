@@ -1,6 +1,7 @@
 """Single-file PPO: tanh-squashed Gaussian actor over CompactPolicy (Plan/01-theory/reinforcement-learning.md)."""
 
 import copy
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -42,6 +43,9 @@ class PPOConfig:
     critic_warmup_iters: int = 20
     checkpoint_every: int = 250_000
     seed: int = 0
+    kl_coef: float = (
+        0.0  # >0: penalty on the squared distance of the actor mean to the init actor (BC anchor)
+    )
 
 
 class Critic(nn.Module):
@@ -103,7 +107,11 @@ def compute_gae(
 
 
 def ppo_loss(
-    head: ActorHead, critic: Critic, batch: dict[str, torch.Tensor], cfg: PPOConfig
+    head: ActorHead,
+    critic: Critic,
+    batch: dict[str, torch.Tensor],
+    cfg: PPOConfig,
+    anchor: CompactPolicy | None = None,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     d = head.dist(batch["obs"])
     log_ratio = head.log_prob(d, batch["u"]) - batch["logp_old"]
@@ -116,11 +124,18 @@ def ppo_loss(
     value_loss = 0.5 * torch.max((v - batch["ret"]) ** 2, (v_clipped - batch["ret"]) ** 2).mean()
     entropy = d.entropy().sum(-1).mean()
     loss = policy_loss + cfg.vf_coef * value_loss - cfg.ent_coef * entropy
+    anchor_kl = torch.zeros(())
+    if anchor is not None:  # KL(N(mu, s0) || N(mu_anchor, s0)) at the initial std s0, mean over the batch
+        with torch.no_grad():
+            mu0 = anchor.forward_with_activations(batch["obs"])[1]["out_pre"]
+        anchor_kl = ((d.mean - mu0) ** 2).sum(-1).mean() / (2 * math.exp(2 * cfg.log_std_init))
+        loss = loss + cfg.kl_coef * anchor_kl
     with torch.no_grad():
         stats = {
             "policy_loss": policy_loss.item(),
             "value_loss": value_loss.item(),
             "entropy": entropy.item(),
+            "anchor_kl": anchor_kl.item(),
             "approx_kl": ((ratio - 1) - log_ratio).mean().item(),
             "clip_frac": ((ratio - 1).abs() > cfg.clip_eps).float().mean().item(),
         }
@@ -144,6 +159,7 @@ def train_ppo(
     (out_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
     policy = copy.deepcopy(init_actor) if init_actor is not None else CompactPolicy()
     head, critic = ActorHead(policy, cfg), Critic()
+    anchor = copy.deepcopy(policy).requires_grad_(False) if cfg.kl_coef > 0 else None
     opt = torch.optim.Adam(
         [{"params": head.parameters(), "name": "actor"}, {"params": critic.parameters(), "name": "critic"}],
         lr=cfg.lr,
@@ -229,7 +245,7 @@ def train_ppo(
                     perm = torch.randperm(T * n)
                     ep_stats = []
                     for b in perm.split(cfg.minibatch_size):
-                        loss, st = ppo_loss(head, critic, {k: v[b] for k, v in data.items()}, cfg)
+                        loss, st = ppo_loss(head, critic, {k: v[b] for k, v in data.items()}, cfg, anchor)
                         opt.zero_grad()
                         loss.backward()
                         if warm:

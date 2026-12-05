@@ -59,7 +59,8 @@ _ROOT = Path(__file__).resolve().parents[3]
 _SAT_IDX = FEATURE_NAMES.index("target_curvature")
 _NAN_ROW = dict.fromkeys(
     ("driving_score", "route_completion", "complete", "failed", "collisions", "max_lat_accel_ratio",
-     "slack_friction_steps", "deadlock", "duration", "sat_target_curvature", "cross_track_rmse", "km"),
+     "slack_friction_steps", "deadlock", "duration", "sat_target_curvature", "cross_track_rmse", "km",
+     "off_road"),
     math.nan,
 )  # fmt: skip
 
@@ -145,6 +146,7 @@ def _run_one(task: tuple) -> dict:
         else math.nan,
         "cross_track_rmse": res.cross_track_rmse,
         "km": length / 1000.0,
+        "off_road": float(res.infractions["off_road_m"] > 0),
     }
 
 

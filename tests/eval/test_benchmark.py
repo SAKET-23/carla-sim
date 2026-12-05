@@ -144,6 +144,7 @@ def test_new_columns_present_and_saturation_counted(fake_carla_bench, tmp_path):
     rep = run_benchmark(_cfg(tmp_path, seeds=(9900, 1)), tmp_path / "o", workers=1)
     r = rep.rows[0]
     assert r["km"] == 2.5 and r["sat_target_curvature"] == 0.0 and r["cross_track_rmse"] == 0.0
+    assert r["off_road"] == 0.0
 
 
 def test_litesim_rows_unchanged_by_new_columns(tmp_path):

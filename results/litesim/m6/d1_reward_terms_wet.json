@@ -1,0 +1,111 @@
+{
+ "base": {
+  "per_episode_terms": {
+   "progress": 14.58,
+   "overspeed": -0.25,
+   "lateral": -7.19,
+   "offset": -0.0,
+   "friction": -0.37,
+   "slack": -31.27,
+   "fallback": 0.0,
+   "action_rate": -0.08,
+   "standstill": 0.0,
+   "collision": 0.0,
+   "collision_ped_extra": 0.0,
+   "offroad": -16.0,
+   "red_light": 0.0,
+   "stop_sign": 0.0,
+   "blocked": 0.0,
+   "timeout": 0.0,
+   "complete": 9.33
+  },
+  "return_per_episode": -31.24,
+  "steps_per_episode": 166.23333333333332,
+  "ends": {
+   "complete": 14,
+   "offroad": 16
+  },
+  "mean_abs_action_diff_to_base": 0.0
+ },
+ "m6b_500k": {
+  "per_episode_terms": {
+   "progress": 10.38,
+   "overspeed": -11.83,
+   "lateral": -0.09,
+   "offset": -0.14,
+   "friction": -0.17,
+   "slack": -6.0,
+   "fallback": 0.0,
+   "action_rate": -0.09,
+   "standstill": 0.0,
+   "collision": 0.0,
+   "collision_ped_extra": 0.0,
+   "offroad": -30.0,
+   "red_light": 0.0,
+   "stop_sign": 0.0,
+   "blocked": 0.0,
+   "timeout": 0.0,
+   "complete": 0.0
+  },
+  "return_per_episode": -37.95,
+  "steps_per_episode": 103.86666666666666,
+  "ends": {
+   "offroad": 30
+  },
+  "mean_abs_action_diff_to_base": 0.10307269626857764
+ },
+ "m6b_1M": {
+  "per_episode_terms": {
+   "progress": 9.02,
+   "overspeed": -1.87,
+   "lateral": -0.86,
+   "offset": -1.87,
+   "friction": 0.0,
+   "slack": 0.0,
+   "fallback": 0.0,
+   "action_rate": -0.1,
+   "standstill": 0.0,
+   "collision": 0.0,
+   "collision_ped_extra": 0.0,
+   "offroad": -30.0,
+   "red_light": 0.0,
+   "stop_sign": 0.0,
+   "blocked": 0.0,
+   "timeout": 0.0,
+   "complete": 0.0
+  },
+  "return_per_episode": -25.69,
+  "steps_per_episode": 106.5,
+  "ends": {
+   "offroad": 30
+  },
+  "mean_abs_action_diff_to_base": 0.3700039203551267
+ },
+ "m6b_final": {
+  "per_episode_terms": {
+   "progress": 4.48,
+   "overspeed": -0.09,
+   "lateral": -0.48,
+   "offset": -0.52,
+   "friction": 0.0,
+   "slack": 0.0,
+   "fallback": 0.0,
+   "action_rate": -0.07,
+   "standstill": 0.0,
+   "collision": 0.0,
+   "collision_ped_extra": 0.0,
+   "offroad": -30.0,
+   "red_light": 0.0,
+   "stop_sign": 0.0,
+   "blocked": 0.0,
+   "timeout": 0.0,
+   "complete": 0.0
+  },
+  "return_per_episode": -26.68,
+  "steps_per_episode": 46.53333333333333,
+  "ends": {
+   "offroad": 30
+  },
+  "mean_abs_action_diff_to_base": 0.21056114694898825
+ }
+}

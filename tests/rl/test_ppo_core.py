@@ -53,3 +53,16 @@ def test_ppo_no_nan_at_boundary():  # tanh(±20) == ±1 in float32: the correcti
     batch = _batch(u=torch.tensor([[20.0, -20.0, 20.0]] * 32))
     loss, stats = ppo_loss(head, critic, batch, PPOConfig())
     assert torch.isfinite(loss) and all(np.isfinite(v) for v in stats.values())
+
+
+def test_anchor_off_is_unchanged_and_penalises_drift():
+    cfg = PPOConfig(kl_coef=0.5)
+    head, critic = ActorHead(CompactPolicy(), cfg), Critic()
+    batch = _batch(u=torch.zeros(32, 3))
+    plain, _ = ppo_loss(head, critic, batch, PPOConfig())
+    same, st = ppo_loss(head, critic, batch, cfg, anchor=head.policy)  # anchor == current: zero penalty
+    assert torch.allclose(plain, same) and st["anchor_kl"] == 0.0
+    far = CompactPolicy()
+    far.load_state_dict({k: v + 0.3 for k, v in far.state_dict().items()})
+    drift, st = ppo_loss(head, critic, batch, cfg, anchor=far)
+    assert st["anchor_kl"] > 0 and drift > plain
