@@ -1,6 +1,7 @@
 """Methods x scenarios x seeds benchmark with percentile-bootstrap CIs (Plan/07-evaluation/metrics.md section 0)."""
 
 import csv
+import hashlib
 import json
 import math
 import os
@@ -16,6 +17,7 @@ import yaml
 from hybrid_av.config import load_dataclass
 from hybrid_av.eval.metrics import ood_failed, saturation_fraction
 from hybrid_av.eval.runner import run_episode
+from hybrid_av.eval.seeds import guard_seeds
 from hybrid_av.features.spec import FEATURE_NAMES
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
@@ -236,11 +238,20 @@ def run_benchmark(
     workers: int | None = None,
     policy_path: str | Path | None = None,
     servers: list[int] | None = None,
+    heldout_ok: bool = False,
+    purpose: str = "",
 ) -> BenchmarkReport:
     """Run every method on every scenario seed. Rows are sorted, so results do not depend on `workers`."""
     cfg = yaml.safe_load(Path(cfg_path).read_text())
     if cfg["backend"] not in ("litesim", "carla"):
         raise ValueError(f"unknown backend {cfg['backend']!r}")
+    seeds = [s for sc in cfg["scenarios"] for s in range(sc["seeds"][0], sc["seeds"][0] + sc["seeds"][1])]
+    guard_seeds(
+        seeds,
+        heldout_ok=heldout_ok,
+        purpose=purpose,
+        config_sha256=hashlib.sha256(Path(cfg_path).read_bytes()).hexdigest(),
+    )
     carla = cfg["backend"] == "carla"
     servers = servers or cfg.get("servers") or []
     if carla and not servers:

@@ -1,6 +1,8 @@
 import csv
 import json
 
+import pytest
+
 from hybrid_av.eval.seeds import check_seed_isolation
 
 
@@ -87,3 +89,25 @@ def test_check_seed_isolation_scans_edit_loop_messages_jsonl(tmp_path):
     assert any("100003" in m and "messages.jsonl" in m for m in check_seed_isolation([tmp_path / "bad"]))
     write_messages(tmp_path / "ok", list(range(50000, 50010)))
     assert check_seed_isolation([tmp_path / "ok"]) == []
+
+
+def test_heldout_requires_flag(tmp_path):
+    from hybrid_av.eval.seeds import HeldoutSeedError, guard_seeds, is_heldout
+
+    led = tmp_path / "l.jsonl"
+    with pytest.raises(HeldoutSeedError):
+        guard_seeds(range(100000, 100050), heldout_ok=False, ledger_path=led)
+    for r in (range(50), range(50000, 50050), range(60000, 60050)):
+        guard_seeds(r, heldout_ok=False, ledger_path=led)
+    assert is_heldout([5, 100000]) and not is_heldout(range(60000, 60050)) and not led.exists()
+
+
+def test_ledger_records_every_use(tmp_path):
+    from hybrid_av.eval.seeds import guard_seeds
+
+    led = tmp_path / "l.jsonl"
+    for _ in range(2):
+        guard_seeds(range(100000, 100050), heldout_ok=True, ledger_path=led, purpose="p")
+    rows = [json.loads(x) for x in led.read_text().splitlines()]
+    assert len(rows) == 2 and all(r["seed_min"] == 100000 and r["seed_max"] == 100049 for r in rows)
+    assert rows[0]["purpose"] == "p" and {"time", "config_sha256", "git_sha", "tag"} <= set(rows[0])
