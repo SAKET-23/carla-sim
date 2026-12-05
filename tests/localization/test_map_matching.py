@@ -16,11 +16,11 @@ from hybrid_av.mapping.offline import (
 )
 
 
-def _se3(x=0.0, y=0.0, yaw=0.0):
+def _se3(x=0.0, y=0.0, yaw=0.0, z=0.0):
     T = np.eye(4)
     c, s = np.cos(yaw), np.sin(yaw)
     T[:2, :2] = [[c, -s], [s, c]]
-    T[:2, 3] = [x, y]
+    T[:3, 3] = [x, y, z]
     return T
 
 
@@ -68,7 +68,7 @@ def _err(T, T_true):
     return float(np.linalg.norm(dT[:2, 3])), float(abs(np.arctan2(dT[1, 0], dT[0, 0])))
 
 
-TRUE = _se3(3.0, 1.0, 0.3)
+TRUE = _se3(3.0, 1.0, 0.3, z=1.8)  # sensor 1.8 m above the ground
 
 
 @pytest.fixture(scope="module")
@@ -104,6 +104,39 @@ def test_wrong_basin_rejected():
     res = register_scan(_scan(sc, TRUE, r=50), _map_crop(sc), T0)
     assert res.fitness < 0.5 or res.degenerate, (res.fitness, _err(res.T, TRUE))
     assert not accept_match(res)
+
+
+def _ground(r=60):
+    g = np.mgrid[-r:r:0.4, -r:r:0.4].reshape(2, -1).T
+    return np.c_[g, np.zeros(len(g))]
+
+
+def test_ground_only_overlap_rejected():
+    ground = _ground()
+    map_scene = np.vstack([ground, _wall((10, 10), (30, 10)), _wall((-20, -15), (-20, 5))])
+    scan_scene = np.vstack([ground, _wall((10, -10), (30, -10)), _wall((-5, 20), (-5, 35))])  # other walls
+    scan = _scan(scan_scene, TRUE)
+    res = register_scan(scan, _map_crop(map_scene), TRUE @ _se3(1.0, 0.0, np.radians(3)))
+    assert (scan[:, 2] < -1.7).mean() > 0.5  # the old all-points fitness would have passed
+    assert res.fitness < 0.5 and not accept_match(res)
+
+
+def _facade_scene(period=12.0, n=10):
+    """Street with ground and identical 8 m building blocks every `period` m on both sides."""
+    xs = (np.arange(n) - n / 2) * period
+    walls = [_wall((x, s * 10), (x + 8, s * 10), h=6) for x in xs for s in (1, -1)]
+    return np.vstack([_ground(), *walls])
+
+
+def test_aliasing_facade_recovers_or_rejects():
+    sc = _facade_scene()
+    mp = _map_crop(sc)
+    for sign in (1, -1):
+        for seed in range(3):
+            T_true = _se3(2.0 * seed, 0.5, 0.0, z=1.8)
+            res = register_scan(_scan(sc, T_true, seed=seed), mp, T_true @ _se3(sign * 12.0, 0.0, 0.0))
+            ok = (not accept_match(res)) or _err(res.T, T_true)[0] < 0.3
+            assert ok, (sign, seed, res.fitness, _err(res.T, T_true))
 
 
 def test_rich_scene_basin_is_wider_than_5m_15deg(scene):
@@ -164,9 +197,9 @@ def test_kidnapped_start_recovers(scene):
     # stand-in for the graph (FusionGraph, A10/A11, is not merged): odometry-propagated estimate,
     # replaced by each accepted match at 2 Hz; the car drives 5 m/s along x.
     mp = _map_crop(scene)
-    est = _se3(-20.0, -2.0, 0.0) @ _se3(2.0, 0.0, np.radians(5))  # start 2 m / 5 deg off
+    est = _se3(-20.0, -2.0, 0.0, z=1.8) @ _se3(2.0, 0.0, np.radians(5))  # start 2 m / 5 deg off
     for k in range(20):  # 10 s
-        true = _se3(-20.0 + 2.5 * (k + 1), -2.0, 0.0)
+        true = _se3(-20.0 + 2.5 * (k + 1), -2.0, 0.0, z=1.8)
         est = est @ _se3(2.5, 0.0, 0.0)
         res = register_scan(_scan(scene, true, seed=k), mp, est)
         if accept_match(res):

@@ -8,6 +8,7 @@ from typing import Literal
 import numpy as np
 from scipy.spatial import cKDTree
 
+from hybrid_av.mapping.ground import segment_ground
 from hybrid_av.mapping.offline import voxel_downsample
 
 VOXEL = 0.4
@@ -78,7 +79,11 @@ def register_scan(
                 break
     p = src @ R.T + t
     d, _ = tree.query(p)
-    fitness = float((d < INLIER_DIST).mean())
+    # fitness and rmse on non-ground scan points only: lining up the ground alone must not pass the gate
+    g = segment_ground(src, None)
+    # far ground leaks past the segmenter's range bins: also drop anything within 0.3 m of the ground level
+    d = d[~g & (src[:, 2] > (np.median(src[g, 2]) if g.any() else -np.inf) + 0.3)]
+    fitness = float((d < INLIER_DIST).mean()) if len(d) else 0.0
     rmse = float(np.sqrt(np.mean(d[d < INLIER_DIST] ** 2))) if (d < INLIER_DIST).any() else INLIER_DIST
     ev = np.linalg.eigvalsh(H[3:, 3:])
     degenerate = bool(ev[0] / ev[-1] < DEGENERATE_RATIO)
