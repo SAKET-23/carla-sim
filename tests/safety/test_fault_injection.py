@@ -22,6 +22,7 @@ def test_single_injection_stops_in_lane():
 
 @pytest.mark.slow
 def test_fault_matrix_stops_in_lane():
+    pytest.importorskip("casadi")  # the nmpc extra
     out = rfi.run_f302(n=20)
     assert set(out) == {f"{c}/{k}" for c in ("ltv", "nmpc") for k in rfi.KINDS}
     for name, r in out.items():
