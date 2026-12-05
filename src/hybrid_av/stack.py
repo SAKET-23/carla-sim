@@ -8,6 +8,7 @@ import numpy as np
 from hybrid_av.features.extractor import BUMPER_EXTRA, FeatureExtractor, FeatureFrame
 from hybrid_av.mapping.config import MappingConfig
 from hybrid_av.mapping.costmap import build_costmap
+from hybrid_av.mapping.dynamic import points_in_boxes
 from hybrid_av.mapping.voxel_grid import VoxelGrid
 from hybrid_av.mpc.controller import BicycleMPC, MPCConfig, MPCResult, Reference
 from hybrid_av.mpc.corridor import corridor_from_trajectory, reference_from_trajectory
@@ -324,8 +325,9 @@ class AutonomyStack:
 
     def _costmap(self, obs: Observation):
         """Scan -> voxel grid -> costmap (odom = LiteSim world). shortcut: the scan is lidar2d over ground-truth boxes,
-        the LiteSim stand-in for the sensor; no ground segmentation (ground_z NaN = ego plane at z 0), no lane layer, no
-        dynamic layer. CARLA gets /map/costmap from mapping_node (A19)."""
+        the LiteSim stand-in for the sensor, planar, so no ground segmentation (ground_z NaN = ego plane at z 0); no lane
+        layer, no radar (the stack has no radar input). Points inside the tracker's confirmed boxes (inflated) carve
+        free space but add no hit, so a passing car leaves no ghost trail (F26). CARLA gets /map/costmap from mapping_node (A19)."""
         ego, g, m = obs.ego, self._grid, self.map_cfg
         pts, _ = lidar2d(ego, obs.objects)
         c, s = np.cos(ego.psi), np.sin(ego.psi)
@@ -337,7 +339,10 @@ class AutonomyStack:
             ]
         )
         g.scroll((ego.x, ego.y, 0.0))
-        g.update(world, (ego.x, ego.y, _MOUNT_Z))
+        dyn = None
+        if self.tracker is not None:
+            dyn = ~points_in_boxes(world, [d.obj for d in self.tracker.track_details()])
+        g.update(world, (ego.x, ego.y, _MOUNT_Z), dyn)
         nx, ny, _ = g._n
         return build_costmap(
             g, np.full((nx, ny), np.nan), None, np.zeros((nx, ny), bool), h_lo=m.h_lo, h_hi=m.h_hi,

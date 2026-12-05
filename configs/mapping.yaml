@@ -15,4 +15,5 @@ h_hi: 2.2
 r_inscribed: 1.0
 r_inflate: 1.5
 k: 3.0
-v_min: 0.5
+v_min: 0.75
+static_tags: [3, 4, 5, 6, 7, 8, 9, 20, 26, 28]  # building wall fence pole light sign vegetation static bridge guardrail; confirm against the X0 B3 bag tags

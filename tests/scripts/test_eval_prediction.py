@@ -115,3 +115,23 @@ def test_ped_cue_split_partitions_the_window_pairs():
     n = sum(1 for _, ti, _, ts in res["cross"][1] if ts - 3.0 <= ti <= ts)
     assert split["cued"]["n"] + split["uncued"]["n"] == n
     assert split["uncued"]["n"] > split["cued"]["n"]  # walkers wait standing: the generator gives no cue
+
+
+def test_eval_prediction_bag_matches_in_memory(tmp_path):
+    import sys
+
+    from hybrid_av.eval.synthetic_targets import make_scenario
+    from tests.scripts.test_eval_tracking_bag import ROOT, _load, write_synthetic_bag
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    db = _load("detect_bag")
+    sc = make_scenario("straight_turn_brake", seed=3)
+    g, cfg = ep.two_lane_graph(), ep.load_config(ep.CONFIG)
+    want = ep.prd08_fde(list(zip(sc.t, sc.boxes, sc.ego, sc.gt, strict=True)), g, cfg)
+    write_synthetic_bag(db, tmp_path / "bag", sc)
+    g.to_json(str(tmp_path / "graph.json"))
+    res = ep.main(["--source", "bag", "--exp", "PRD-08", "--bag", str(tmp_path / "bag"),
+                   "--lane-graph", str(tmp_path / "graph.json"), "--out", str(tmp_path / "o")])  # fmt: skip
+    assert want["n"] > 10 and res["fde3"]["n"] == want["n"]
+    assert res["fde3"]["all"] == pytest.approx(want["all"], abs=1e-6)
+    assert res["checks"][0]["name"].startswith("FDE@3") and (tmp_path / "o" / "PRD-08.md").exists()

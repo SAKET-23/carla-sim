@@ -1,0 +1,44 @@
+{
+ "data": "(b) M1-E8 scenario with delay and 10 % scan loss",
+ "checks": [
+  {
+   "name": "benefit vs delay (mean over 10 loss seeds, 10 % scan loss)",
+   "value": "0 ms: +13.0 m, collisions 0 %; 100 ms: +13.0 m, collisions 0 %; 500 ms: +13.0 m, collisions 0 %; 1000 ms: +13.0 m, collisions 0 %; 2000 ms: +13.0 m, collisions 0 %; 4000 ms: +2.9 m, collisions 0 %",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": ""
+  }
+ ],
+ "skipped": [],
+ "curve": {
+  "0.0": [
+   13.0,
+   0.0
+  ],
+  "0.1": [
+   13.0,
+   0.0
+  ],
+  "0.5": [
+   13.0,
+   0.0
+  ],
+  "1.0": [
+   13.0,
+   0.0
+  ],
+  "2.0": [
+   13.0,
+   0.0
+  ],
+  "4.0": [
+   2.8999999999999986,
+   0.0
+  ]
+ },
+ "note": "the pedestrian waits still before it walks, so a stale fleet map costs little until the delay approaches the time the ego needs to reach D_LOOK",
+ "exp": "M1-E9",
+ "title": "Fleet benefit versus delay and loss",
+ "bar": "curve reported",
+ "verdict": "reported"
+}
