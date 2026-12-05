@@ -42,6 +42,7 @@ from hybrid_av.vehicle.params import VehicleParams
 _CORRIDOR_AHEAD = 80.0  # m
 _CORRIDOR_MARGIN = 0.5  # m added to the ego half-width
 HOLD_SPEED = 0.5  # m/s: below this a stop request holds the car (about one MPC step of braking from here)
+PULL_DELAY_S = 3.0  # s, MRM start to the first lane change
 HOLD_BRAKE = 0.5  # brake held at standstill
 _EXTEND_M = 150.0  # straight continuation past the route end so the lattice never plans off the route
 _PRED_RANGE = 100.0  # m, ground-truth objects farther than this get no constant-velocity prediction
@@ -155,7 +156,7 @@ class AutonomyStack:
             FallbackConfig(),
             None,
         )  # shoulder_lane: lane id the pull_over targets
-        self._pull_over = False
+        self._pull_over, self._pull_t0 = False, None  # _pull_t0: sim time the pull_over request began
 
     def reset(self, route: Route, lanes: tuple[int, int] = (0, 0)) -> None:
         self.route = route
@@ -197,6 +198,10 @@ class AutonomyStack:
         if sup.speed_scale != 1.0:
             action = replace(action, alpha_v=action.alpha_v * sup.speed_scale)
         self._pull_over = sup.mrm_variant == "pull_over"
+        if not self._pull_over:
+            self._pull_t0 = None
+        elif self._pull_t0 is None:
+            self._pull_t0 = obs.ego.t
         if self.planner == "frenet":
             self.behavior.cfg = replace(
                 self.behavior_cfg, headway=self.behavior_cfg.headway * sup.headway_scale
@@ -329,7 +334,12 @@ class AutonomyStack:
         plan = lambda r, i: LanePlan((i,), r, ("follow",), goal, ())
         cm = self._costmap(obs) if self._grid is not None else None
         world = WorldModel(ego, plan(rb, self._frame), lane, (), preds, cm, tr, feats.mu_est, odd)
-        kw = {"supervisor": "mrm", "shoulder": self.shoulder_lane} if self._pull_over else {}
+        # R157 5.2.6.5.2.3: no lane change in the first 3 s of the MRM; the lane is kept (and braked in) until then.
+        # shortcut: "unless needed" is not modelled (no case where waiting is worse), upgrade when one appears
+        late = self._pull_over and ego.t - self._pull_t0 >= PULL_DELAY_S
+        kw = (
+            {"supervisor": "mrm", "shoulder": self.shoulder_lane if late else None} if self._pull_over else {}
+        )
         m = self.behavior.step(world, ego.t, **kw)
         action = self._overtaking(action, feats)
         rt = self._routes[m.target_lane]

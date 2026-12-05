@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import yaml
 
-from hybrid_av.eval.supervised import run_supervised_episode
+from hybrid_av.eval.supervised import jerk_aware_stop_distance, run_supervised_episode
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.planning.route import RouteBuilder
@@ -80,7 +80,7 @@ def plots(r, out: Path, ideal: float | None) -> None:
             a_.axvline(t[i0], color="r", ls="--")
         a_.grid(alpha=0.3)
     ttl = (
-        f"stop {r.stop_distance:.1f} m" + (f" (ideal {ideal:.1f})" if ideal else "")
+        f"stop {r.stop_distance:.1f} m" + (f" (jerk-aware ideal {ideal:.1f})" if ideal else "")
         if r.stop_distance
         else ""
     )
@@ -111,11 +111,9 @@ def main(argv=None) -> None:
     (a.out / "metrics.json").write_text(
         json.dumps({"infractions": ep.infractions, "deadlock": ep.deadlock, "duration": ep.duration})
     )
-    ideal = (
-        a.v0**2 / (2 * mrm_decel("in_lane_stop", a.mu, sup.cfg, FallbackConfig()))
-        if a.case == "in_lane"
-        else None
-    )
+    a_mrm = mrm_decel("in_lane_stop", a.mu, sup.cfg, FallbackConfig())
+    ideal = jerk_aware_stop_distance(a.v0, a_mrm) if a.case == "in_lane" else None  # D4 bar: 1.10 x this
+    spec = a.v0**2 / (2 * a_mrm) if a.case == "in_lane" else None
     mv.main(["--litesim", str(a.out / "trace.npz"), "--out", str(a.out / "video.mp4"), "--supervisor-log",
              str(a.out / "sup.jsonl"), "--last-png", str(a.out / "frame_end.png")])  # fmt: skip
     tr = mv.with_final_row(np.load(a.out / "trace.npz"))
@@ -128,7 +126,7 @@ def main(argv=None) -> None:
     col = sum(v for k, v in ep.infractions.items() if k.startswith("collision"))
     print(json.dumps({
         "case": a.case, "v0": a.v0, "mu": a.mu, "final_state": r.states[-1].state, "stop_distance": r.stop_distance,
-        "ideal": ideal, "ratio": None if ideal is None or r.stop_distance is None else r.stop_distance / ideal,
+        "spec_ideal": spec, "ideal": ideal, "ratio": None if ideal is None or r.stop_distance is None else r.stop_distance / ideal,
         "peak_decel": r.peak_decel, "lateral_offset": r.lateral_offset, "collisions": col,
         "handover_ok": r.handover_ok, "duration": ep.duration, "final_y": float(ep.trace["y"][-1]),
     }))  # fmt: skip

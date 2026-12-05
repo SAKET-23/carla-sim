@@ -106,7 +106,7 @@ def controlled_stop(ego, route_or_none: Route | None, last_control: Control, mu_
     ax = float(np.clip(-lim, last_control.ax - cfg.jerk_max * DT, last_control.ax + cfg.jerk_max * DT))
     # taper: |a| <= sqrt(2 (jerk_max/2) v) falls at jerk_max/2 as v -> 0 (half the budget absorbs the 0.2 s plant lag,
     # which otherwise leaves a_actual ~2 m/s2 at the stop and a 4 m/s3 spike); the floor keeps a light brake at standstill
-    taper = max(float(np.sqrt(2.0 * 0.25 * cfg.jerk_max * max(ego.vx, 0.0))), _HOLD_A)
+    taper = max(float(np.sqrt(cfg.jerk_max * max(ego.vx, 0.0))), _HOLD_A)
     return Control(delta, max(ax, -lim, -taper))
 
 

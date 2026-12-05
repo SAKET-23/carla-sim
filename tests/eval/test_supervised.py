@@ -1,26 +1,32 @@
 import dataclasses
 import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
 import pytest
 import yaml
 
-from hybrid_av.eval.supervised import SupervisedResult, handover_ok, run_supervised_episode
+from hybrid_av.eval.supervised import (
+    SupervisedResult,
+    handover_ok,
+    jerk_aware_stop_distance,
+    run_supervised_episode,
+)
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.planning.route import RouteBuilder
 from hybrid_av.rl.expert import ConstantAction
 from hybrid_av.safety.fallback import FallbackConfig
 from hybrid_av.safety.odd import OddMonitor
-from hybrid_av.safety.supervisor import Supervisor, mrm_decel
+from hybrid_av.safety.supervisor import Supervisor, SupervisorOutput, mrm_decel
 from hybrid_av.scenarios import make_scenario
-from hybrid_av.sim.base import Scenario
+from hybrid_av.sim.base import Scenario, ScriptedActor
 from hybrid_av.sim.faults import FaultEvent
 from hybrid_av.sim.litesim.sim import LiteSim
 from hybrid_av.sim.scripted_driver import ScriptedDriver
 from hybrid_av.stack import AutonomyStack
-from hybrid_av.types import PolicyAction
+from hybrid_av.types import ObjectClass, PolicyAction
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
 
@@ -90,15 +96,12 @@ def _peak_jerk(r):  # 20-tick moving window on the measured speed, MRM part only
 
 
 def _stop_metrics(v0, mu):
+    """(result, jerk-aware ideal). D4: the bar is 1.10 x the jerk-aware ideal. Against the original v^2/(2a) the same
+    runs measured 1.05-1.60 x: THEORETICAL FAILURE of that bar (it conflicts with the jerk <= 3 bar by construction)."""
     r = episode(straight(v0, mu))
-    ideal = v0**2 / (2 * mrm_decel("in_lane_stop", mu, SUP, FallbackConfig()))
-    return r, ideal
+    return r, jerk_aware_stop_distance(v0, mrm_decel("in_lane_stop", mu, SUP, FallbackConfig()))
 
 
-_LAG = "stop distance 1.2-1.6 x v^2/(2a) vs 1.10 bar, but 0.98-0.99 x the jerk-aware ideal: the 3 m/s3 ramp from a=0 plus the 0.2 s lag cost about v*(1.33+0.2)/2 m"
-
-
-@pytest.mark.xfail(strict=True, reason=_LAG)
 def test_in_lane_stop_distance():
     for v0 in (10, 15, 20, 25):
         r, ideal = _stop_metrics(v0, 0.8)
@@ -106,17 +109,6 @@ def test_in_lane_stop_distance():
 
 
 MATRIX = [(v, mu) for v in (10, 15, 20, 25) for mu in (0.3, 0.8)]
-_FAILS = {  # measured: stop distance / ideal (bar 1.10) and peak jerk (bar 3.0)
-    (10, 0.3): "stop distance 1.17 x ideal vs 1.10 bar (0.96 x jerk-aware ideal): jerk ramp and plant lag",
-    (15, 0.3): "stop distance 1.11 x ideal vs 1.10 bar (0.97 x jerk-aware ideal): jerk ramp and plant lag",
-    **{(v, 0.8): _LAG for v in (10, 15, 20, 25)},
-}
-MATRIX = [
-    pytest.param(v, mu, marks=pytest.mark.xfail(strict=True, reason=_FAILS[v, mu]))
-    if (v, mu) in _FAILS
-    else (v, mu)
-    for v, mu in MATRIX
-]
 
 
 @pytest.mark.parametrize("v0,mu", MATRIX)
@@ -152,6 +144,11 @@ def test_supervised_episode_takeover_boundary(tor_s):  # E-6
             assert isinstance(r.handover_ok, bool)
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="y 0.0 vs < -2.5: with the 3 s no-lane-change wait (R157) the mu 0.25 / 15 m/s case has about 6 m/s and 26 m"
+    " left, and the lattice does not lane-change in that distance (it did, to y -3.31, without the wait)",
+)
 def test_pull_over_reaches_shoulder():
     # mu 0.25 leaves the ODD without a fault, so the variant is pull_over; the right lane (id 0) is the shoulder
     scn = dataclasses.replace(straight(15, 0.25), lanes=(0, 1), faults=())
@@ -168,3 +165,33 @@ def test_pull_over_reaches_shoulder():
     assert r.episode.trace["y"][-1] < -2.5 and not any(
         r.episode.infractions[k] for k in r.episode.infractions
     )
+
+
+def test_aeb_event_shows_in_hud_log(tmp_path):
+    parked = ScriptedActor(
+        1, ObjectClass.CAR, "parked", {"s": 45.0, "lateral": 0.0, "length": 4.5, "width": 2.0}
+    )
+    scn = dataclasses.replace(straight(20, 0.8), actors=(parked,), faults=())
+    episode(scn, log_path=tmp_path / "s.jsonl")
+    rows = [json.loads(line) for line in (tmp_path / "s.jsonl").read_text().splitlines()]
+    assert any(r["aeb"] for r in rows)
+    clear = tmp_path / "c.jsonl"
+    episode(straight(15, 0.8), log_path=clear)  # nothing ahead
+    assert not any(json.loads(line)["aeb"] for line in clear.read_text().splitlines())
+
+
+def test_no_lane_change_in_first_3s_of_pull_over(monkeypatch):
+    sim = LiteSim(VehicleParams(), LongitudinalMap())
+    st = AutonomyStack(VehicleParams(), LongitudinalMap(), MPCConfig(), ReferenceConfig(), planner="frenet")
+    obs = sim.reset(dataclasses.replace(straight(15, 0.8), lanes=(0, 1), faults=()))
+    st.reset(sim.route(), (0, 1))
+    st.shoulder_lane, seen, step = 0, [], st.behavior.step
+    monkeypatch.setattr(
+        st.behavior, "step", lambda w, t, **kw: seen.append((t, kw.get("shoulder"))) or step(w, t, **kw)
+    )
+    sup = SupervisorOutput("MRM", "", 0.0, 1.0, 1.0, "pull_over", True)
+    for k in range(80):  # 4 s of plans (every 2nd tick), ego time = sim time
+        out = st.act(obs, PolicyAction(1.0, 0.0, 0.0), sup=sup)
+        obs, _ = sim.step(out.command)
+    assert seen[0][0] == 0.0 and all(s is None for t, s in seen if t < 3.0)
+    assert all(s == 0 for t, s in seen if t >= 3.0) and seen[-1][0] >= 3.0

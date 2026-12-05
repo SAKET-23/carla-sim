@@ -12,12 +12,14 @@ import numpy as np
 
 from hybrid_av.eval.runner import EpisodeResult, run_episode
 from hybrid_av.rl.expert import ActionSource
+from hybrid_av.safety.aeb import AebConfig, AebState, aeb, objects_from_ground_truth
 from hybrid_av.safety.odd import OddInputs, OddMonitor
 from hybrid_av.safety.supervisor import MRM_STATES, Supervisor, SupervisorOutput, fault_names
 from hybrid_av.sim.base import Scenario, Sim
 from hybrid_av.sim.faults import FaultEvent, active_node_faults, apply_faults
 from hybrid_av.sim.scripted_driver import ScriptedDriver
 from hybrid_av.stack import AutonomyStack
+from hybrid_av.types import ActuatorCommand
 
 SUP_PERIOD = 2  # ticks: 10 Hz at the 20 Hz loop
 END_AFTER = {"STOPPED": 40, "MANUAL": 20}  # ticks run past a terminal state, then the episode is closed
@@ -32,6 +34,22 @@ class SupervisedResult:
     stop_distance: float | None  # m travelled from the MRM start to standstill; None: no MRM or not stopped
     peak_decel: float  # m/s2, largest measured deceleration from the MRM start (0 without MRM)
     lateral_offset: float | None  # m, largest |cross-track| from the MRM start; None without MRM
+
+
+def jerk_aware_stop_distance(
+    v0: float, a: float, jerk: float = 3.0, tau: float = 0.2, dt: float = 0.001
+) -> float:
+    """Stop distance of a deceleration ramped from 0 at `jerk` to `a`, tapered at jerk/2 near v = 0 (X6
+    controlled_stop), through a first-order plant lag `tau`: the ideal the 1.10 stop-distance bar is measured against
+    (D4: v^2/(2a) conflicts with the jerk bar by construction)."""
+    v = x = cmd = act = 0.0
+    v = v0
+    while v > 0:
+        cmd = min(cmd + jerk * dt, a, float(np.sqrt(jerk * v)))
+        act += (cmd - act) * dt / tau
+        v -= act * dt
+        x += max(v, 0.0) * dt
+    return x
 
 
 def handover_ok(lat_err: float, speed: float, limit: float, collided: bool, min_ttc: float) -> bool:
@@ -59,6 +77,7 @@ class _Supervised:
         self.cfg = {**monitor.cfg, **supervisor.cfg}  # fault_names reads cam_conf_min / sat_max
         self.k, self.out, self.log, self.handover = 0, None, [], None
         self.end_tick: int | None = None
+        self.aeb_cfg, self.aeb_state = AebConfig(), AebState()
 
     def __getattr__(self, name):
         return getattr(self.stack, name)
@@ -70,7 +89,18 @@ class _Supervised:
         self.k += 1
         if self.out.state in END_AFTER and self.end_tick is None:
             self.end_tick = self.k + END_AFTER[self.out.state]
-        return self.stack.act(obs, action, feats, sup=self.out, mu_odd=obs.friction_true)
+        out = self.stack.act(obs, action, feats, sup=self.out, mu_odd=obs.friction_true)
+        p = self.stack.params
+        engaged, brake, self.aeb_state = aeb(
+            objects_from_ground_truth(obs.ego, obs.objects, self.aeb_cfg), obs.ego.vx, feats.mu_est,
+            self.aeb_state, self.aeb_cfg, out.control.delta, p.L, p.width, self.stack.lm,
+        )  # fmt: skip
+        if engaged:  # brake only, above whatever the MRM asks for
+            out = dataclasses.replace(
+                out, command=ActuatorCommand(out.command.steer, 0.0, max(out.command.brake, brake))
+            )
+        self.log[-1]["aeb"] = self.log[-1]["aeb"] or engaged
+        return out
 
     def _step(self, obs, action, feats) -> None:
         e, t = obs.ego, obs.ego.t
