@@ -109,3 +109,21 @@ def test_old_deadline_misses_age_out():
     c2.on_health("mpc_node", 0.0, 0)
     c2.on_health("mpc_node", 0.0, 5)
     assert "compute" not in run(c2, 4, start=100)[-1][0].violated
+
+
+def _flagged(mode, row):
+    c = make(mode)
+    for k in range(40):
+        t = k * DT
+        c.on_clock(t)
+        c.on_health("camera", t)
+        c.on_health("lidar", t)
+        if k >= 10:
+            c.on_health(row, t)  # the watchdog repeats the row every tick while flagged
+    return c.sup.state
+
+
+def test_frozen_rows_reach_the_supervisor():
+    for row, l3, l4 in (("camera_front:frozen", "TOR", "DEGRADED"), ("lidar:frozen", "TOR", "MRM"),
+                        ("camera:stale", "TOR", "DEGRADED")):  # fmt: skip
+        assert (_flagged("l3", row), _flagged("l4", row)) == (l3, l4), row

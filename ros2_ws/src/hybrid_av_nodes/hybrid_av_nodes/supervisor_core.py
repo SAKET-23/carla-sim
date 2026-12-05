@@ -28,6 +28,9 @@ class SupervisorCore:
         self.dt, self.stride = dt, round(1.0 / (sup_cfg["step_hz"] * dt))
         self.last_seen: dict[str, float] = {}
         self.dead: set[str] = set()
+        self.flagged: dict[
+            str, float
+        ] = {}  # sensor -> stamp of its last "<sensor>:frozen|stale" watchdog row
         self.prev_misses: dict[str, int] = {}
         self.miss_log: deque[tuple[int, int]] = deque()  # (tick, new misses), last 100 ticks
         self.ego: EgoState | None = None
@@ -37,6 +40,9 @@ class SupervisorCore:
     def on_health(self, node: str, stamp_s: float, deadline_misses: int = 0) -> None:
         if ":" in node:
             name, state = node.rsplit(":", 1)
+            if state in ("frozen", "stale"):  # the watchdog repeats the row every tick while the flag is set
+                self.flagged[next((k for k in SENSORS if name.startswith(k)), name)] = stamp_s
+                return
             (self.dead.add if state == "DEAD" else self.dead.discard)(name)
             return
         if node in SENSORS or node.startswith("radar"):
@@ -62,7 +68,10 @@ class SupervisorCore:
             return None
         while self.miss_log and self.miss_log[0][0] <= tick - 100:
             self.miss_log.popleft()
-        alive = {k: now - t <= self.cfg["sensor_stale_s"] for k, t in self.last_seen.items()}
+        stale_s = self.cfg["sensor_stale_s"]
+        alive = {k: now - t <= stale_s for k, t in self.last_seen.items()}
+        for k, t in self.flagged.items():
+            alive[k] = alive.get(k, True) and now - t > stale_s
         radars = [v for k, v in alive.items() if k.startswith("radar")]
         # shortcut: planner no-solution is held at 0, waiting for planner_node (X2 A14)
         x = OddInputs(now, self.mu_est, self.speed_limit, True, None, None, alive.get("lidar", True),
