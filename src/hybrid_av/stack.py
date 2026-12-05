@@ -18,6 +18,8 @@ from hybrid_av.planning.reference import ReferenceConfig, ReferenceGenerator
 from hybrid_av.planning.route import Route, RouteBuilder
 from hybrid_av.planning.world_model import WorldModel
 from hybrid_av.prediction.blend import PredictionConfig, predict_objects
+from hybrid_av.safety.fallback import FallbackConfig, controlled_stop
+from hybrid_av.safety.supervisor import SupervisorOutput
 from hybrid_av.sim.litesim.lanes import LaneSet
 from hybrid_av.sim.litesim.lidar2d import lidar2d
 from hybrid_av.types import (
@@ -149,6 +151,11 @@ class AutonomyStack:
         self.ref_gen = ReferenceGenerator(ref_cfg, mpc_cfg)
         self.mpc = BicycleMPC(params, mpc_cfg)
         self.last_control = Control(0.0, 0.0)
+        self.fb_cfg, self.shoulder_lane = (
+            FallbackConfig(),
+            None,
+        )  # shoulder_lane: lane id the pull_over targets
+        self._pull_over = False
 
     def reset(self, route: Route, lanes: tuple[int, int] = (0, 0)) -> None:
         self.route = route
@@ -175,8 +182,36 @@ class AutonomyStack:
         return self.extractor.extract(obs, self.last_control, self.mpc_cfg.dt)
 
     def act(
-        self, obs: Observation, action: PolicyAction, features: FeatureFrame | None = None
+        self,
+        obs: Observation,
+        action: PolicyAction,
+        features: FeatureFrame | None = None,
+        sup: SupervisorOutput | None = None,
+        mu_odd: float | None = None,
     ) -> StackOutput:
+        """`sup` None is the legacy path. With a supervisor output: speed_scale scales the target speed, headway_scale
+        the behaviour headway, and an in-lane stop (variant in_lane_stop: MRM_IMMEDIATE and STOPPED carry it) replaces the command by X6's
+        controlled stop at a_stop(min(mu_est, mu_odd))."""
+        if sup is None:
+            return self._act(obs, action, features)
+        if sup.speed_scale != 1.0:
+            action = replace(action, alpha_v=action.alpha_v * sup.speed_scale)
+        self._pull_over = sup.mrm_variant == "pull_over"
+        if self.planner == "frenet":
+            self.behavior.cfg = replace(
+                self.behavior_cfg, headway=self.behavior_cfg.headway * sup.headway_scale
+            )
+        prev = self.last_control
+        out = self._act(obs, action, features)
+        if sup.mrm_variant != "in_lane_stop":  # MRM_IMMEDIATE and STOPPED always carry it
+            return out
+        ego, mu = obs.ego, min(out.features.mu_est, 1.0 if mu_odd is None else mu_odd)
+        u = controlled_stop(ego, self.route, prev, mu, self.fb_cfg, self.params)
+        cmd = control_to_actuator(u, ego.vx, self.params, self.lm)
+        self.last_control = u
+        return replace(out, command=cmd, control=u)
+
+    def _act(self, obs: Observation, action: PolicyAction, features: FeatureFrame | None) -> StackOutput:
         feats = features or self.features(obs)
         if self.planner == "frenet":
             return self._act_frenet(obs, action, feats)
@@ -294,7 +329,8 @@ class AutonomyStack:
         plan = lambda r, i: LanePlan((i,), r, ("follow",), goal, ())
         cm = self._costmap(obs) if self._grid is not None else None
         world = WorldModel(ego, plan(rb, self._frame), lane, (), preds, cm, tr, feats.mu_est, odd)
-        m = self.behavior.step(world, ego.t)
+        kw = {"supervisor": "mrm", "shoulder": self.shoulder_lane} if self._pull_over else {}
+        m = self.behavior.step(world, ego.t, **kw)
         action = self._overtaking(action, feats)
         rt = self._routes[m.target_lane]
         s_stop = m.s_stop

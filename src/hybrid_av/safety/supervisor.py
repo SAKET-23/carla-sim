@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
+from hybrid_av.safety.fallback import FallbackConfig, a_stop
 from hybrid_av.safety.odd import OddInputs
 from hybrid_av.types import EgoState, LanePlan, OddStatus
 
@@ -30,6 +32,10 @@ class SupervisorOutput:
     headway_scale: float
     mrm_variant: Literal["", "pull_over", "in_lane_stop"]
     hazard_lights: bool
+
+
+def mrm_decel(variant: str, mu_est: float, cfg: dict, fb: FallbackConfig) -> float:
+    return min(cfg["a_profile"][variant], a_stop(mu_est, fb))  # a_stop is the one friction formula
 
 
 def fault_names(x: OddInputs, dead_nodes: frozenset[str], cfg: dict) -> frozenset[str]:
@@ -67,6 +73,10 @@ class Supervisor:
         )  # shoulder_fn: used by A7's variant choice
         self.tor_steps, self.hold_steps = round(tor_s * cfg["step_hz"]), round(cfg["hold_s"] * cfg["step_hz"])
         self.state, self.tor_steps_left, self.clear_steps, self.tor_start_t = "NOMINAL", 0, 0, None
+        self.variant, self._pull = (
+            "in_lane_stop",
+            None,
+        )  # _pull: (x, y, distance to the shoulder) at MRM start
 
     def fault_class(self, f: str) -> str:
         c = self.cfg
@@ -77,6 +87,17 @@ class Supervisor:
         if f in ("detection_dead", "tracker_dead"):
             return "tor" if c["mapping_on"] else "critical"
         return c["classes"][self.mode][f]
+
+    def choose_variant(
+        self, odd: OddStatus, faults: frozenset[str], ego: EgoState, plan: LanePlan | None
+    ) -> str:
+        """pull_over only on the frenet planner, with no fault, localisation healthy and a shoulder within d_pull.
+        shoulder_fn returns the distance to the shoulder, or None when there is none or the ego is already on it."""
+        d = self.shoulder_fn(ego, plan) if self.shoulder_fn and self.cfg.get("planner") == "frenet" else None
+        if faults or "localisation" in odd.violated or d is None or d > self.cfg["d_pull"]:
+            return "in_lane_stop"
+        self._pull = (ego.x, ego.y, d)
+        return "pull_over"
 
     def _to(self, new: str, t: float) -> None:
         self.state = new
@@ -112,6 +133,16 @@ class Supervisor:
             if hit:
                 self._to(new, t)
                 break
+        if self.state in MRM_STATES and self.state != s:  # variant fixed at MRM start; critical means in lane
+            self.variant = (
+                "in_lane_stop"
+                if self.state == "MRM_IMMEDIATE"
+                else self.choose_variant(odd, faults, ego, plan)
+            )
+        elif self.state in MRM_STATES and self.variant == "pull_over":
+            x0, y0, d = self._pull  # type: ignore[misc]
+            if math.hypot(ego.x - x0, ego.y - y0) >= d and self.shoulder_fn(ego, plan) is not None:  # type: ignore[misc]
+                self.variant = "in_lane_stop"  # lane change not done at the deadline
         s = self.state
         d = self.cfg["degraded"]
         scales = [d[f].get("speed_scale", 1.0) for f in degr] + (
@@ -124,6 +155,6 @@ class Supervisor:
             tor_remaining=self.tor_steps_left / self.cfg["step_hz"] if s == "TOR" else 0.0,
             speed_scale=min(scales, default=1.0),
             headway_scale=max([d[f].get("headway_scale", 1.0) for f in degr], default=1.0),
-            mrm_variant="in_lane_stop" if stopping else "",  # A7 adds pull_over
+            mrm_variant=self.variant if s in MRM_STATES else "in_lane_stop" if stopping else "",
             hazard_lights=stopping,
         )
