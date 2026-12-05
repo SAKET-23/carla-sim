@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-benchmark", "ruff", "onnx", "rosbags==0.11.11"]
+dev = ["pytest", "pytest-benchmark", "ruff", "onnx", "rosbags==0.11.11", "opencv-python-headless>=4.10,<4.11"]
 llm = ["anthropic"]
 gpu = [
     "carla==0.9.16",
@@ -30,6 +30,7 @@ gpu = [
     "onnx",
     "onnxruntime-gpu==1.23.2",
     "kiss-icp",
+    "opencv-python-headless>=4.10,<4.11",
 ]
 
 [tool.hatch.build.targets.wheel]
