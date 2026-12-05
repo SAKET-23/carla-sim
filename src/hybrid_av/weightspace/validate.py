@@ -191,6 +191,10 @@ def make_eval_fn(
     """
     if cfg.backend not in ("litesim", "carla"):
         raise ValueError(f"unknown backend {cfg.backend!r}")
+    if cfg.remote:
+        from hybrid_av.weightspace.ws_remote import remote_eval_fn
+
+        return remote_eval_fn(family, cfg)
     carla = cfg.backend == "carla"
     if carla and not cfg.servers:
         raise ValueError("backend carla needs WeightSpaceConfig.servers (CARLA RPC ports)")
@@ -257,4 +261,5 @@ def make_eval_fn(
             full_cache[key] = EvalSummary(rate, dict(reasons), scores, coll, fallbacks, ood_steps + nom_steps)
         return full_cache[key]
 
+    eval_fn.ood_cache = ood_cache  # the pod side of ws_remote preloads it
     return eval_fn

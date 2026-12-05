@@ -9,6 +9,7 @@ from PIL import Image
 # lib-frame mounts (CarlaSim sensor spawn flips pitch: lib +pitch = camera looking down)
 VIEWS = {
     "chase": {"x": -6.5, "z": 2.8, "pitch": np.radians(12.0)},
+    "front": {"x": 1.5, "z": 1.6, "pitch": 0.0},  # camera_front of configs/sensors/carla_rig.yaml
     "bev": {"x": 0.0, "z": 40.0, "pitch": np.radians(90.0)},
 }
 _ATTRS = {"image_size_x": "1280", "image_size_y": "720", "fov": "90", "sensor_tick": "0.0"}
