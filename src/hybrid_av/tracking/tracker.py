@@ -76,7 +76,6 @@ class _Track:
         self.size = np.array([box.length, box.width, box.height])
         self.hits: deque[bool] = deque([True], maxlen=cfg.confirm_n)
         self.misses = 0
-        self.born_t = 0.0  # time of the first box, for TrackDetail.age_s
         self.last_hit_t = 0.0  # imm lifecycle
         self.lost_t = 0.0
         self.confirmed = cfg.confirm_m <= 1
@@ -197,7 +196,6 @@ class Tracker:
         for j in unmatched_dets:
             if boxes[j].score >= cfg.min_score:
                 tr = _Track(self._next_id, boxes[j], xy[j], yaws[j], cfg)
-                tr.born_t = t
                 self._tracks.append(tr)
                 self._next_id += 1
 
@@ -350,7 +348,7 @@ class Tracker:
                     self._hit_imm(tr, hi[j], xy_hi[j], yaw_hi[j], t)
             if tr is None:
                 tr = self._make_imm_track(self._next_id, hi[j], xy_hi[j], yaw_hi[j])
-                tr.last_hit_t = tr.born_t = t
+                tr.last_hit_t = t
                 self._next_id += 1
             self._tracks.append(tr)
 
@@ -524,5 +522,5 @@ class Tracker:
                 x = x.copy()
                 x[4] = tr.yaw
                 mu = tr.imm.mu.copy()
-            out.append(TrackDetail(obj, x, P, mu, tr.score, tr.misses > 0, (self._t or 0.0) - tr.born_t))
+            out.append(TrackDetail(obj, x, P, mu, tr.score, tr.misses > 0))
         return out

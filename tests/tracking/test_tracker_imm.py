@@ -173,11 +173,3 @@ def test_tentative_clutter_track_does_not_steal_a_confirmed_tracks_box():
         tr.update_boxes(k * 0.05, boxes, EGO)
         if 31 <= k < 45:
             assert [o.id for o in tr.tracks()] == [1], k
-
-
-def test_track_detail_age_is_time_since_birth():
-    tr = Tracker(TrackerConfig(filter="imm"), [FRONT])
-    boxes = [Box3D(20 + 10 * 0.05 * k, 0.0, 0.8, 4.5, 1.8, 1.6, 0.0, ObjectClass.CAR, 1.0) for k in range(20)]
-    _drive(tr, boxes)
-    (d,) = tr.track_details()
-    assert d.age_s == pytest.approx(19 * 0.05)

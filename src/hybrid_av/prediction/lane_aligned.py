@@ -15,9 +15,6 @@ _MAX_HEADING = np.radians(30.0)
 _DECEL_CLIP = 3.0  # m/s^2, deceleration beyond this adds nothing to the junction re-weighting
 _FOLLOW = ("successor", "junction")
 _TOP = 3
-_MIN_AGE_S = (
-    0.5  # a younger track's start-up transient (offset, lateral speed) is not lane-change evidence (D7)
-)
 _NSIGMA = 1.0  # offset evidence must beat this many tracker sigmas (PRD-03)
 
 
@@ -206,7 +203,7 @@ def lane_hypotheses(
         ("lane_change_left", seg.change_left, 1.0),
         ("lane_change_right", seg.change_right, -1.0),
     ):
-        if not allowed or detail.age_s < _MIN_AGE_S:
+        if not allowed:
             continue
         for _, nb, ed in graph.graph.out_edges(sid, data=True):
             if ed["kind"] != kind:

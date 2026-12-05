@@ -24,16 +24,20 @@ Junction: {"nll_uniform_test": 1.0986122886681096, "nll_fitted_test": 0.69682125
 
 Sweep: {"1.0": {"w": [-2.861312728133725, 0.0, 8.29924389903395, 1.1414148319927737], "train_recognition": 0.81, "train_wobble_max": 0.7584965019889424}, "3.0": {"w": [-3.8829220606412362, 0.0, 7.79887851708174, 1.5084272365933122], "train_recognition": 0.81, "train_wobble_max": 0.6199796727148564}, "10.0": {"w": [-4.880263332926765, 0.0, 6.782917138846868, 1.8748305161668035], "train_recognition": 0.76, "train_wobble_max": 0.42750735184328803}, "30.0": {"w": [-5.706222382856047, 0.0, 5.287970423799395, 2.317419775868637], "train_recognition": 0.635, "train_wobble_max": 0.28189060273930827}, "100.0": {"w": [-6.617541897776948, 0.233538010948478, 3.329855999198014, 2.533103515707995], "train_recognition": 0.46, "train_wobble_max": 0.15311593622831202}, "300.0": {"w": [-7.443288047373674, 0.5790902405576862, 1.8582459348117812, 2.0873179753519286], "train_recognition": 0.235, "train_wobble_max": 0.0}}
 
-## D7: track age gate (lane-change evidence ignored while TrackDetail.age_s < 0.5 s)
+## D7: two attempts at the wobble clause, both rejected (code unchanged, wobble stays FAILED)
 
-| | early detection (bar >= 0.80) | wobble max (bar <= 0.3) | wobble seeds over 0.3 |
+Rule fixed before running: refit weights (>= 0) on the dev seeds 0-199 only with the script's existing negative-weight sweep,
+score once on the test seeds 200-299, no iteration on test numbers; keep a variant only if it does not lower early detection
+below 0.80 and improves the wobble clause.
+
+| variant | early detection (bar >= 0.80) | wobble max (bar <= 0.3) | wobble seeds over 0.3 |
 |---|---|---|---|
-| before | 0.850 PASSED | 0.800 FAILED | 19 of 100 |
-| after (same weights, not refitted) | 0.580 FAILED | 0.800 FAILED | 16 of 100 |
+| shipped (1 sigma offset discount) | 0.850 | 0.800 | 19 of 100 |
+| age gate, lane-change evidence ignored while track age < 0.5 s | 0.580 | 0.800 | 16 of 100 |
+| noise-normalised z_v = v_lat / sd_v, z_d = offset toward marking / sd_d, weights refitted on dev | 0.850 | 1.000 | 20 of 100 |
 
-Verdict stays **fail**, now on both clauses. The gate does not remove the wobble: the remaining exceedances occur at track
-ages 0.5 to 2.6 s (seeds 214, 222, 242, 244 ...), so they come from the tracker's lateral-speed noise and lag on a real 0.3 m
-wobble, not only the birth transient. It also costs early detection: cut-ins crossing soon after birth were recognised from
-the young track's offset. No bar was changed and the weights were not refitted. PRD-04 (pooled 1/2/3 s coverage 0.902/0.764/0.656
-against 0.903/0.766/0.654 before, same verdicts) and PRD-06 (false-negative rate 0.0153 against 0.0163, false-alarm 0.0283
-against 0.0301, same verdicts) are unchanged within noise.
+Neither variant improves on the shipped one, so the shipped code stays. Root cause: the tracker's lateral velocity and offset
+noise is not small against a 0.3 m wobble at any track age (exceedances occur at ages 0.5-2.6 s), and the normalisation removes
+the noise sigma from the feature but the logistic still maps a 1-2 sigma excursion to a probability above 0.3. The wobble clause
+stays FAILED. Tracker-side fix (proposed, not done): smooth the lateral state in the lane frame (a lane-frame Kalman filter with a
+small lateral process noise) so the lateral speed noise falls below about 0.1 m/s. PRD-04 and PRD-06 are unaffected, as no code changed.
