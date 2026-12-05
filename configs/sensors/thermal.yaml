@@ -1,0 +1,12 @@
+ambient_k: 288.0
+pedestrian_k: 305.0
+vehicle_body_delta_k: 5.0
+vehicle_warm_delta_k: 30.0
+road_sun_load_max_k: 15.0
+sky_k: 250.0
+blur_sigma_px: 1.5
+noise_fixed_pattern_k: 0.1
+noise_temporal_k: 0.05
+fog_contrast_loss_per_density: 0.1
+min_night_contrast: 0.15
+size: [640, 360]

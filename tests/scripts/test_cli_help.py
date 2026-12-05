@@ -14,6 +14,8 @@ SCRIPTS = [
     "scripts/find_map_features.py",
     "scripts/export_bundle.py",
     "scripts/run_edit_loop.py",
+    "scripts/eval_stereo.py",
+    "scripts/stereo_benchmark.py",
 ]
 
 

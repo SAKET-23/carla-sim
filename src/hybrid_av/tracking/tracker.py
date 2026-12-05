@@ -10,6 +10,7 @@ import numpy as np
 
 from hybrid_av.geometry import base_to_world, wrap_angle
 from hybrid_av.perception.base import Box3D, RadarDetection
+from hybrid_av.perception.votes import VOTE_CLASSES, vote_posterior
 from hybrid_av.tracking.association import assign, assign_two_stage, mahalanobis_cost
 from hybrid_av.tracking.ekf import cv_predict, update_position, update_radar
 from hybrid_av.tracking.imm import (
@@ -65,6 +66,10 @@ class TrackerConfig:
     lost_s: float = 2.0  # a deleted confirmed track keeps its ID this long for recovery
     score_low: float = 0.2  # boxes in [score_low, min_score) only extend existing tracks
     nms_birth_m: float = 1.0  # unmatched boxes closer than this start one track
+    vote_eps: float = 0.2  # class-vote likelihood floor (votes only)
+    vote_floor: float = 0.02  # posterior floor, keeps recovery possible
+    vote_birth: float = 0.5  # person vote that births a box in [score_low, min_score)
+    vote_gate_min: float = 0.05  # a track whose posterior for a box's class is below this does not match it
 
 
 class _Track:
@@ -83,6 +88,7 @@ class _Track:
         self._comb: tuple[ImmState, tuple[np.ndarray, np.ndarray]] | None = None
         self.v_min = 0.5  # heading unobservable below this speed (ImmConfig.v_min, set by the tracker)
         self.imm: ImmState | None = None  # set for non-pedestrians when filter == "imm"
+        self.post: np.ndarray | None = None  # class posterior over VOTE_CLASSES, set by the first class vote
 
     def _combined(self) -> tuple[np.ndarray, np.ndarray]:
         c = self._comb
@@ -155,10 +161,39 @@ class Tracker:
     def _compatible(self, a: ObjectClass, b: ObjectClass) -> bool:
         return a == b or frozenset((a.name, b.name)) in self._compat
 
-    def update_boxes(self, t: float, boxes: Sequence[Box3D], ego: EgoState) -> None:
+    def _vote(self, tr: _Track, v: np.ndarray | None) -> None:
+        if v is not None:
+            p = np.full(len(VOTE_CLASSES), 1 / len(VOTE_CLASSES)) if tr.post is None else tr.post
+            tr.post = vote_posterior(p, v, self.cfg.vote_eps, self.cfg.vote_floor)
+
+    def _gated(self, tr: _Track, b: Box3D) -> bool:
+        return (
+            tr.post is not None
+            and b.cls in VOTE_CLASSES
+            and tr.post[VOTE_CLASSES.index(b.cls)] < self.cfg.vote_gate_min
+        )
+
+    def _cam_birth(self, b: Box3D, v: np.ndarray | None) -> bool:
+        return (
+            v is not None and b.score >= self.cfg.score_low and bool(v[1] >= self.cfg.vote_birth)
+        )  # NaN is False
+
+    def _cls(self, tr: _Track) -> ObjectClass:
+        """Published class: posterior argmax among classes compatible with the detector class (ties keep it)."""
+        if tr.post is None:
+            return tr.cls
+        ok = [c for c in VOTE_CLASSES if self._compatible(tr.cls, c)]
+        return max(ok, key=lambda c: (tr.post[VOTE_CLASSES.index(c)], c == tr.cls)) if ok else tr.cls
+
+    def update_boxes(
+        self, t: float, boxes: Sequence[Box3D], ego: EgoState, votes: Sequence[np.ndarray] | None = None
+    ) -> None:
+        """votes: one (3,) array per box (vote_vehicle, vote_person, vote_thermal), NaN = no evidence."""
         cfg = self.cfg
         if cfg.filter == "imm":
-            return self._update_boxes_imm(t, boxes, ego)
+            return self._update_boxes_imm(t, boxes, ego, votes)
+        if votes is not None:
+            votes = [v for b, v in zip(boxes, votes, strict=True) if math.hypot(b.x, b.y) <= cfg.max_range]
         boxes = [b for b in boxes if math.hypot(b.x, b.y) <= cfg.max_range]
         xy = base_to_world(np.array([[b.x, b.y] for b in boxes]).reshape(-1, 2), ego)
         yaws = [b.yaw + ego.psi for b in boxes]
@@ -172,7 +207,7 @@ class Tracker:
         )
         for i, tr in enumerate(self._tracks):
             for j, b in enumerate(boxes):
-                if not self._compatible(tr.cls, b.cls):
+                if not self._compatible(tr.cls, b.cls) or (votes is not None and self._gated(tr, b)):
                     cost[i, j] = _INCOMPATIBLE
         matches, unmatched_tracks, unmatched_dets = assign(cost, cfg.gate_chi2)
 
@@ -184,6 +219,8 @@ class Tracker:
             tr.hits.append(True)
             tr.misses = 0
             tr.confirmed = tr.confirmed or sum(tr.hits) >= cfg.confirm_m
+            if votes is not None:
+                self._vote(tr, votes[j])
         for i in unmatched_tracks:
             tr = self._tracks[i]
             tr.hits.append(False)
@@ -194,8 +231,10 @@ class Tracker:
             if tr.misses < (cfg.max_misses if tr.confirmed else cfg.max_misses_tentative)
         ]
         for j in unmatched_dets:
-            if boxes[j].score >= cfg.min_score:
+            if boxes[j].score >= cfg.min_score or (votes is not None and self._cam_birth(boxes[j], votes[j])):
                 tr = _Track(self._next_id, boxes[j], xy[j], yaws[j], cfg)
+                if votes is not None:
+                    self._vote(tr, votes[j])
                 self._tracks.append(tr)
                 self._next_id += 1
 
@@ -247,11 +286,16 @@ class Tracker:
             tr.last_hit_t = t
             tr.confirmed = tr.confirmed or sum(tr.hits) >= cfg.confirm_m
 
-    def _update_boxes_imm(self, t: float, boxes: Sequence[Box3D], ego: EgoState) -> None:
+    def _update_boxes_imm(
+        self, t: float, boxes: Sequence[Box3D], ego: EgoState, votes: Sequence[np.ndarray] | None = None
+    ) -> None:
         cfg = self.cfg
+        vmap = None if votes is None else {id(b): v for b, v in zip(boxes, votes, strict=True)}
         boxes = [b for b in boxes if math.hypot(b.x, b.y) <= cfg.max_range and b.score >= cfg.score_low]
-        hi = [b for b in boxes if b.score >= cfg.min_score]
-        lo = [b for b in boxes if b.score < cfg.min_score]
+        # a camera-confirmed low-score box is treated as a high-score one
+        is_hi = lambda b: b.score >= cfg.min_score or (vmap is not None and self._cam_birth(b, vmap[id(b)]))
+        hi = [b for b in boxes if is_hi(b)]
+        lo = [b for b in boxes if not is_hi(b)]
         R = np.eye(2) * cfg.sigma_lidar_pos**2
 
         def project(bs):
@@ -271,6 +315,11 @@ class Tracker:
             )
             ia, ib = [ut.index(tr.cls) for tr in trs], [ub.index(b.cls) for b in bs]
             c[~ok[np.ix_(ia, ib)]] = _INCOMPATIBLE
+            if vmap is not None:
+                for i, tr in enumerate(trs):
+                    for j, b in enumerate(bs):
+                        if self._gated(tr, b):
+                            c[i, j] = _INCOMPATIBLE
             return c
 
         xy_hi, yaw_hi = project(hi)
@@ -305,11 +354,13 @@ class Tracker:
             m_hi += [(left[a], free[b]) for a, b in m_t]
             hit = {left[a] for a, _ in m_t}
             unmatched = [i for i in unmatched if i not in hit]
-        self._hit_many(
-            [(self._tracks[i], hi[j], xy_hi[j], yaw_hi[j]) for i, j in m_hi]
-            + [(self._tracks[i], lo[j], xy_lo[j], yaw_lo[j]) for i, j in m_lo],
-            t,
-        )
+        hits = [(self._tracks[i], hi[j], xy_hi[j], yaw_hi[j]) for i, j in m_hi] + [
+            (self._tracks[i], lo[j], xy_lo[j], yaw_lo[j]) for i, j in m_lo
+        ]
+        self._hit_many(hits, t)
+        if vmap is not None:
+            for tr, b, _, _ in hits:
+                self._vote(tr, vmap[id(b)])
         for i in unmatched:
             tr = self._tracks[i]
             tr.hits.append(False)
@@ -350,6 +401,8 @@ class Tracker:
                 tr = self._make_imm_track(self._next_id, hi[j], xy_hi[j], yaw_hi[j])
                 tr.last_hit_t = t
                 self._next_id += 1
+            if vmap is not None:
+                self._vote(tr, vmap[id(hi[j])])
             self._tracks.append(tr)
 
     def _box_z(self, tr: _Track, xy: np.ndarray, yaw: float) -> np.ndarray:
@@ -482,7 +535,7 @@ class Tracker:
             vx, vy, ax, ay = float(x[3] * c), float(x[3] * s), a * c, a * s
         return ObjectState(
             id=tr.id,
-            cls=tr.cls,
+            cls=self._cls(tr),
             x=float(tr.pos[0]),
             y=float(tr.pos[1]),
             z=tr.z,

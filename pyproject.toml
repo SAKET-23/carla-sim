@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-benchmark", "ruff", "onnx", "rosbags==0.11.11"]
+dev = ["pytest", "pytest-benchmark", "ruff", "onnx", "rosbags==0.11.11", "opencv-python-headless>=4.10,<4.11"]
 llm = ["anthropic"]
 eval = ["trackeval @ git+https://github.com/JonathonLuiten/TrackEval@12c8791b303e0a0b50f753af204249e622d0281a"]
 slam = ["kiss-icp==1.3.0", "kiss-slam==0.0.2", "map-closures==2.0.2", "gtsam==4.2 ; sys_platform == 'darwin' or platform_machine == 'x86_64'"]
@@ -33,6 +33,7 @@ gpu = [
     "onnx",
     "onnxruntime-gpu==1.23.2",
     "kiss-icp",
+    "opencv-python-headless>=4.10,<4.11",
 ]
 
 [tool.hatch.build.targets.wheel]
