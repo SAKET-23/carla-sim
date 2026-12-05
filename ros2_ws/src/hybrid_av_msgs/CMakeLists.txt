@@ -17,6 +17,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TrackArray.msg"
   "msg/RouteInfo.msg"
   "msg/NodeHealth.msg"
+  "msg/OddStatus.msg"
+  "msg/SupervisorState.msg"
   "srv/LoadPolicy.srv"
   DEPENDENCIES std_msgs geometry_msgs
 )

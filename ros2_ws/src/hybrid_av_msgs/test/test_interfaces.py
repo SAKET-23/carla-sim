@@ -45,3 +45,12 @@ def test_node_health_fields():
         "compute_ms",
         "deadline_misses",
     }
+
+
+def test_supervisor_messages_fields():
+    from hybrid_av_msgs.msg import OddStatus, SupervisorState
+
+    assert set(message_to_ordereddict(OddStatus())) == {"header", "inside", "violated", "mu_est", "loc_sigma"}
+    assert set(message_to_ordereddict(SupervisorState())) == {
+        "header", "mode", "state", "cause", "tor_remaining", "mrm_variant", "speed_scale", "headway_scale",
+    }  # fmt: skip
