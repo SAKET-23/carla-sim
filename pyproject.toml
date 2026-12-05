@@ -53,8 +53,9 @@ markers = [
     "carla: needs a running CARLA server (pod only)",
     "ros: runs inside the ROS 2 dev image",
     "integration: needs an external tool (evo venv); skipped when absent",
+    "vdbfusion: needs vdbfusion (linux/amd64 container only)",
 ]
-addopts = "-m 'not slow and not gpu and not carla and not ros'"
+addopts = "-m 'not slow and not gpu and not carla and not ros and not vdbfusion'"
 
 [tool.hatch.metadata]
 allow-direct-references = true

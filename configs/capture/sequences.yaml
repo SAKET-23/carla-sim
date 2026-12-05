@@ -266,3 +266,16 @@ sequences:
     max_ticks: 1200
     planning: false
     topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/camera/front_semantic/image", "/carla/ego/lidar/points", "/carla/ego/radar/front", "/carla/ego/imu", "/carla/ego/wheel_odom"]
+  - name: x4_depth_street
+    town: Town10HD_Opt
+    rig: v2
+    rig_groups: ["base", "stereo"]
+    world_dt: 0.05
+    scenario: nominal
+    seed: 41
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 300
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/camera/front_semantic/image", "/carla/ego/radar/front", "/carla/ego/camera/front_right/image", "/carla/ego/camera/front_right/camera_info", "/carla/ego/camera/front_depth/image", "/carla/ego/lidar_semantic/points", "/carla/ego/camera/front_instance/image", "/carla/ego/camera/front_instance/camera_info"]
