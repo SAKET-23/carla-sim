@@ -248,9 +248,13 @@ class AutonomyStack:
     def _overtaking(self, action: PolicyAction, feats: FeatureFrame) -> PolicyAction:
         """The policy sees the stopped car as a lead in its own lane and answers with alpha_v -> 0 and the brake flag;
         while the behaviour layer overtakes that very car both would stall the ego half-way into the other lane. Any
-        other lead (a pedestrian, a braking car) keeps the policy's say."""
+        other lead (a pedestrian, a braking car) keeps the policy's say; the rest of a cone row counts as that car."""
         b = self.behavior
-        if b.state == "OVERTAKE" and feats.lead is not None and feats.lead.id == b._d["ob"].id:
+        if (
+            b.state == "OVERTAKE"
+            and feats.lead is not None
+            and feats.lead.id in b._d.get("row", {b._d["ob"].id})
+        ):
             return replace(action, alpha_v=1.0, brake=0.0)
         return action
 
