@@ -31,7 +31,7 @@ from scipy.stats import chi2
 
 from hybrid_av.config import load_dataclass
 from hybrid_av.eval.synthetic_targets import FRONT, _state, biased_pose, make_scenario, yaw_rate_bias
-from hybrid_av.eval.tracking_metrics import nis_nees, tracking_scores, velocity_errors
+from hybrid_av.eval.tracking_metrics import nees_inside_neff, nis_nees, tracking_scores, velocity_errors
 from hybrid_av.geometry import base_to_world, world_to_base, wrap_angle
 from hybrid_av.perception.base import Box3D, RadarDetection
 from hybrid_av.tracking.imm import ImmConfig, ca_predict, ctrv_predict, cv7_predict, motion_jacobian
@@ -51,7 +51,7 @@ def check(name, value, bar, ok, note="", fail=FAILED) -> dict:
     return {"name": name, "value": value, "bar": bar, "outcome": PASSED if ok else fail, "note": note}
 
 
-def consistent_kf_share(n_seeds=200, n=240, warm=20, dt=0.05, q=1.0, sigma=0.3) -> float:
+def consistent_kf_share(n_seeds=200, n=240, warm=20, dt=0.05, q=1.0, sigma=0.3, correct=False) -> float:
     """Share of seeds whose mean NEES is inside the per-seed 95 % bounds for a textbook KF whose model is exactly
     the simulated one (CV, dof 4). Below 0.90 means the per-seed rule cannot be met by any filter: NEES samples
     are strongly autocorrelated, the bounds assume independence."""
@@ -75,7 +75,7 @@ def consistent_kf_share(n_seeds=200, n=240, warm=20, dt=0.05, q=1.0, sigma=0.3) 
             xh, P = xh + K @ (z - H @ xh), (np.eye(4) - K @ H) @ P
             if k >= warm:
                 nees.append((xh - x) @ np.linalg.solve(P, xh - x))
-        ok.append(lo <= np.mean(nees) <= hi)
+        ok.append(nees_inside_neff(np.array(nees), 4, correct=True) if correct else lo <= np.mean(nees) <= hi)
     return float(np.mean(ok))
 
 
@@ -134,7 +134,7 @@ def seg_means(runs) -> dict:
     return {k: float(np.nanmean([r[k] for r in runs])) for k in SEGMENTS}
 
 
-def nis_share(runs, key="nis", dof=2, warm=1.0) -> float:
+def nis_share(runs, key="nis", dof=2, warm=1.0, correct=False) -> float:
     """Share of seeds whose mean NIS (or NEES) after `warm` s lies inside its own 95 % bounds."""
     ok = []
     for r in runs:
@@ -144,7 +144,7 @@ def nis_share(runs, key="nis", dof=2, warm=1.0) -> float:
             ok.append(False)
             continue
         lo, hi = chi2.ppf(0.025, dof * len(v)) / len(v), chi2.ppf(0.975, dof * len(v)) / len(v)
-        ok.append(lo <= v.mean() <= hi)
+        ok.append(nees_inside_neff(v, dof) if correct else lo <= v.mean() <= hi)
     return float(np.mean(ok))
 
 
@@ -383,7 +383,7 @@ def trk04(seeds, plots, jobs=1, cfg=None) -> dict:
     pooled = {k: v[~np.isnan(v)] for k, v in pooled.items()}
     stats = nis_nees(pooled["nis"], pooled["nees"][: len(pooled["nis"])], 2)
     infl = float(np.mean(pooled["nees"]) / 4)
-    ideal = consistent_kf_share()
+    ideal, ideal_neff = consistent_kf_share(), consistent_kf_share(correct=True)
     cks = [
         check(
             "NIS: seeds with mean inside 95 % bounds",
@@ -418,7 +418,7 @@ def trk04(seeds, plots, jobs=1, cfg=None) -> dict:
         "pooled": stats,
         "checks": cks,
         "data": "(a) TRK-02 data, tuned imm.yaml",
-        "decision": f"pooled mean NEES / dof = {infl:.2f}, so the filter is consistent on average; no covariance bug (psi wrapped, spread term with wrapped psi, state and P taken after the update at the truth's tick). Per-seed NEES has lag-1 autocorrelation 0.95, so the per-seed bounds (independent-sample chi-square) are too tight: the exact-model KF scores {ideal:.2f}. No TRK-03 grid cell reaches NIS and NEES >= 0.90 together (best NEES share 0.74, 0 of 243 cells with both). Bar unchanged.",
+        "decision": f"pooled mean NEES / dof = {infl:.2f}, so the filter is consistent on average; no covariance bug (psi wrapped, spread term with wrapped psi, state and P taken after the update at the truth's tick). Per-seed NEES has lag-1 autocorrelation 0.95, so the per-seed bounds (independent-sample chi-square) are too tight: the exact-model KF scores {ideal:.2f}. Corrected rule (N_eff = N(1-rho)/(1+rho), chi-square bounds with N_eff*dof) was evaluated on the exact-model KF reference first: it scores {ideal_neff:.2f} (batch means, 20-sample blocks: 0.84), below the pre-stated 0.90 adoption criterion, so the corrected rule is NOT adopted, the IMM is not re-scored under it and the original verdict stands. No TRK-03 grid cell reaches NIS and NEES >= 0.90 together (best NEES share 0.74, 0 of 243 cells with both). Bar unchanged.",
     }
 
 
