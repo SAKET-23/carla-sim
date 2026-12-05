@@ -1,3 +1,5 @@
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -18,7 +20,7 @@ def car(x=0.0, y=0.0, v=10.0, psi=0.0, w=0.0, vlat=0.0):
     vx, vy = v * np.cos(psi) - vlat * np.sin(psi), v * np.sin(psi) + vlat * np.cos(psi)
     obj = ObjectState(1, ObjectClass.CAR, x, y, 0.0, psi, 4.5, 1.8, 1.5, vx, vy, yaw_rate=w)
     P = np.diag([0.03, 0.03, 0.1, 0.5, 0.003, 0.01, 0.1])  # sd 0.17 m: the tracker's lateral sd on boxes
-    return TrackDetail(obj, np.array([x, y, 0, v, psi, w, 0.0]), P, np.array([1.0, 0, 0]), 0.9, False)
+    return TrackDetail(obj, np.array([x, y, 0, v, psi, w, 0.0]), P, np.array([1.0, 0, 0]), 0.9, False, 10.0)
 
 
 def fork_graph():
@@ -100,7 +102,7 @@ def _lc_with(y, vlat, var=0.1):
     d = car(y=y, vlat=vlat)
     P = d.P.copy()
     P[1, 1] = var
-    d = TrackDetail(d.obj, d.x, P, d.mu, d.score, d.coasting)
+    d = dataclasses.replace(d, P=P)
     hs = lane_hypotheses(d, two_lanes(True), LanePredConfig(r0=0.3, r_slope=0.4))
     return max((h.prob for h in hs if h.y[-1] > 2.0), default=0.0)
 
@@ -185,3 +187,15 @@ def test_nearest_segments_equals_brute_force():
         want_psi.append(owner[near[np.argmin(np.abs((head[near] - h + np.pi) % (2 * np.pi) - np.pi))]])
     np.testing.assert_array_equal(g.nearest_segments(xy), want)
     np.testing.assert_array_equal(g.nearest_segments(xy, psi), want_psi)
+
+
+def test_lane_change_evidence_ignored_while_the_track_is_young():
+    c = car(x=20.0, y=1.0, vlat=1.5)  # toward the left marking, fast
+    old = dataclasses.replace(c, age_s=1.0)
+    young = dataclasses.replace(c, age_s=0.2)
+    hs_old, hs_young = (
+        lane_hypotheses(old, two_lanes(True), LanePredConfig()),
+        lane_hypotheses(young, two_lanes(True), LanePredConfig()),
+    )
+    assert max(h.y[-1] for h in hs_old) > 2.0  # sanity: an established track shows the cut-in
+    assert max(h.y[-1] for h in hs_young) < 1.5 and len(hs_young) == 1

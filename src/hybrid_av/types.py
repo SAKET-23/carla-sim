@@ -69,6 +69,7 @@ class TrackDetail:
     mu: np.ndarray  # (3,) over [CV, CA, CTRV]
     score: float
     coasting: bool
+    age_s: float = 0.0  # s since the track was born (start-up transient: no lane-change evidence yet, D7)
 
 
 @dataclass(frozen=True, slots=True)
