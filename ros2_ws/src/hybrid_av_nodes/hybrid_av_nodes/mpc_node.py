@@ -10,6 +10,7 @@ from hybrid_av_msgs.msg import (
     PolicyAction,
     ReferenceTrajectory,
     RouteInfo,
+    SupervisorState,
     TrackArray,
     TrafficContext,
     VehicleCommand,
@@ -23,6 +24,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from hybrid_av.config import load_dataclass
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
+from hybrid_av.safety.supervisor import SupervisorOutput
 from hybrid_av.stack import AutonomyStack
 from hybrid_av.types import Observation
 from hybrid_av.types import PolicyAction as LibAction
@@ -59,7 +61,11 @@ class MpcNode(Node):
             LongitudinalMap(), mpc_cfg, _load(ReferenceConfig, ref),
         )  # fmt: skip
         self.dt = mpc_cfg.dt
-        self.core = MpcCore(stack, int(p("policy_period", 2).value))
+        supervisor = p("supervisor", "off").value  # off | l3 | l4
+        if supervisor not in ("off", "l3", "l4"):
+            raise ValueError(f"supervisor must be off, l3 or l4, got {supervisor!r}")
+        self.core = MpcCore(stack, int(p("policy_period", 2).value), supervisor)
+        self.tick = 0
         self.action_timeout = float(p("action_timeout", 1.0).value)
         self.peer_wait_s = float(
             p("peer_wait_s", 0.0).value
@@ -90,6 +96,8 @@ class MpcNode(Node):
             PolicyAction, "/autonomy/policy_action", self._on_action, reliable(1),
             callback_group=MutuallyExclusiveCallbackGroup(),
         )  # fmt: skip
+        if supervisor != "off":
+            self.create_subscription(SupervisorState, "/safety/supervisor", self._on_supervisor, reliable(10))
         self.features_pub = self.create_publisher(FeatureVector, "/autonomy/features", reliable(1))
         self.diag_pub = self.create_publisher(MpcDiagnostics, "/autonomy/mpc_diagnostics", reliable(10))
         self.ref_pub = self.create_publisher(ReferenceTrajectory, "/autonomy/reference", reliable(1))
@@ -98,6 +106,18 @@ class MpcNode(Node):
     def _on_route(self, m: RouteInfo) -> None:
         self.core.on_route(C.route_from_msg(m))
         self.t_first, self.have_route = None, True
+
+    def _on_supervisor(self, m: SupervisorState) -> None:
+        sup = SupervisorOutput(
+            m.state,
+            m.cause,
+            m.tor_remaining,
+            m.speed_scale,
+            m.headway_scale,
+            m.mrm_variant,
+            m.mrm_variant != "",
+        )  # the message has no hazard flag: lights are on whenever an MRM variant is set
+        self.core.on_supervisor(sup, self.tick)
 
     def _on_action(self, m: PolicyAction) -> None:
         self.actions.put(C.stamp_to_sec(m.header.stamp), C.action_from_msg(m))
@@ -141,7 +161,7 @@ class MpcNode(Node):
             w0 = time.perf_counter()
             self._wait_for_peers()
             call.exclude(time.perf_counter() - w0)
-        tick = round((t - self.t_first) / self.dt)
+        tick = self.tick = round((t - self.t_first) / self.dt)
         frame = self.core.features(obs)
         stamp = s["ego"].header.stamp
 
@@ -161,7 +181,7 @@ class MpcNode(Node):
                 self.get_logger().warning(f"late policy action at t={t:.2f}; holding the previous one")
             else:
                 self.last_action = a
-        out = self.core.act(obs, self.last_action, frame)
+        out = self.core.act(obs, self.last_action, frame, tick)
         dm = stamped(MpcDiagnostics())
         C.fill_diagnostics(dm, out.mpc)
         self.diag_pub.publish(dm)

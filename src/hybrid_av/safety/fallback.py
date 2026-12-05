@@ -18,6 +18,7 @@ DT = 0.05  # s, driving loop period (global constraint)
 _DDELTA = 0.15  # rad per tick, steering slew of every non-primary level (= MPCConfig.ddelta_max)
 _K_STANLEY, _K_SOFT = 1.0, 1.0  # Stanley gain and softening speed, m/s
 _KP, _KI, _A_MAX, _I_MAX = 1.0, 0.3, 2.5, 5.0  # speed PI
+_HOLD_A = 0.3  # m/s2, braking kept at standstill
 _OK = ("solved", "solved_inaccurate")
 
 
@@ -103,7 +104,10 @@ def controlled_stop(ego, route_or_none: Route | None, last_control: Control, mu_
     delta = float(np.clip(_slew(target, last_control.delta), -params.max_steer, params.max_steer))
     lim = a_stop(mu_hat, cfg)
     ax = float(np.clip(-lim, last_control.ax - cfg.jerk_max * DT, last_control.ax + cfg.jerk_max * DT))
-    return Control(delta, max(ax, -lim))
+    # taper: |a| <= sqrt(2 (jerk_max/2) v) falls at jerk_max/2 as v -> 0 (half the budget absorbs the 0.2 s plant lag,
+    # which otherwise leaves a_actual ~2 m/s2 at the stop and a 4 m/s3 spike); the floor keeps a light brake at standstill
+    taper = max(float(np.sqrt(cfg.jerk_max * max(ego.vx, 0.0))), _HOLD_A)
+    return Control(delta, max(ax, -lim, -taper))
 
 
 _stop = controlled_stop  # step's `controlled_stop` argument shadows the function

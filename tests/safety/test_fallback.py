@@ -182,6 +182,20 @@ def test_stop_decel_never_exceeds_a_stop_over_the_episode(mu):
     assert np.abs(np.diff(axs)).max() / DT <= CFG.jerk_max + 1e-6
 
 
+@pytest.mark.parametrize("mu", [1.0, 0.35])
+def test_stop_jerk_within_limit_through_standstill(mu):
+    # plant: first-order lag 0.2 s on the commanded deceleration (LiteSim); jerk = 20-tick change of the measured a
+    v, last, a, x, acts = 20.0, Control(0.0, 0.0), 0.0, 0.0, []
+    for _ in range(900):
+        last = controlled_stop(_ego(x, 0.0, 0.0, v), ROUTE, last, mu, CFG, P)
+        a += (last.ax - a) * DT / 0.2
+        v, x = max(v + a * DT, 0.0), x + v * DT
+        acts.append(a if v > 0 else 0.0)
+    acts = np.array(acts)
+    assert v == 0.0 and np.abs(acts[20:] - acts[:-20]).max() / (20 * DT) <= CFG.jerk_max
+    assert last.ax < 0  # brake still held at standstill
+
+
 def _bumpless(ctrl, ddelta_max):
     e = _ego(0.0, 0.0, 0.0, 10.0)
     ref = straight_reference(e, 10.0, N=ctrl.cfg.N)
