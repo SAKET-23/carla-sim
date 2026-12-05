@@ -15,6 +15,7 @@ from hybrid_av.safety.aeb import (
     objects_from_costmap,
     objects_from_ground_truth,
     objects_from_radar,
+    objects_from_route,
 )
 from hybrid_av.sim.base import Scenario, ScriptedActor
 from hybrid_av.sim.litesim.sim import LiteSim
@@ -230,3 +231,82 @@ def test_aeb_dry_closed_loop_no_impact_from_d_min():
     for v in (8.0, 13.9, 19.4):
         for extra in (0.0, 2.0, 10.0, 30.0):
             assert _closed_loop_impact(v, _d_min(v, 1.0) + extra) == 0.0, (v, extra)
+
+
+def test_aeb_arc_limit_is_a_config_value():
+    """D2: a stationary car on an R = 15 m arc at 0.9 rad of heading change is off the trusted arc at 0.5 rad only."""
+    R = 15.0
+    delta = math.atan(2.8 / R)
+    th = 0.9
+    o = [PathObject(R * math.sin(th), R * (1 - math.cos(th)), 0.95, 10.0, "gt")]
+    st = AebState()
+    assert not aeb(o, 10.0, 1.0, st, replace(CFG, arc_rad=0.5), delta)[2].streak
+    assert aeb(o, 10.0, 1.0, st, replace(CFG, arc_rad=1.2), delta)[2].streak == 1
+
+
+def _on_arc(R, th, lateral=0.0, v=0.0):
+    r = R - lateral  # radius of the circle the car sits on (left curve, lateral left of the route)
+    return ObjectState(
+        1, ObjectClass.CAR, r * math.sin(th), R - r * math.cos(th), 0.75, th, 4.0, 1.9, 1.5, v, 0.0
+    )
+
+
+def test_route_adapter_sees_a_car_in_lane_far_around_a_tight_curve():
+    """D2: R = 15 m, car at 0.9 rad of arc (13.5 m): range along the route, no lateral offset, engages."""
+    route = RouteBuilder.arc(15.0, 2.0, 10.0)
+    ego = EgoState(0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0)
+    (o,) = objects_from_route(ego, [_on_arc(15.0, 0.9)], route)
+    assert abs(o.range_m - (13.5 - 1.7 - 2.0)) < 0.3 and abs(o.lateral_m) < 0.1 and o.closing_speed == 10.0
+    st = AebState()
+    for _ in range(2):
+        e, _, st = aeb([o], 10.0, 1.0, st, CFG)
+    assert e
+
+
+def test_route_adapter_ignores_a_car_beside_the_route_and_one_behind():
+    route = RouteBuilder.arc(15.0, 2.0, 10.0)
+    ego = EgoState(0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0)
+    (side,) = objects_from_route(ego, [_on_arc(15.0, 0.9, lateral=3.5)], route)
+    assert abs(side.lateral_m) > 3.0
+    assert not aeb([side], 10.0, 1.0, AebState(), CFG)[0]
+    ego = EgoState(0.0, 15.0 * math.sin(0.5), 15.0 * (1 - math.cos(0.5)), 0.5, 10.0, 0.0, 0.0)
+    assert objects_from_route(ego, [_on_arc(15.0, 0.2)], route) == []
+
+
+def test_route_adapter_lateral_is_relative_to_the_ego_offset():
+    """A stack that swerved 1 m off the route past a stopped car on the route centreline is not braked for."""
+    route = RouteBuilder.straight(100.0, 10.0)
+    ego = EgoState(0.0, 20.0, -2.5, 0.0, 10.0, 0.0, 0.0)
+    car = ObjectState(1, ObjectClass.CAR, 40.0, 0.0, 0.75, 0.0, 4.0, 1.9, 1.5, 0.0, 0.0)
+    (o,) = objects_from_route(ego, [car], route)
+    assert abs(o.lateral_m - 2.5) < 1e-6
+
+
+def test_route_adapter_follows_the_lap_the_ego_is_on():
+    """A route that revisits a point (second lap of a loop): the ego's s picks the right pass, not the first one."""
+    route = RouteBuilder.circle_loop(15.0, 2.0, 10.0)
+    s0 = 2 * math.pi * 15.0 + 10.0  # on the second lap
+    pe = route.sample(np.array([s0, s0 + 15.0]))
+    ego = EgoState(0.0, float(pe["x"][0]), float(pe["y"][0]), float(pe["psi"][0]), 10.0, 0.0, 0.0)
+    car = ObjectState(
+        1,
+        ObjectClass.CAR,
+        float(pe["x"][1]),
+        float(pe["y"][1]),
+        0.75,
+        float(pe["psi"][1]),
+        4.0,
+        1.9,
+        1.5,
+        0.0,
+        0.0,
+    )
+    (o,) = objects_from_route(ego, [car], route, ego_s=s0)
+    assert abs(o.range_m - (15.0 - 1.7 - 2.0)) < 0.3 and abs(o.lateral_m) < 0.1
+
+
+def test_route_adapter_ignores_a_car_past_the_end_of_the_route():
+    route = RouteBuilder.straight(100.0, 10.0)
+    ego = EgoState(0.0, 90.0, 0.0, 0.0, 10.0, 0.0, 0.0)
+    car = ObjectState(1, ObjectClass.CAR, 140.0, 0.0, 0.75, 0.0, 4.0, 1.9, 1.5, 0.0, 0.0)
+    assert objects_from_route(ego, [car], route, ego_s=90.0) == []

@@ -19,7 +19,7 @@ class MappingConfig:
     voxel_downsample: float = 0.2
     h_lo: float = 0.3
     h_hi: float = 2.2
-    r_inscribed: float = 1.0
+    r_inscribed: float = 1.25  # ego half-width 0.95 + 0.3 m (D3)
     r_inflate: float = 1.5
     k: float = 3.0
     v_min: float = 0.75  # radar dynamic gate: 3 x the 0.25 m/s Doppler sigma

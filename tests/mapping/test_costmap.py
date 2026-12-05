@@ -194,3 +194,17 @@ def test_time_per_frame(capsys):
     dt = (time.perf_counter() - t) / 5
     print(f"costmap_ms={dt * 1e3:.1f}")
     assert dt < 0.1
+
+
+def test_inscribed_radius_is_half_width_plus_30cm():
+    import pytest
+
+    """D3: 1.25 m = ego half-width 0.95 + 0.3 m; r_inflate stays beyond it so the decay band is 0.25 m."""
+    from hybrid_av.config import load_dataclass
+    from hybrid_av.mapping.config import MappingConfig
+    from hybrid_av.vehicle.params import VehicleParams
+
+    want = VehicleParams().width / 2 + 0.3
+    assert MappingConfig().r_inscribed == pytest.approx(want)
+    assert load_dataclass(MappingConfig, "configs/mapping.yaml").r_inscribed == pytest.approx(want)
+    assert MappingConfig().r_inflate > want
