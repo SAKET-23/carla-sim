@@ -1,0 +1,332 @@
+{
+ "data": "(a) ray-cast street scene, 32 rings, 2 cm range noise; (c) skipped",
+ "checks": [
+  {
+   "name": "ground F1, flat street with cars and walls",
+   "value": "0.986 (min 0.985, 20 seeds)",
+   "bar": ">= 0.9",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "ground F1 on a uniform slope (3, 5, 10, 15 deg uphill ahead)",
+   "value": "3 deg 0.001, 5 deg 0.000, 10 deg 0.000, 15 deg 0.000",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": "segment_ground seeds ground only within 0.5 m of the cloud's lowest point; on a planar slope the lowest point is far behind the sensor (3 deg, 30 m range: F1 0.04, 100 m: 0.001)"
+  },
+  {
+   "name": "0.15 m kerb top labelled non-ground (share)",
+   "value": "0.069",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": ""
+  },
+  {
+   "name": "far ground (30-50 m, |y| < 12 m) labelled non-ground, empty street",
+   "value": "0.00 % of 115881 points",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": ""
+  },
+  {
+   "name": "false lethal costmap cells, 30-50 m ring, empty street, grid inputs: all_hits",
+   "value": "0 cells over 10 runs (max 0 in one run, ring has 12980 cells)",
+   "bar": "0",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "false lethal costmap cells, 30-50 m ring, empty street, grid inputs: no_ground_hits",
+   "value": "0 cells over 10 runs (max 0 in one run, ring has 12980 cells)",
+   "bar": "0",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "far ground (30-50 m, |y| < 12 m) labelled non-ground, street with 4 parked cars",
+   "value": "0.03 % of 93086 points",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": ""
+  },
+  {
+   "name": "false lethal costmap cells, 30-50 m ring, street with 4 parked cars, grid inputs: all_hits",
+   "value": "0 cells over 10 runs (max 0 in one run, ring has 12980 cells)",
+   "bar": "0",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "false lethal costmap cells, 30-50 m ring, street with 4 parked cars, grid inputs: no_ground_hits",
+   "value": "0 cells over 10 runs (max 0 in one run, ring has 12980 cells)",
+   "bar": "0",
+   "outcome": "PASSED",
+   "note": ""
+  }
+ ],
+ "skipped": [
+  "skipped: (c) KITTI road labels: no velodyne scans or labels on this Mac (~/data has poses only)",
+  "skipped: pypatchworkpp 1.4.1 is not installed (benchmark-only dependency, not added); the ring test is the only method measured"
+ ],
+ "far_ground": {
+  "empty street / all_hits": [
+   [
+    11589,
+    0,
+    0,
+    12980
+   ],
+   [
+    11585,
+    0,
+    0,
+    12980
+   ],
+   [
+    11587,
+    0,
+    0,
+    12980
+   ],
+   [
+    11588,
+    0,
+    0,
+    12980
+   ],
+   [
+    11597,
+    0,
+    0,
+    12980
+   ],
+   [
+    11585,
+    0,
+    0,
+    12980
+   ],
+   [
+    11589,
+    0,
+    0,
+    12980
+   ],
+   [
+    11588,
+    0,
+    0,
+    12980
+   ],
+   [
+    11586,
+    0,
+    0,
+    12980
+   ],
+   [
+    11587,
+    0,
+    0,
+    12980
+   ]
+  ],
+  "empty street / no_ground_hits": [
+   [
+    11589,
+    0,
+    0,
+    12980
+   ],
+   [
+    11585,
+    0,
+    0,
+    12980
+   ],
+   [
+    11587,
+    0,
+    0,
+    12980
+   ],
+   [
+    11588,
+    0,
+    0,
+    12980
+   ],
+   [
+    11597,
+    0,
+    0,
+    12980
+   ],
+   [
+    11585,
+    0,
+    0,
+    12980
+   ],
+   [
+    11589,
+    0,
+    0,
+    12980
+   ],
+   [
+    11588,
+    0,
+    0,
+    12980
+   ],
+   [
+    11586,
+    0,
+    0,
+    12980
+   ],
+   [
+    11587,
+    0,
+    0,
+    12980
+   ]
+  ],
+  "street with 4 parked cars / all_hits": [
+   [
+    9306,
+    3,
+    0,
+    12980
+   ],
+   [
+    9308,
+    3,
+    0,
+    12980
+   ],
+   [
+    9313,
+    3,
+    0,
+    12980
+   ],
+   [
+    9306,
+    3,
+    0,
+    12980
+   ],
+   [
+    9305,
+    3,
+    0,
+    12980
+   ],
+   [
+    9312,
+    3,
+    0,
+    12980
+   ],
+   [
+    9312,
+    3,
+    0,
+    12980
+   ],
+   [
+    9306,
+    3,
+    0,
+    12980
+   ],
+   [
+    9309,
+    3,
+    0,
+    12980
+   ],
+   [
+    9309,
+    3,
+    0,
+    12980
+   ]
+  ],
+  "street with 4 parked cars / no_ground_hits": [
+   [
+    9306,
+    3,
+    0,
+    12980
+   ],
+   [
+    9308,
+    3,
+    0,
+    12980
+   ],
+   [
+    9313,
+    3,
+    0,
+    12980
+   ],
+   [
+    9306,
+    3,
+    0,
+    12980
+   ],
+   [
+    9305,
+    3,
+    0,
+    12980
+   ],
+   [
+    9312,
+    3,
+    0,
+    12980
+   ],
+   [
+    9312,
+    3,
+    0,
+    12980
+   ],
+   [
+    9306,
+    3,
+    0,
+    12980
+   ],
+   [
+    9309,
+    3,
+    0,
+    12980
+   ],
+   [
+    9309,
+    3,
+    0,
+    12980
+   ]
+  ]
+ },
+ "slope_f1": {
+  "3": 0.000541425557841108,
+  "5": 0.00011137924633376649,
+  "10": 0.0001555330896648262,
+  "15": 8.316008316008316e-05
+ },
+ "exp": "M1-E3",
+ "title": "Ground segmentation",
+ "bar": "ground F1 >= 0.9 on flat; slope reported",
+ "verdict": "pass"
+}

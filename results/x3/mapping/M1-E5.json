@@ -1,0 +1,127 @@
+{
+ "data": "(b) LiteSim cut_in actor, front radar from actor states + 30 static clutter returns, 0.25 m/s Doppler noise, IMM tracker on 0.3 m box noise; 20 Hz",
+ "checks": [
+  {
+   "name": "scans between the dynamic layer's first mark and the tracker's first confirmed track",
+   "value": "min 1 / median 1 over 20 of 20 seeds (first radar return at scan 0, dynamic mark 1, confirmed track 2, seed 0)",
+   "bar": ">= 1",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "false dynamic share: static radar returns whose cell is marked dynamic (nominal, ego straight)",
+   "value": "4.86 % of 10121 returns",
+   "bar": "< 1 %",
+   "outcome": "FAILED",
+   "note": "Doppler noise 0.25 m/s against v_min 0.5 m/s: the gate is 2 sigma, so 4.6 % of static returns exceed it"
+  }
+ ],
+ "skipped": [],
+ "media": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x3-tracking-mapping/runs/videos/x3_a23/M1-E5",
+ "first_scans": [
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   0,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ],
+  [
+   0,
+   1,
+   2
+  ]
+ ],
+ "exp": "M1-E5",
+ "title": "Radar dynamic layer",
+ "bar": ">= 1 scan earlier than the tracker; false dynamic cells < 1 % nominal",
+ "verdict": "fail"
+}
