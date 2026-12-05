@@ -92,6 +92,9 @@ class Observation:
     context: TrafficContext
     friction_true: float  # ground-truth μ under the ego (logging/eval only; never a policy input)
     source: Literal["ground_truth", "perception"]
+    wetness: float | None = (
+        None  # 0..1 road-wetness cue (LiteSim: the scenario's weather; CARLA: camera); None = no cue
+    )
 
 
 @dataclass(frozen=True, slots=True)

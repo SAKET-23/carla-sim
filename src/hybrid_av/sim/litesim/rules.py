@@ -114,6 +114,14 @@ def surface_roughness(sc: Scenario, route_s: float) -> float:
     return WET_ROUGHNESS if wet else sc.base_roughness
 
 
+def wetness(sc: Scenario, route_s: float) -> float:
+    """Weather cue the camera cue stands in for: 1 on a wet road (base mu or a low-mu zone, seen 30 m ahead), else 0."""
+    wet = sc.base_mu < 0.6 or any(
+        z.mu < 0.6 and z.s_start - 30.0 <= route_s <= z.s_end for z in sc.friction_zones
+    )
+    return 1.0 if wet else 0.0
+
+
 class RuleChecker:
     def __init__(self, scenario: Scenario, route: Route, params: VehicleParams) -> None:
         self.sc, self.route, self.p = scenario, route, params

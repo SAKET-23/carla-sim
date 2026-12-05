@@ -87,3 +87,30 @@ def test_saturation_still_overrides_the_cue():
     b = np.array([cued.update(e, d, 0.05, wetness=1.0) for e, d in inputs])
     k = int(np.argmax(a < 0.99)) + 20  # one second after the estimate starts to move
     assert abs(a[k] - b[k]) < 0.05
+
+
+def _stack_mu_hat(mu, steps=60):
+    """mu_hat the stack's feature path reports on a straight at `mu`, the car cruising (no slip, no excitation)."""
+    from hybrid_av.mpc.controller import MPCConfig
+    from hybrid_av.planning.reference import ReferenceConfig
+    from hybrid_av.stack import AutonomyStack
+
+    p, lm = VehicleParams(), LongitudinalMap()
+    sim, st = LiteSim(p, lm), AutonomyStack(p, lm, MPCConfig(), ReferenceConfig())
+    route = RouteBuilder.straight(5000, 13.0)
+    obs = sim.reset(_scn(route, mu=mu, v0=10.0))
+    st.reset(sim.route())
+    out = []
+    for _ in range(steps):
+        out.append(st.features(obs).mu_est)
+        obs, _ = sim.step(ActuatorCommand(0.0, 0.2, 0.0))
+    return np.array(out)
+
+
+def test_wet_straight_mu_hat_within_half_second():
+    mu_hat = _stack_mu_hat(0.25)
+    assert mu_hat[10] <= MU_WET_PRIOR + 1e-9, mu_hat[:12]  # 0.5 s at 20 Hz
+
+
+def test_dry_straight_mu_hat_stays_one():
+    np.testing.assert_allclose(_stack_mu_hat(1.0), 1.0, atol=1e-12)

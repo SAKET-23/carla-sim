@@ -70,7 +70,7 @@ class FeatureExtractor:
         self._s_hint = proj.s
         front_s = proj.s + p.a + BUMPER_EXTRA
         heading_error = wrap_angle(ego.psi - proj.heading)
-        mu = self._fric.update(ego, last_control.delta, dt)
+        mu = self._fric.update(ego, last_control.delta, dt, obs.wetness)
 
         look = max(20.0, 2.0 * ego.vx)
         ks = route.sample(np.minimum(np.arange(proj.s, proj.s + look + 0.25, 0.5), route.length))["kappa"]

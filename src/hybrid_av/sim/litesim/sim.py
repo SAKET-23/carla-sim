@@ -8,7 +8,7 @@ from hybrid_av.planning.route import Route
 from hybrid_av.sim.base import Scenario, StepInfo
 from hybrid_av.sim.litesim.actors import ActorManager
 from hybrid_av.sim.litesim.occlusion import visible
-from hybrid_av.sim.litesim.rules import RuleChecker, light_state, surface_roughness
+from hybrid_av.sim.litesim.rules import RuleChecker, light_state, surface_roughness, wetness
 from hybrid_av.types import (
     ActuatorCommand,
     EgoState,
@@ -137,7 +137,9 @@ class LiteSim:
             float(d["speed_limit"][0]), float(d["lane_width"][0]), 0.0,
             surface_roughness(sc, self._s),
         )  # fmt: skip
-        return Observation(self.ego_state(), self._seen(), ctx, self.mu_at(self._s), "ground_truth")
+        return Observation(
+            self.ego_state(), self._seen(), ctx, self.mu_at(self._s), "ground_truth", wetness(sc, self._s)
+        )
 
     def _seen(self) -> tuple[ObjectState, ...]:
         """Objects in line of sight of the ego; parked cars and static obstacles occlude, and are always seen."""

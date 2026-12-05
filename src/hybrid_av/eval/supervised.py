@@ -92,7 +92,7 @@ class _Supervised:
         out = self.stack.act(obs, action, feats, sup=self.out, mu_odd=obs.friction_true)
         p = self.stack.params
         engaged, brake, self.aeb_state = aeb(
-            objects_from_ground_truth(obs.ego, obs.objects, self.aeb_cfg), obs.ego.vx, feats.mu_est,
+            objects_from_ground_truth(obs.ego, obs.objects, self.aeb_cfg), obs.ego.vx, out.features.mu_est,
             self.aeb_state, self.aeb_cfg, out.control.delta, p.L, p.width, self.stack.lm,
         )  # fmt: skip
         if engaged:  # brake only, above whatever the MRM asks for
