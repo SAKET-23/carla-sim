@@ -20,9 +20,9 @@ from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.prediction.blend import PredictionConfig
 from hybrid_av.rl.ppo import PPOConfig
 from hybrid_av.rl.reward import RewardConfig
-from hybrid_av.tracking.imm import ImmConfig
 from hybrid_av.safety.aeb import AebConfig
 from hybrid_av.safety.fallback import FallbackConfig
+from hybrid_av.tracking.imm import ImmConfig
 from hybrid_av.tracking.tracker import TrackerConfig
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
