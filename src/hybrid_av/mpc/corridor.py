@@ -25,6 +25,7 @@ class ResampledObject:
     y: np.ndarray
     psi: np.ndarray
     radius: np.ndarray
+    radius_across: np.ndarray | None = None  # (H, len(t_nodes)); None: circle of `radius`
 
 
 def _sample(traj: LocalTrajectory, t_nodes: np.ndarray) -> dict[str, np.ndarray | bool]:
@@ -86,5 +87,11 @@ def resample_predictions(
             rows.append([np.interp(tq, tt, f) for f in (h.x, h.y, np.unwrap(h.psi), h.radius)])
         x, y, psi, r = (np.array([r[i] for r in rows]).reshape(len(rows), len(tq)) for i in range(4))
         prob = np.array([h.prob for h in p.hypotheses])
-        out.append(ResampledObject(p.track_id, p.size, prob, x, y, psi, r))
+        ell = all(h.radius_across is not None for h in p.hypotheses)
+        ra = (
+            np.array([np.interp(tq, PRED_DT * np.arange(len(h.x)), h.radius_across) for h in p.hypotheses])
+            if ell
+            else None
+        )
+        out.append(ResampledObject(p.track_id, p.size, prob, x, y, psi, r, ra))
     return tuple(out)

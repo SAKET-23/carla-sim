@@ -137,3 +137,10 @@ def test_tau_a_comes_from_the_physics_config():
     slow = lane_hypotheses(d, g, CFG, physics=PhysicsConfig(tau_a=3.0))[0]
     fast = lane_hypotheses(d, g, CFG, physics=PhysicsConfig(tau_a=0.5))[0]
     assert slow.x[-1] < fast.x[-1] - 1.0
+
+
+def test_lane_hypotheses_carry_a_narrow_across_axis():
+    hs = lane_hypotheses(car(v=10.0), two_lanes(False), LanePredConfig())
+    for h in hs:
+        assert h.radius_across is not None and np.all(h.radius_across <= h.radius)
+        assert h.radius_across[30] < h.radius[30] / 2

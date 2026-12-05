@@ -25,6 +25,12 @@ def _radius(P: np.ndarray, r_max: float) -> float:
     return min(r_max, float(np.sqrt(CHI2_2_90 * np.linalg.eigvalsh(P[:2, :2])[-1])))
 
 
+def _across(P: np.ndarray, psi: float, r_max: float) -> float:
+    """90 % semi-axis of the position covariance across heading psi."""
+    n = np.array([-np.sin(psi), np.cos(psi)])
+    return min(r_max, float(np.sqrt(CHI2_2_90 * n @ P[:2, :2] @ n)))
+
+
 def rollout_physics(detail: TrackDetail, cfg: PhysicsConfig, steps: int = 30, dt: float = 0.1) -> Hypothesis:
     x, P = detail.x.astype(float), detail.P.astype(float)
     model = _MODELS[int(np.argmax(detail.mu))]
@@ -36,9 +42,10 @@ def rollout_physics(detail: TrackDetail, cfg: PhysicsConfig, steps: int = 30, dt
         "ctrv": (_block(noise.q_psidd, dt, _PSI, _W), (_A,)),
     }[model]
     q = cfg.q_scale * _noise(q_noise, frozen, noise.q_frozen)
-    px, py, ppsi, rad = np.empty((4, steps + 1))
+    px, py, ppsi, rad, rac = np.empty((5, steps + 1))
     v, psi, a0, w0 = x[3], x[4], x[6], x[5]
     px[0], py[0], ppsi[0], rad[0] = x[0], x[1], psi, _radius(P, cfg.r_max)
+    rac[0] = _across(P, psi, cfg.r_max)
     for k in range(steps):
         t = k * dt
         a, w = a0 * np.exp(-t / cfg.tau_a), w0 * np.exp(-t / cfg.tau_psi)
@@ -53,5 +60,5 @@ def rollout_physics(detail: TrackDetail, cfg: PhysicsConfig, steps: int = 30, dt
             px[k + 1] = px[k] + ds * np.cos(psi + 0.5 * w * dt)
             py[k + 1] = py[k] + ds * np.sin(psi + 0.5 * w * dt)
         v, psi = v_new, psi_new
-        ppsi[k + 1], rad[k + 1] = psi, _radius(P, cfg.r_max)
-    return Hypothesis(1.0, px, py, ppsi, rad)
+        ppsi[k + 1], rad[k + 1], rac[k + 1] = psi, _radius(P, cfg.r_max), _across(P, psi, cfg.r_max)
+    return Hypothesis(1.0, px, py, ppsi, rad, np.minimum(rac, rad))

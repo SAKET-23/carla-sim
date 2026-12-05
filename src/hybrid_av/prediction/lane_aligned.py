@@ -28,7 +28,9 @@ class LanePredConfig:
         0.5632238350670069  # junction branch score adds decel_gain * decel * |turn|, PRD-03 fits
     )
     r0: float = 0.8  # r_L(t) = r0 + r_slope t, PRD-04 fits
-    r_slope: float = 1.2
+    r_slope: float = 1.6
+    r0_across: float = 1.2  # across-lane semi-axis r0_across + r_slope_across t, PRD-04 fits
+    r_slope_across: float = 0.05
     w: tuple[float, float, float, float] = (
         -5.314742865096608,
         -0.055265936815552766,
@@ -172,13 +174,14 @@ def lane_hypotheses(
     rate = float(np.array([o.vx, o.vy]) @ n)
     prof = _speed_profile(v, a0, vmax, physics.tau_a, steps, dt)
     radius = cfg.r0 + cfg.r_slope * np.arange(steps + 1) * dt
+    across = np.minimum(cfg.r0_across + cfg.r_slope_across * np.arange(steps + 1) * dt, radius)
 
     def hypo(chain, start, d, r, t0, tdrift, T):
         poly = _polyline(graph, chain)
         s_start = _project(poly, p)[0] if start else 0.0
         x, y, ps = _path(poly, s_start, prof, d, r, t0, tdrift, T, dt)
         turn = float(_wrap(ps[-1] - ps[0]))
-        return Hypothesis(1.0, x, y, ps, radius), (np.sign(turn) if abs(turn) > 0.2 else 0.0)
+        return Hypothesis(1.0, x, y, ps, radius, across), (np.sign(turn) if abs(turn) > 0.2 else 0.0)
 
     # same-lane branches share 1 - sum(p_lc), so a lane change can exceed 0.5 (PRD-03's bar)
     scored: list[tuple[float, Hypothesis]] = []
@@ -215,7 +218,7 @@ def lane_hypotheses(
         :_TOP
     ]
     z = sum(sc for sc, _ in keep)
-    return [Hypothesis(sc / z, h.x, h.y, h.psi, h.radius) for sc, h in keep]
+    return [Hypothesis(sc / z, h.x, h.y, h.psi, h.radius, h.radius_across) for sc, h in keep]
 
 
 def road_edge_from_graph(graph) -> RoadEdge:

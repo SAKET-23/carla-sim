@@ -167,12 +167,13 @@ def _spec_object(sp, i, by_id, pred, dt, t_rel, k):
     r = pred.get(sp.track_id)
     if r is not None and sp.hypothesis < len(r.prob):
         h = sp.hypothesis
-        return np.array([r.x[h, k], r.y[h, k]]), r.psi[h, k], r.size[0], r.size[1], r.radius[h, k]
+        ra = None if r.radius_across is None else r.radius_across[h, k]
+        return np.array([r.x[h, k], r.y[h, k]]), r.psi[h, k], r.size[0], r.size[1], (r.radius[h, k], ra)
     o = by_id.get(sp.track_id)
     if o is None:
         return None
     tau = t_rel[i] + dt
-    return np.array([o.x + o.vx * tau, o.y + o.vy * tau]), o.yaw, o.length, o.width, 0.0
+    return np.array([o.x + o.vx * tau, o.y + o.vy * tau]), o.yaw, o.length, o.width, (0.0, None)
 
 
 def _clearance(sp, ref, by_id, pred, dt, t_rel) -> float:
@@ -245,8 +246,12 @@ def spec_rows(
                 continue
             o = _spec_object(sp, i, by_id, pred, cfg.dt, t_rel, k)
             if o is not None:
-                p, yaw, length, width, radius = o
+                p, yaw, length, width, (radius, across) = o
                 n = np.array([-t[1], t[0]])
+                if across is not None:  # support of the ellipse (along the object heading, across it) on n
+                    radius = np.hypot(
+                        radius * (n @ [np.cos(yaw), np.sin(yaw)]), across * (n @ [-np.sin(yaw), np.cos(yaw)])
+                    )
                 D = _support(n, yaw, length, width) + radius + 0.5 * ego_width + cfg.obstacle_margin
                 if sp.kind == "keep_right":
                     H[i, j] = [n[0], n[1], n @ p - D]

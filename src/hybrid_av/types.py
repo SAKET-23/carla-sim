@@ -201,7 +201,12 @@ class Hypothesis:
     x: np.ndarray  # (31,) at 0.1 s
     y: np.ndarray
     psi: np.ndarray
-    radius: np.ndarray  # (31,) inflation from covariance, m
+    radius: (
+        np.ndarray
+    )  # (31,) inflation from covariance, m; the along-heading semi-axis when radius_across is set
+    radius_across: np.ndarray | None = (
+        None  # (31,) across-heading semi-axis of the 90 % ellipse; None: circle
+    )
 
 
 @dataclass(frozen=True, slots=True)

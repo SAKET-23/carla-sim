@@ -27,7 +27,9 @@ lane:
   yaw_clip: 0.5
   decel_gain: 0.5632238350670069
   r0: 0.8
-  r_slope: 1.2
+  r_slope: 1.6
+  r0_across: 1.2
+  r_slope_across: 0.05
   w:
   - -5.314742865096608
   - -0.055265936815552766

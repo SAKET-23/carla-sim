@@ -59,3 +59,13 @@ def test_ca_radius_uses_ca_process_noise():
     ca = rollout_physics(detail(mu=(0, 1, 0)), CFG)
     cv = rollout_physics(detail(mu=(1, 0, 0)), CFG)
     assert ca.radius[10] < cv.radius[10]
+
+
+def test_ellipse_semi_axes_from_covariance():
+    P = np.diag([4.0, 0.04, 0.1, 0.5, 0.01, 0.01, 0.1])  # along-heading variance 100x the across one
+    d = detail(v=5.0)
+    d = TrackDetail(d.obj, d.x, P, d.mu, d.score, d.coasting)
+    h = rollout_physics(d, CFG)
+    assert h.radius_across is not None and h.radius_across.shape == h.radius.shape
+    assert np.all(h.radius_across <= h.radius + 1e-12)
+    assert h.radius[0] > 5 * h.radius_across[0]  # heading 0: along is x

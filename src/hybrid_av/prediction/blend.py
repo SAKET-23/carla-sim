@@ -33,6 +33,9 @@ def blend(
             w * phys.y + (1 - w) * h.y,
             phys.psi + (1 - w) * ((h.psi - phys.psi + np.pi) % (2 * np.pi) - np.pi),
             w * phys.radius + (1 - w) * h.radius,
+            None
+            if phys.radius_across is None or h.radius_across is None
+            else w * phys.radius_across + (1 - w) * h.radius_across,
         )
         for h in lanes
     )
