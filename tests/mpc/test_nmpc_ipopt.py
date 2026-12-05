@@ -115,6 +115,7 @@ def test_warm_start_unwrapped_at_heading_wrap():
             s * np.cos(psi), s * np.sin(psi), np.full_like(s, psi), np.full_like(s, 10.0), np.zeros_like(s), s
         )
 
+    nmpc._NLP_CACHE.clear()  # the assertion below reads every cached solver: drop those other tests' cold solves
     m = _nmpc()
     m.solve(ego_at(3.13), ref_at(3.13), 1.0)
     psi = 3.15 - 2 * np.pi  # the same heading wrapped to about -3.13
