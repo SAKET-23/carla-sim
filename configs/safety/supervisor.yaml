@@ -11,7 +11,7 @@ lidar_lost_with_stereo: "off"       # "degraded" only on rig v2 with healthy ste
 sensor_stale_s: 0.5                 # node: a sensor heartbeat older than this (sim time) is a lost sensor
 degraded:                           # scales of degradable faults; speed combines by minimum, headway by maximum
   camera_lost: {speed_scale: 0.7}
-  lidar_lost: {speed_scale: 0.7}
+  lidar_lost: {}                    # the spec gives no scale, only DEGRADED
   radar_all_lost: {headway_scale: 1.5}
 classes:                            # lidar_lost, detection_dead, tracker_dead are resolved from the flags above
   l3: {camera_lost: tor, radar_all_lost: degradable, radar_one_lost: note, imu_lost: note, gnss_lost: note, localization_dead: critical, controller_dead: critical, planner_dead: critical}

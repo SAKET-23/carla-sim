@@ -71,9 +71,9 @@ class Supervisor:
     def fault_class(self, f: str) -> str:
         c = self.cfg
         if f == "lidar_lost":
-            if c["lidar_lost_with_stereo"] == "degraded":
-                return "degradable"
-            return "critical" if c["localization_uses_lidar"] else "tor"
+            if c["localization_uses_lidar"]:  # localisation dependence wins over stereo (topic §4.4)
+                return "critical"
+            return "degradable" if c["lidar_lost_with_stereo"] == "degraded" else "tor"
         if f in ("detection_dead", "tracker_dead"):
             return "tor" if c["mapping_on"] else "critical"
         return c["classes"][self.mode][f]

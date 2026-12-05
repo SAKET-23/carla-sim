@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import replace
 
 from hybrid_av.safety.odd import OddInputs, OddMonitor
@@ -27,16 +28,25 @@ class SupervisorCore:
         self.dt, self.stride = dt, round(1.0 / (sup_cfg["step_hz"] * dt))
         self.last_seen: dict[str, float] = {}
         self.dead: set[str] = set()
+        self.prev_misses: dict[str, int] = {}
+        self.miss_log: deque[tuple[int, int]] = deque()  # (tick, new misses), last 100 ticks
         self.ego: EgoState | None = None
         self.loc_sigma, self.mu_est, self.speed_limit = 0.0, 1.0, 0.0
         self._last_tick = -1
 
-    def on_health(self, node: str, stamp_s: float) -> None:
+    def on_health(self, node: str, stamp_s: float, deadline_misses: int = 0) -> None:
         if ":" in node:
             name, state = node.rsplit(":", 1)
             (self.dead.add if state == "DEAD" else self.dead.discard)(name)
-        elif node in SENSORS or node.startswith("radar"):
+            return
+        if node in SENSORS or node.startswith("radar"):
             self.last_seen[node] = stamp_s
+        prev = self.prev_misses.get(
+            node, deadline_misses
+        )  # cumulative count: the first report is the baseline
+        self.prev_misses[node] = deadline_misses
+        if deadline_misses > prev:
+            self.miss_log.append((round(stamp_s / self.dt), deadline_misses - prev))
 
     def on_ego(self, ego: EgoState, loc_sigma: float) -> None:
         self.ego, self.loc_sigma = ego, loc_sigma
@@ -50,11 +60,14 @@ class SupervisorCore:
         fresh, self._last_tick = tick != self._last_tick, max(self._last_tick, tick)
         if not fresh or tick % self.stride or self.ego is None:
             return None
+        while self.miss_log and self.miss_log[0][0] <= tick - 100:
+            self.miss_log.popleft()
         alive = {k: now - t <= self.cfg["sensor_stale_s"] for k, t in self.last_seen.items()}
         radars = [v for k, v in alive.items() if k.startswith("radar")]
-        # shortcut: no source topics yet for compute misses and planner no-solution, held at 0 until A8/planner_node
+        # shortcut: planner no-solution is held at 0, waiting for planner_node (X2 A14)
         x = OddInputs(now, self.mu_est, self.speed_limit, True, None, None, alive.get("lidar", True),
-                      any(radars) if radars else True, self.loc_sigma, None, alive, 0, 0)  # fmt: skip
+                      any(radars) if radars else True, self.loc_sigma, None, alive,
+                      sum(n for _, n in self.miss_log), 0)  # fmt: skip
         faults = fault_names(x, frozenset(self.dead), self.cfg)
         # a sensor whose loss is only degradable or a note must not also exit the ODD
         keep = {k: v for k, v in alive.items() if self.sup.fault_class(_LOST.get(k, "radar_one_lost")) in ("tor", "critical")}  # fmt: skip

@@ -44,7 +44,7 @@ class SupervisorNode(Node):
         self.create_subscription(Clock, "/clock", self._on_clock, reliable(10))
 
     def _on_health(self, m) -> None:
-        self.core.on_health(m.node, C.stamp_to_sec(m.header.stamp))
+        self.core.on_health(m.node, C.stamp_to_sec(m.header.stamp), m.deadline_misses)
 
     def _on_ego(self, m) -> None:
         self.core.on_ego(C.ego_from_odometry(m, self.unwrap), math.sqrt(max(m.pose.covariance[0], 0.0)))

@@ -210,6 +210,8 @@ def test_lidar_lost_class_depends_on_localisation():
     assert Rig("l3").step(faults={"lidar_lost"}).state == "TOR"
     assert Rig("l3", localization_uses_lidar=True).step(faults={"lidar_lost"}).state == "MRM_IMMEDIATE"
     assert Rig("l3", lidar_lost_with_stereo="degraded").step(faults={"lidar_lost"}).state == "DEGRADED"
+    both = Rig("l3", lidar_lost_with_stereo="degraded", localization_uses_lidar=True)
+    assert both.step(faults={"lidar_lost"}).state == "MRM_IMMEDIATE"  # localisation dependence wins
 
 
 def test_detection_and_tracker_dead_class_depends_on_mapping():
@@ -229,7 +231,11 @@ def test_notes_do_not_change_state():
 
 
 def test_scales_combine_by_minimum():
-    r = Rig("l3", lidar_lost_with_stereo="degraded")
+    r = Rig(
+        "l3",
+        lidar_lost_with_stereo="degraded",
+        degraded={**CFG["degraded"], "lidar_lost": {"speed_scale": 0.7}},
+    )
     assert r.step(faults={"lidar_lost"}).speed_scale == 0.7
     assert r.step(odd=OUT, faults={"lidar_lost"}).speed_scale == 0.7  # TOR 0.8, degraded 0.7
     assert Rig("l3").step(odd=OUT).speed_scale == 0.8

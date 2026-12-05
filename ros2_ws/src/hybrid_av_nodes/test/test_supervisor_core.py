@@ -88,3 +88,24 @@ def test_loc_sigma_feeds_odd():
     c.on_ego(EgoState(0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0), 0.6)
     odd, sup = run(c, 6)[-1]
     assert "localisation" in odd.violated and sup.state == "TOR"
+
+
+def test_deadline_misses_in_100_ticks_exit_odd():
+    c = make("l3")
+    c.on_health("mpc_node", 0.0, 10)  # baseline: earlier misses do not count
+    run(c, 4)
+    for k, n in enumerate((11, 12, 13, 14, 15)):  # 5 new misses
+        c.on_health("mpc_node", 0.2 + k * DT, n)
+    odd, sup = run(c, 4, start=6)[-1]
+    assert "compute" in odd.violated and sup.state == "TOR"
+
+
+def test_old_deadline_misses_age_out():
+    c = make("l3")
+    c.on_health("mpc_node", 0.0, 0)
+    c.on_health("mpc_node", 0.0, 5)
+    assert run(c, 4)[-1][1].state == "TOR"
+    c2 = make("l3")
+    c2.on_health("mpc_node", 0.0, 0)
+    c2.on_health("mpc_node", 0.0, 5)
+    assert "compute" not in run(c2, 4, start=100)[-1][0].violated
