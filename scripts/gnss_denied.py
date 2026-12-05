@@ -31,7 +31,9 @@ def span_errors(est_xy: np.ndarray, gt_xy: np.ndarray, arc: np.ndarray, span: tu
 def run_variants(run, span: tuple[float, float]) -> dict:
     """FusionGraph (IMU + wheel + odometry) over a run with GNSS dropped over `span` (arc length, m).
 
-    `imu` is the graph's own estimate; `odom` dead-reckons the odometry from the last estimate before the span.
+    `imu` is the graph's own estimate; `odom` dead-reckons the odometry from the last estimate before the span;
+    `map` is the online fixed-lag graph with a map-pose prior at 2 Hz (ground truth + 0.05 m, 0.002 rad: a
+    successful scan-to-map match, synthetic) in place of GNSS.
     """
     from scipy.spatial.transform import Rotation
 
@@ -50,7 +52,26 @@ def run_variants(run, span: tuple[float, float]) -> dict:
     for k in inside:
         T = T @ run.odom[k]
         odo_xy[k] = T[:2, 3]
-    return {"imu": span_errors(est_xy, gt, run.arc, span), "odom": span_errors(odo_xy, gt, run.arc, span)}
+    g, m_est = FusionGraph(cfg, 5.0), []
+    rng = np.random.default_rng(0)
+    cov = np.diag([0.002**2] * 3 + [0.05**2] * 3)
+    for k, t in enumerate(run.t):
+        t = float(t)
+        g.add_imu(t, run.imu_accel[k], run.imu_gyro[k])
+        g.add_odometry(t, run.odom[k])
+        g.add_wheel(t, float(run.wheel_v[k]))
+        if k % 10 == 0:
+            T = np.eye(4)
+            T[:3, :3] = Rotation.from_euler("z", run.gt_psi[k]).as_matrix()
+            T[:3, 3] = run.gt_xyz[k] + rng.normal(0, 0.05, 3)
+            g.add_map_pose(t, T, cov)
+        e = g.estimate(t)[0]
+        m_est.append([e.x, e.y])
+    return {
+        "imu": span_errors(est_xy, gt, run.arc, span),
+        "odom": span_errors(odo_xy, gt, run.arc, span),
+        "map": span_errors(np.array(m_est), gt, run.arc, span),
+    }
 
 
 def main() -> None:
@@ -64,10 +85,8 @@ def main() -> None:
     ap.add_argument("--variant", choices=("odom", "imu", "map", "visual"))
     ap.add_argument("--out", default="results/slam/gnss_denied/run.json")
     args = ap.parse_args()
-    if args.run != "synthetic" or args.variant in ("map", "visual"):
-        raise SystemExit(
-            "only --run synthetic and variants odom/imu exist so far (map needs A11, bags need A19)"
-        )
+    if args.run != "synthetic" or args.variant == "visual":
+        raise SystemExit("only --run synthetic and variants odom/imu/map exist so far (bags need A19)")
     from hybrid_av.eval.synthetic_nav import make_run
 
     s = np.linspace(0, 2000, 201)

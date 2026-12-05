@@ -4,7 +4,11 @@ Frames: poses and velocities are in the map frame, Z up; the IMU measures body s
 add_odometry arrivals; the first call carries the absolute initial pose, later calls the relative pose
 k-1 -> k. IMU samples are buffered and preintegrated between keys; wheel and GNSS factors attach to the latest
 key (feed odometry for time t first; shortcut: a fix is placed on the key before it, error at most one odometry
-period). gtsam is imported lazily. The fixed-lag mode, map-pose and loop factors come in A11.
+period). gtsam is imported lazily.
+
+lag_s=None is full iSAM2 (loop factors allowed); lag_s=5.0 is the online IncrementalFixedLagSmoother (gtsam_unstable:
+no loop factors, map-pose priors allowed). Odometry and IMU stamps <= the last accepted one are dropped and counted
+in `dropped_stamps`. The odometry scale variable gets a fresh timestamp at every key so it is never marginalised.
 """
 
 from __future__ import annotations
@@ -46,37 +50,27 @@ def odom_sigmas(cfg: GraphConfig, dist: float) -> tuple[np.ndarray, np.ndarray]:
 def _odom_error(rel):
     """Error of a relative-pose measurement whose translation carries the scale variable: (rot (3), trans (3)).
 
-    Jacobians by central differences (shortcut: 26 cheap evaluations per linearisation, replace by analytic
-    ones if the 20 Hz online loop of A12 is too slow).
+    Analytic Jacobians: the between-pose Jacobians times d(error)/d(between), with
+    Jr^-1(r) ~ I + [r]x / 2 + [r]x^2 / 12 for the small rotation residual r (tested against finite differences).
     """
     import gtsam
 
     t_meas = rel.translation()
 
-    def f(x0, x1, sc):
-        pred = x0.between(x1)
-        return np.r_[
-            gtsam.Rot3.Logmap(rel.rotation().between(pred.rotation())), (1 + sc) * pred.translation() - t_meas
-        ]
-
     def err(_f, vals, H):
-        keys = _f.keys()
-        x0, x1, sc = vals.atPose3(keys[0]), vals.atPose3(keys[1]), float(vals.atVector(keys[2])[0])
+        k = _f.keys()
+        x0, x1, sc = vals.atPose3(k[0]), vals.atPose3(k[1]), float(vals.atVector(k[2])[0])
+        H1, H2 = np.zeros((6, 6), order="F"), np.zeros((6, 6), order="F")
+        B = x0.between(x1, H1, H2)
+        r = gtsam.Rot3.Logmap(rel.rotation().between(B.rotation()))
         if H is not None:
-            e = 1e-6
-            for j, x in ((0, x0), (1, x1)):
-                H[j] = np.zeros((6, 6))
-                for i in range(6):
-                    d = np.zeros(6)
-                    d[i] = e
-                    a, b = (
-                        (f(x.retract(d), x1, sc), f(x.retract(-d), x1, sc))
-                        if j == 0
-                        else (f(x0, x.retract(d), sc), f(x0, x.retract(-d), sc))
-                    )
-                    H[j][:, i] = (a - b) / (2 * e)
-            H[2] = ((f(x0, x1, sc + e) - f(x0, x1, sc - e)) / (2 * e)).reshape(6, 1)
-        return f(x0, x1, sc)
+            K = np.array([[0, -r[2], r[1]], [r[2], 0, -r[0]], [-r[1], r[0], 0]])
+            J = np.zeros((6, 6))
+            J[:3, :3] = np.eye(3) + K / 2 + K @ K / 12
+            J[3:, 3:] = (1 + sc) * B.rotation().matrix()
+            H[0], H[1] = J @ H1, J @ H2
+            H[2] = np.r_[np.zeros(3), B.translation()].reshape(6, 1)
+        return np.r_[r, (1 + sc) * B.translation() - t_meas]
 
     return err
 
@@ -87,8 +81,6 @@ def _unwrap(yaw: float, ref: float) -> float:
 
 class FusionGraph:
     def __init__(self, cfg: GraphConfig, lag_s: float | None):
-        if lag_s is not None:
-            raise NotImplementedError("fixed-lag mode lands in A11")
         import gtsam
 
         self._gt, self.cfg = gtsam, cfg
@@ -98,7 +90,14 @@ class FusionGraph:
             gtsam.symbol_shorthand.V,
             gtsam.symbol_shorthand.B,
         )
-        self._isam = gtsam.ISAM2()
+        self.lag_s, self.dropped_stamps = lag_s, 0
+        self._ts: list[tuple[int, float]] = []  # fixed lag: timestamps of the keys in the pending update
+        if lag_s is None:
+            self._smoother, self._full = None, gtsam.ISAM2()
+        else:
+            from gtsam_unstable import IncrementalFixedLagSmoother
+
+            self._smoother = IncrementalFixedLagSmoother(float(lag_s))
         self._graph, self._values = gtsam.NonlinearFactorGraph(), gtsam.Values()
         self._times: list[float] = []
         self._psi_ref: list[float] = []
@@ -114,11 +113,38 @@ class FusionGraph:
         p.setBiasAccOmegaInit(np.eye(6) * 1e-5)
         self._params = p
 
+    @property
+    def _isam(self):
+        # getISAM2 returns a snapshot, so it is fetched at every use after an update
+        return self._full if self._smoother is None else self._smoother.getISAM2()
+
     # -- keys ---------------------------------------------------------------------------------------------
     def _flush(self) -> None:
-        if self._graph.size():
-            self._isam.update(self._graph, self._values)
-            self._graph, self._values = self._gt.NonlinearFactorGraph(), self._gt.Values()
+        if not self._graph.size():
+            return
+        if self._smoother is None:
+            self._full.update(self._graph, self._values)
+        else:
+            from gtsam_unstable import FixedLagSmootherKeyTimestampMap
+
+            ts = FixedLagSmootherKeyTimestampMap()
+            for key, t in self._ts:
+                ts.insert((key, t))
+            self._smoother.update(self._graph, self._values, ts)
+            self._ts = []
+        self._graph, self._values = self._gt.NonlinearFactorGraph(), self._gt.Values()
+
+    def _live(self, letter: str) -> list[int]:
+        """Indices of the live keys of one kind ('x', 'v', 'b'): all of them in full mode."""
+        if self._smoother is None:
+            return list(range(len(self._times)))
+        self._flush()
+        sym = self._gt.Symbol
+        keys = self._smoother.calculateEstimate().keys()  # gtsam Values is not iterable
+        return sorted(sym(k).index() for k in keys if chr(sym(k).chr()) == letter)
+
+    def live_keys(self) -> dict[str, int]:
+        return {c: len(self._live(c)) for c in "xvb"}
 
     def _need_key(self) -> int:
         if not self._times:
@@ -147,10 +173,14 @@ class FusionGraph:
             self._values.insert(X(0), pose)
             self._values.insert(V(0), np.zeros(3))
             self._values.insert(B(0), bias)
+            self._ts += [(self._S, float(t)), (X(0), float(t)), (V(0), float(t)), (B(0), float(t))]
             self._times.append(float(t))
             self._psi_ref.append(float(pose.rotation().yaw()))
             self._last_meas.append((np.zeros(3), np.zeros(3)))
             self._imu = []
+            return
+        if t <= self._times[-1]:
+            self.dropped_stamps += 1
             return
         self._flush()
         k, t0 = len(self._times), self._times[-1]
@@ -183,11 +213,15 @@ class FusionGraph:
         self._values.insert(X(k), pose1)
         self._values.insert(V(k), (pose1.translation() - pose0.translation()) / (t - t0))
         self._values.insert(B(k), bias0)
+        self._ts += [(self._S, float(t)), (X(k), float(t)), (V(k), float(t)), (B(k), float(t))]
         self._times.append(float(t))
         self._psi_ref.append(_unwrap(float(pose1.rotation().yaw()), self._psi_ref[-1]))
         self._last_meas.append((used[-1][1], used[-1][2]))
 
     def add_imu(self, t: float, accel: np.ndarray, gyro: np.ndarray) -> None:
+        if self._times and t <= max(self._times[-1], self._imu[-1][0] if self._imu else -np.inf):
+            self.dropped_stamps += 1
+            return
         self._imu.append((float(t), np.asarray(accel, float), np.asarray(gyro, float)))
 
     def add_wheel(self, t: float, v: float) -> None:
@@ -234,10 +268,34 @@ class FusionGraph:
         )
         self._graph.add(gtsam.GPSFactor(self._X(k), xyz, noise))
 
+    def add_map_pose(self, t: float, T: np.ndarray, cov: np.ndarray) -> None:
+        """A map-frame prior on the latest key (needs no old state, so it is valid under the fixed lag).
+
+        `cov` is 6x6 ordered [rot, trans] with map-frame perturbations, as `MatchResult.cov`; it is rotated into
+        gtsam's body-frame tangent. A rejected match must not call this: no factor is added for it.
+        """
+        gtsam, k = self._gt, self._need_key()
+        T = np.asarray(T, float)
+        Rr = np.kron(np.eye(2), T[:3, :3].T)
+        noise = gtsam.noiseModel.Gaussian.Covariance(Rr @ np.asarray(cov, float) @ Rr.T)
+        self._graph.add(gtsam.PriorFactorPose3(self._X(k), gtsam.Pose3(T), noise))
+
+    def add_loop(self, t_i: float, t_j: float, T_rel: np.ndarray, cov: np.ndarray) -> None:
+        """Between factor from the key nearest `t_i` to the one nearest `t_j` (offline full graph only)."""
+        if self.lag_s is not None:
+            raise ValueError("the online fixed-lag graph takes no loop factors")
+        gtsam, ts = self._gt, np.asarray(self._times)
+        i, j = (int(np.argmin(np.abs(ts - t))) for t in (t_i, t_j))
+        noise = gtsam.noiseModel.Gaussian.Covariance(np.asarray(cov, float))
+        self._graph.add(
+            gtsam.BetweenFactorPose3(self._X(i), self._X(j), gtsam.Pose3(np.asarray(T_rel, float)), noise)
+        )
+
     def estimate(self, t: float) -> tuple[EgoState, np.ndarray]:
         """State at the key nearest `t` and its 6x6 covariance, ordered [x, y, z, rot x, rot y, rot z], map frame."""
-        k = int(np.argmin(np.abs(np.asarray(self._times) - t)))
         self._flush()
+        live = np.asarray(self._live("x"))
+        k = int(live[np.argmin(np.abs(np.asarray(self._times)[live] - t))])
         pose, vel = (
             self._isam.calculateEstimatePose3(self._X(k)),
             self._isam.calculateEstimateVector(self._V(k)),

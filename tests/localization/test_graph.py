@@ -122,6 +122,133 @@ def test_graph_yaw_unwrapped_across_pi():
     assert abs(psi[-1] - psi[0]) > 5.0  # a full lap, unwrapped
 
 
-def test_fixed_lag_not_in_a10():
-    with pytest.raises(NotImplementedError):
-        FusionGraph(CFG, 5.0)
+def _closed_loop(n=400):
+    th = np.linspace(0, 2 * np.pi, n)
+    return np.stack([120 * np.cos(th) - 120, 120 * np.sin(th)], 1), np.full(n, 15.0)
+
+
+def test_fixed_lag_bounds_memory():
+    run = make_run(*_line(12000, speed=20.0), seed=8)  # 10 min at 20 Hz
+    g = FusionGraph(CFG, 5.0)
+    for k, t in enumerate(
+        run.t
+    ):  # GNSS stays on: with no absolute fix at all the A10 graph's covariance fails near 1.2 km
+        g.add_imu(float(t), run.imu_accel[k], run.imu_gyro[k])
+        g.add_odometry(float(t), run.odom[k])
+        if run.gnss_ok[k]:
+            g.add_gnss(float(t), run.gnss_xyz[k])
+    g.estimate(float(run.t[-1]))
+    live = g.live_keys()
+    assert len(run.t) >= 12000
+    assert all(n <= 5.0 * 20 * 1.2 for n in live.values()), live
+
+
+def test_online_rejects_loop_factor():
+    g = FusionGraph(CFG, 5.0)
+    with pytest.raises(ValueError):
+        g.add_loop(0.0, 1.0, np.eye(4), np.eye(6))
+
+
+def test_offline_loop_closure_reduces_endpoint_error():
+    run = make_run(*_closed_loop(), seed=9, scale_bias=0.01, dropouts=[(0.0, 1e9)])
+
+    def end(est):
+        return float(np.hypot(est[-1].x - run.gt_xyz[-1][0], est[-1].y - run.gt_xyz[-1][1]))
+
+    base = end(run_graph(FusionGraph(CFG, None), run, wheel=False))
+    g = FusionGraph(CFG, None)
+    for k, t in enumerate(run.t):
+        g.add_imu(float(t), run.imu_accel[k], run.imu_gyro[k])
+        g.add_odometry(float(t), run.odom[k])
+        if k == len(run.t) - 1:
+            rel = np.linalg.inv(_gt_T(run, 0)) @ _gt_T(run, k)
+            g.add_loop(float(run.t[0]), float(t), rel, np.diag([0.01**2] * 3 + [0.05**2] * 3))
+    after = end([g.estimate(t)[0]])
+    assert base > 1.0 and after < 0.2, (base, after)
+
+
+def _gt_T(run, k):
+    T = np.eye(4)
+    c, s = np.cos(run.gt_psi[k]), np.sin(run.gt_psi[k])
+    T[:2, :2] = [[c, -s], [s, c]]
+    T[:3, 3] = run.gt_xyz[k]
+    return T
+
+
+def test_map_prior_removes_drift_online():
+    run = make_run(*_line(1000, speed=20.0), seed=10, scale_bias=0.01, dropouts=[(0.0, 1e9)])
+    rng = np.random.default_rng(0)
+    g, est = FusionGraph(CFG, 5.0), []
+    for k, t in enumerate(run.t):
+        t = float(t)
+        g.add_imu(t, run.imu_accel[k], run.imu_gyro[k])
+        g.add_odometry(t, run.odom[k])
+        g.add_wheel(t, float(run.wheel_v[k]))
+        if k % 10 == 0:  # 2 Hz
+            T = _gt_T(run, k)
+            T[:3, 3] += rng.normal(0, 0.05, 3)
+            g.add_map_pose(t, T, np.diag([0.002**2] * 3 + [0.05**2] * 3))
+        est.append(g.estimate(t)[0])
+    ate = float(np.sqrt((_err(est, run) ** 2).mean()))
+    assert ate < 0.15, ate
+
+
+def test_out_of_order_and_duplicate_stamps_ignored():
+    run = make_run(*_line(300, speed=15.0), seed=11)
+    g = FusionGraph(CFG, 5.0)
+    run_graph(g, run)
+    t = float(run.t[-1])
+    before = g.estimate(t)[0]
+    g.add_odometry(t, run.odom[-1])  # duplicate
+    g.add_imu(t, run.imu_accel[-1], run.imu_gyro[-1])
+    g.add_odometry(t - 10.0, run.odom[-1])  # older than the lag
+    g.add_imu(t - 10.0, run.imu_accel[-1], run.imu_gyro[-1])
+    assert g.estimate(t)[0] == before and g.dropped_stamps == 4
+
+
+def test_online_and_offline_agree_without_loops():
+    run = make_run(*_line(600, speed=15.0), seed=12, scale_bias=0.01)
+    ates = []
+    for lag in (None, 5.0):
+        est = run_graph(FusionGraph(CFG, lag), run)
+        ates.append(float(np.sqrt((_err(est, run) ** 2).mean())))
+    assert abs(ates[0] - ates[1]) <= 0.05 * ates[0], ates
+
+
+def test_odom_jacobian_matches_numeric():
+    import gtsam
+
+    from hybrid_av.localization.graph import _odom_error
+
+    x0 = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.1, -0.2, 0.7), [1.0, 2.0, 0.5])
+    x1 = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.12, -0.18, 0.75), [2.1, 2.3, 0.4])
+    rel = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.0, 0.0, 0.05), [1.0, 0.2, -0.1])
+    keys = [gtsam.symbol("x", 0), gtsam.symbol("x", 1), gtsam.symbol("s", 0)]
+
+    class F:
+        keys = staticmethod(lambda: keys)
+
+    err = _odom_error(rel)
+
+    def f(a, b, c):
+        v = gtsam.Values()
+        v.insert(keys[0], a)
+        v.insert(keys[1], b)
+        v.insert(keys[2], np.array([c]))
+        return err(F, v, None)
+
+    v = gtsam.Values()
+    v.insert(keys[0], x0)
+    v.insert(keys[1], x1)
+    v.insert(keys[2], np.array([0.01]))
+    H = [np.zeros((6, 6), order="F"), np.zeros((6, 6), order="F"), np.zeros((6, 1), order="F")]
+    err(F, v, H)
+    e = 1e-6
+    for j, (x, other) in enumerate(((x0, x1), (x1, x0))):
+        for i in range(6):
+            d = np.zeros(6)
+            d[i] = e
+            hi = f(x.retract(d), x1, 0.01) if j == 0 else f(x0, x.retract(d), 0.01)
+            lo = f(x.retract(-d), x1, 0.01) if j == 0 else f(x0, x.retract(-d), 0.01)
+            assert np.allclose(H[j][:, i], (hi - lo) / (2 * e), atol=1e-6)
+    assert np.allclose(H[2][:, 0], (f(x0, x1, 0.01 + e) - f(x0, x1, 0.01 - e)) / (2 * e), atol=1e-6)
