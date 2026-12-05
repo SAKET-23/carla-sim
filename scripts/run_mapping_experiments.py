@@ -747,7 +747,7 @@ def m1_e5(seeds, plots):
             f"{100 * sd / max(st, 1):.2f} % of {st} returns",
             "< 1 %",
             st > 0 and sd / st < 0.01,
-            "Doppler noise 0.25 m/s against v_min 0.5 m/s: the gate is 2 sigma, so 4.6 % of static returns exceed it",
+            "gate 3 sigma of the 0.25 m/s Doppler noise (BEFORE the F23 fix: v_min 0.5 m/s = 2 sigma, 4.86 % false dynamic, lead 1 scan)",
         ),
     ]
     d = _dir(plots, "M1-E5")

@@ -150,3 +150,17 @@ def test_prefilter_matches_full_box_test():
             & (abs(d[:, 2]) <= t.height / 2 + 0.3)
         )
     assert ref.sum() > 100 and (points_in_boxes(p, tr) == ref).all()
+
+
+def test_radar_noise_gate_is_k_sigma():
+    """Static returns with the stated 0.25 m/s Doppler noise: false dynamic below 1 %; a 1 m/s target is still marked."""
+    rng = np.random.default_rng(0)
+    e = ego(vx=10.0)
+    n = 4000
+    dets = []
+    for i in range(n):
+        d = det_static(e, azimuth=rng.uniform(-0.5, 0.5), depth=rng.uniform(10, 30))
+        dets.append(RadarDetection(d.depth, d.azimuth, d.altitude, d.velocity + rng.normal(0, 0.25), "r0"))
+    marked = sum(radar_dynamic_cells([d], EXT, e, ORIGIN, RES, SHAPE).any() for d in dets)
+    assert marked / n < 0.01
+    assert cells([det_static(e, own_speed=-1.0)], e).any()

@@ -22,4 +22,4 @@ class MappingConfig:
     r_inscribed: float = 1.0
     r_inflate: float = 1.5
     k: float = 3.0
-    v_min: float = 0.5
+    v_min: float = 0.75  # radar dynamic gate: 3 x the 0.25 m/s Doppler sigma

@@ -10,14 +10,14 @@
   },
   {
    "name": "false dynamic share: static radar returns whose cell is marked dynamic (nominal, ego straight)",
-   "value": "4.86 % of 10121 returns",
+   "value": "0.35 % of 10121 returns",
    "bar": "< 1 %",
-   "outcome": "FAILED",
-   "note": "Doppler noise 0.25 m/s against v_min 0.5 m/s: the gate is 2 sigma, so 4.6 % of static returns exceed it"
+   "outcome": "PASSED",
+   "note": "gate 3 sigma of the 0.25 m/s Doppler noise (BEFORE the F23 fix: v_min 0.5 m/s = 2 sigma, 4.86 % false dynamic, lead 1 scan)"
   }
  ],
  "skipped": [],
- "media": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x3-tracking-mapping/runs/videos/x3_a23/M1-E5",
+ "media": "runs/videos/x3_f23/M1-E5",
  "first_scans": [
   [
    0,
@@ -86,7 +86,7 @@
   ],
   [
    0,
-   0,
+   1,
    2
   ],
   [
@@ -123,5 +123,5 @@
  "exp": "M1-E5",
  "title": "Radar dynamic layer",
  "bar": ">= 1 scan earlier than the tracker; false dynamic cells < 1 % nominal",
- "verdict": "fail"
+ "verdict": "pass"
 }

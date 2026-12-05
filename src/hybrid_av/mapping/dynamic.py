@@ -43,11 +43,15 @@ def radar_dynamic_cells(
     grid_origin_xy,
     res: float,
     shape: tuple[int, int],
-    v_min: float = 0.5,
+    v_min: float | None = None,
+    sigma_rr: float = 0.25,
+    k: float = 3.0,
 ) -> np.ndarray:
     """(H, W) bool, indexed [ix, iy] like VoxelGrid (axis 0 = odom x): cells holding a radar return whose
-    ego-compensated radial speed exceeds v_min. No track is needed. Returns with unknown sensor, altitude beyond
+    ego-compensated radial speed exceeds the gate: v_min if given, else k * sigma_rr (Doppler
+    sigma of configs/tracking/default.yaml, k = 3: two-sided Gaussian false alarm 0.27 % per static return). No track is needed. Returns with unknown sensor, altitude beyond
     5 deg or height outside 0.2-2.5 m are skipped. A target crossing the line of sight (radial speed ~0) is missed."""
+    gate = k * sigma_rr if v_min is None else v_min
     out = np.zeros(shape, bool)
     xy, rr = [], []
     for d in dets:
@@ -64,6 +68,6 @@ def radar_dynamic_cells(
     c, s = math.cos(ego.psi), math.sin(ego.psi)
     w = np.c_[ego.x + c * xy[:, 0] - s * xy[:, 1], ego.y + s * xy[:, 0] + c * xy[:, 1]]
     ij = np.floor((w - np.asarray(grid_origin_xy)) / res).astype(int)
-    ok = (np.abs(rr) > v_min) & (ij >= 0).all(1) & (ij < shape).all(1)
+    ok = (np.abs(rr) > gate) & (ij >= 0).all(1) & (ij < shape).all(1)
     out[ij[ok, 0], ij[ok, 1]] = True
     return out
