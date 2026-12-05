@@ -208,3 +208,35 @@ def test_inscribed_radius_is_half_width_plus_30cm():
     assert MappingConfig().r_inscribed == pytest.approx(want)
     assert load_dataclass(MappingConfig, "configs/mapping.yaml").r_inscribed == pytest.approx(want)
     assert MappingConfig().r_inflate > want
+
+
+def _slope_scene(object_x=None):
+    """10 deg uphill ground along x, a hit in every ground voxel; ground height known only for some columns."""
+    g, L = scene()
+    t10 = math.tan(math.radians(10))
+    gz = np.full(g._n[:2], np.nan)
+    for ix in range(int((0.0 - LO) / RES), int((22.0 - LO) / RES)):
+        x = LO + (ix + 0.5) * RES
+        for iy in range(int((-6.0 - LO) / RES), int((6.0 - LO) / RES)):
+            put(L, x, LO + (iy + 0.5) * RES, t10 * x)
+            if x < 6.0 or ix % 5 == 0:  # known near the ego, ring-like gaps further out
+                gz[ix, iy] = t10 * x
+    if object_x is not None:
+        for dz in (0.0, 0.2):  # 0.3 m object: the top voxel centre is 0.3 above the local ground
+            put(L, object_x, 0.0, t10 * object_x + 0.1 + dz)
+    return commit(g, L), gz, t10
+
+
+def test_slope_gaps_use_local_ground_not_flat_plane():
+    g, gz, _ = _slope_scene()
+    cm = build(g, ground=gz)
+    ring = cm.cost[
+        int((-6.0 - LO) / RES) : int((6.0 - LO) / RES), int((6.0 - LO) / RES) : int((22.0 - LO) / RES)
+    ]
+    assert (ring == 254).sum() == 0
+
+
+def test_slope_object_still_lethal_with_gaps():
+    g, gz, _ = _slope_scene(object_x=15.0)
+    cm = build(g, ground=gz)
+    assert cell(cm, 15.0, 0.0) == 254

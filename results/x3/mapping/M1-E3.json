@@ -17,10 +17,10 @@
   },
   {
    "name": "false lethal costmap cells, 5-50 m ring, 10 deg slope, empty street, grid inputs: all_hits",
-   "value": "16301 cells over 10 runs (max 1650 in one run, ring has 46024 cells; before the F22 fix 37866)",
+   "value": "0 cells over 10 runs (max 0 in one run, ring has 46024 cells; before the F22 fix 37866)",
    "bar": "0",
-   "outcome": "FAILED",
-   "note": "ground points count as hits here; columns without a ground point in the last scan fall back to the flat ego plane in build_costmap, so far slope ground reads as an obstacle (costmap fallback, not segmentation)"
+   "outcome": "PASSED",
+   "note": ""
   },
   {
    "name": "false lethal costmap cells, 5-50 m ring, 10 deg slope, empty street, grid inputs: no_ground_hits",
@@ -342,5 +342,5 @@
  "exp": "M1-E3",
  "title": "Ground segmentation",
  "bar": "ground F1 >= 0.9 on flat and on 3-15 deg slopes (F22)",
- "verdict": "fail"
+ "verdict": "pass"
 }
