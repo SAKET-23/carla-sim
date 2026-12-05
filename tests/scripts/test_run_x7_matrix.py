@@ -62,3 +62,14 @@ def test_matrix_policy_flag_uses_checkpoint(tmp_path):
             "--policy", str(ck), "--out", str(tmp_path)])  # fmt: skip
     row = json.loads((tmp_path / "rows.jsonl").read_text().splitlines()[0])
     assert row["policy"] == "actor_final"
+
+
+def test_unprotected_left_stops_clear_of_the_cross_lane():
+    # R12: the shipped policy stopped with its nose 0.6 m inside the cross lane and was clipped (50037, 50038)
+    ck = ROOT / "results/litesim/phase3/actor_final.pt"
+    cfg = m.load_config(CFG)
+    for seed in (50037, 50038):
+        row = m.litesim_episode(
+            {"family": "unprotected_left", "mode": "l4", "seed": seed, "fault": None}, cfg, policy=ck
+        )
+        assert row["at_fault"] == 0, seed

@@ -6,6 +6,7 @@ from typing import Literal
 import numpy as np
 
 from hybrid_av.features.extractor import BUMPER_EXTRA, FeatureExtractor, FeatureFrame
+from hybrid_av.features.spec import I_INTERSECTION_GAP
 from hybrid_av.mapping.config import MappingConfig
 from hybrid_av.mapping.costmap import build_costmap
 from hybrid_av.mapping.dynamic import points_in_boxes
@@ -46,6 +47,11 @@ _CORRIDOR_MARGIN = 0.5  # m added to the ego half-width
 HOLD_SPEED = 0.5  # m/s: below this a stop request holds the car (about one MPC step of braking from here)
 PULL_DELAY_S = 3.0  # s, MRM start to the first lane change
 PULL_MARGIN_M = 5.0  # m of road beyond the minimum lane-change length that must remain after the wait
+JUNCTION_STOP_M = (
+    2.0  # m, front bumper short of the junction entry (the cross car's swept edge is ~0.7 m before it)
+)
+JUNCTION_STOP_DECEL = 3.0  # m/s2: a stop needing more than this is not attempted
+_YIELD_ALPHA = 0.3  # speed multiplier below which the policy is stopping
 HOLD_BRAKE = 0.5  # brake held at standstill
 _EXTEND_M = 150.0  # straight continuation past the route end so the lattice never plans off the route
 _PRED_RANGE = 100.0  # m, ground-truth objects farther than this get no constant-velocity prediction
@@ -152,6 +158,7 @@ class AutonomyStack:
         tracker=None,
         pred_cfg: PredictionConfig | None = None,
         map_cfg: MappingConfig | None = None,
+        junction_yield: bool = False,
     ):
         """frenet mode only: `tracker` (anything with track_details(), i.e. Tracker with filter imm) replaces the
         constant-velocity predictions; mapping "local" feeds the lattice a costmap from the voxel grid."""
@@ -163,6 +170,9 @@ class AutonomyStack:
         if planner == "route" and (mapping == "local" or tracker is not None):
             raise ValueError("mapping and tracker feed the frenet planner only")
         self.planner, self.mapping, self.tracker = planner, mapping, tracker
+        self.junction_yield = (
+            junction_yield  # route mode: hold the nose JUNCTION_STOP_M short of a junction it must yield at
+        )
         self.pred_cfg, self.map_cfg = pred_cfg or PredictionConfig(), map_cfg or MappingConfig()
         self.lattice_cfg, self.behavior_cfg = lattice_cfg or LatticeConfig(), behavior_cfg or BehaviorConfig()
         self.ref_gen = ReferenceGenerator(ref_cfg, mpc_cfg)
@@ -250,6 +260,8 @@ class AutonomyStack:
             2 * self.ref_cfg.a_lon_comfort
         ):
             stop_s = None  # cannot stop at comfort deceleration: proceed through yellow
+        if self.junction_yield and np.isfinite(feats.dist_to_junction):
+            stop_s = self._junction_stop(ego, feats, action, stop_s)
         if stop_s is not None:
             stop_s -= self.params.a + BUMPER_EXTRA  # line is a bumper position; the reference s is the CG's
         s0 = feats.route_s + ego.vx * dt  # aligns reference point 0 with the delay-compensated MPC state
@@ -262,6 +274,26 @@ class AutonomyStack:
             brake_request=bool(action.brake >= 0.5),
         )
         return self._finish(ego, action, feats, res, ref)
+
+    def _junction_stop(
+        self, ego, feats: FeatureFrame, action: PolicyAction, stop_s: float | None
+    ) -> float | None:
+        """Stop line (bumper s) JUNCTION_STOP_M before the junction entry while the cross traffic is not clear (the
+        expert's commit/abort hysteresis on intersection_gap) or the policy asks for a near stop (alpha_v < _YIELD_ALPHA: it
+        would otherwise creep the nose into the cross lane), and the ego can still stop there; else `stop_s` as is."""
+        gap = feats.raw[I_INTERSECTION_GAP]
+        d = max(
+            feats.dist_to_junction - JUNCTION_STOP_M, 0.1
+        )  # past the line: stop where it is (a line at or behind s0 is ignored)
+        yielding = gap < (1.0 if ego.vx < 0.3 else 0.0) or action.alpha_v < _YIELD_ALPHA
+        if yielding and (
+            ego.vx < HOLD_SPEED or ego.vx**2 / (2 * JUNCTION_STOP_DECEL) < d
+        ):  # a creep past the line is held too
+            line = (
+                feats.route_s + self.params.a + BUMPER_EXTRA + d + self.ref_cfg.stop_buffer
+            )  # the reference stops stop_buffer short
+            return line if stop_s is None else min(stop_s, line)
+        return stop_s
 
     def _finish(self, ego, action, feats, res, ref, traj=None) -> StackOutput:
         command = control_to_actuator(res.control, ego.vx, self.params, self.lm)

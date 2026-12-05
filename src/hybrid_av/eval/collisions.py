@@ -10,6 +10,7 @@ from hybrid_av.vehicle.params import VehicleParams
 
 G = 9.81
 _P = VehicleParams()
+_LM = LongitudinalMap()
 _DEFAULT_BOX = (_P.length, _P.width, ego_box_offset(_P))
 _COLLISION_CODES = (1, 2, 3)  # eval.runner.INFRACTION_KEYS: collision_pedestrian, _vehicle, _static
 
@@ -21,9 +22,7 @@ def _box(trace: dict, i: int, k: int, dt: float) -> tuple[float, float, float, f
     return g("x") + extra * g("vx"), g("y") + extra * g("vy"), g("yaw"), g("length"), g("width")
 
 
-def at_fault(
-    trace: dict, actor_id: int, delay_s: float = 0.2, lm: LongitudinalMap = LongitudinalMap()
-) -> bool:
+def at_fault(trace: dict, actor_id: int, delay_s: float = 0.2, lm: LongitudinalMap = _LM) -> bool:
     """True if the ego struck `actor_id` and the oracle brake would have avoided it. a_rule = aeb_decel = min(a_max,
     0.95 mu g, the plant's full-brake decel (5 m/s2 for the default map)): the oracle never judges with braking the vehicle cannot produce.
 
