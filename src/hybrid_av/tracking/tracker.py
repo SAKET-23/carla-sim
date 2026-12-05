@@ -25,6 +25,7 @@ from hybrid_av.tracking.radar import (
     RadarExtrinsic,
     compensated_range_rate,
     detection_to_base,
+    radar_ego_jacobian,
     radar_h7,
     radar_jacobian7,
 )
@@ -421,7 +422,7 @@ class Tracker:
     def _update_radar_imm(self, dets: Sequence[RadarDetection], ego: EgoState, ego_cov) -> None:
         cfg = self.cfg
         max_alt = math.radians(cfg.radar_max_altitude_deg)
-        groups: dict[int, list[tuple[float, np.ndarray]]] = {}
+        groups: dict[int, list[tuple]] = {}
         pos = np.array([tr.pos for tr in self._tracks])  # gating only reads: updates come after the loop
         cov = np.array([tr.pos_cov for tr in self._tracks])
         cand = []  # (det, ext, sensor_w, world pos, R) of every return that can be associated
@@ -464,23 +465,29 @@ class Tracker:
             S = float((J @ P @ J.T)[0, 0]) + cfg.sigma_radar_rr**2
             if (rr - radar_h7(x, sw)) ** 2 > cfg.radar_rr_gate**2 * S:
                 continue
-            groups.setdefault(k, []).append((rr, sw))
+            groups.setdefault(k, []).append((rr, sw, det, ext))
         if not groups:
             return
-        ks = list(groups)
-        zs, Rs, hs, Hs = [], [], [], []
-        for k in ks:
-            tr, sw = self._tracks[k], groups[k][0][1]
-            zs.append([float(np.mean([r for r, _ in groups[k]]))])  # several returns on one track: one update
+        ks, zs, Rs, hs, Hs = [], [], [], [], []
+        for k, g in groups.items():
+            tr, sw = self._tracks[k], g[0][1]
+            det0, ext0 = g[0][2:]
             x = tr._combined()[0]
             J = radar_jacobian7(x, sw)
             R = cfg.sigma_radar_rr**2
-            if ego_cov is not None:  # ego pose error moves the track's world position: R += J_pos S J_pos'
-                Jp = J[:, :2]
-                R += float((Jp @ np.asarray(ego_cov)[:2, :2] @ Jp.T)[0, 0])
-            Rs.append([[R]])
-            hs.append([[radar_h7(m, sw)] for m in tr.imm.x])
-            Hs.append([radar_jacobian7(m, sw) for m in tr.imm.x])
+            if ego_cov is not None:  # ego (x, y, psi[, r]) error: R += Je S Je' (r variance 0 for a 3x3 S)
+                S4 = np.zeros((4, 4))
+                S4[: len(ego_cov), : len(ego_cov)] = ego_cov
+                Je = radar_ego_jacobian(J, ext0, det0, ego)
+                R += float((Je @ S4 @ Je.T)[0, 0])
+            try:
+                h, H = [[radar_h7(m, sw)] for m in tr.imm.x], [radar_jacobian7(m, sw) for m in tr.imm.x]
+            except ValueError:  # one model's position is within 0.5 m of the radar
+                continue
+            ks.append(k), hs.append(h), Hs.append(H), Rs.append([[R]])
+            zs.append([float(np.mean([r[0] for r in g]))])  # several returns on one track: one update
+        if not ks:
+            return
         trs = [self._tracks[k] for k in ks]
         x, P, mu = imm_update_batch(
             np.stack([tr.imm.x for tr in trs]),

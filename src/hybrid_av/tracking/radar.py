@@ -66,3 +66,15 @@ def radar_jacobian7(x: np.ndarray, sensor_xy: np.ndarray) -> np.ndarray:
     J[0, 0], J[0, 1] = vs * -d[1] / rho**2, vs * d[0] / rho**2
     J[0, 3], J[0, 4] = math.cos(delta), -vs
     return J
+
+
+def radar_ego_jacobian(J: np.ndarray, ext: RadarExtrinsic, det: RadarDetection, ego: EgoState) -> np.ndarray:
+    """(1, 4) analytic Jacobian of the range-rate residual (compensated rate - radar_h7) w.r.t. the ego's
+    (x, y, psi, r). `J` is `radar_jacobian7` at the sensor's world position. Position and heading move that
+    position (x_s = ego_xy + R(psi) e); the yaw rate enters the compensation through the lever arm."""
+    c, s = math.cos(ego.psi), math.sin(ego.psi)
+    dsw_dpsi = np.array([-s * ext.x - c * ext.y, c * ext.x - s * ext.y])
+    a = ext.yaw + det.azimuth
+    return np.array(
+        [[J[0, 0], J[0, 1], float(J[0, :2] @ dsw_dpsi), -ext.y * math.cos(a) + ext.x * math.sin(a)]]
+    )

@@ -26,7 +26,7 @@
   }
  ],
  "data": "(a) TRK-02 data, tuned imm.yaml",
- "decision": "pooled mean NEES / dof = 1.02, so the filter is consistent on average; no covariance bug (psi wrapped, spread term with wrapped psi, state and P taken after the update at the truth's tick). Per-seed NEES has lag-1 autocorrelation 0.95, so the per-seed bounds (independent-sample chi-square) are too tight: the exact-model KF scores 0.52. No TRK-03 grid cell reaches NIS and NEES >= 0.90 together (best NEES share 0.74, 0 of 243 cells with both). Bar unchanged.",
+ "decision": "pooled mean NEES / dof = 1.02, so the filter is consistent on average; no covariance bug (psi wrapped, spread term with wrapped psi, state and P taken after the update at the truth's tick). Per-seed NEES has lag-1 autocorrelation 0.95, so the per-seed bounds (independent-sample chi-square) are too tight: the exact-model KF scores 0.52. Corrected rule (N_eff = N(1-rho)/(1+rho), chi-square bounds with N_eff*dof) was evaluated on the exact-model KF reference first: it scores 0.88 (batch means, 20-sample blocks: 0.84), below the pre-stated 0.90 adoption criterion, so the corrected rule is NOT adopted, the IMM is not re-scored under it and the original verdict stands. No TRK-03 grid cell reaches NIS and NEES >= 0.90 together (best NEES share 0.74, 0 of 243 cells with both). Bar unchanged.",
  "exp": "TRK-04",
  "title": "NIS and NEES consistency",
  "bar": "NIS and NEES inside the 95 % interval for 90 % of seeds",

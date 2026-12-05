@@ -31,7 +31,7 @@ from scipy.stats import chi2
 
 from hybrid_av.config import load_dataclass
 from hybrid_av.eval.synthetic_targets import FRONT, _state, biased_pose, make_scenario, yaw_rate_bias
-from hybrid_av.eval.tracking_metrics import nis_nees, tracking_scores, velocity_errors
+from hybrid_av.eval.tracking_metrics import nees_inside_neff, nis_nees, tracking_scores, velocity_errors
 from hybrid_av.geometry import base_to_world, world_to_base, wrap_angle
 from hybrid_av.perception.base import Box3D, RadarDetection
 from hybrid_av.tracking.imm import ImmConfig, ca_predict, ctrv_predict, cv7_predict, motion_jacobian
@@ -51,7 +51,7 @@ def check(name, value, bar, ok, note="", fail=FAILED) -> dict:
     return {"name": name, "value": value, "bar": bar, "outcome": PASSED if ok else fail, "note": note}
 
 
-def consistent_kf_share(n_seeds=200, n=240, warm=20, dt=0.05, q=1.0, sigma=0.3) -> float:
+def consistent_kf_share(n_seeds=200, n=240, warm=20, dt=0.05, q=1.0, sigma=0.3, correct=False) -> float:
     """Share of seeds whose mean NEES is inside the per-seed 95 % bounds for a textbook KF whose model is exactly
     the simulated one (CV, dof 4). Below 0.90 means the per-seed rule cannot be met by any filter: NEES samples
     are strongly autocorrelated, the bounds assume independence."""
@@ -75,7 +75,7 @@ def consistent_kf_share(n_seeds=200, n=240, warm=20, dt=0.05, q=1.0, sigma=0.3) 
             xh, P = xh + K @ (z - H @ xh), (np.eye(4) - K @ H) @ P
             if k >= warm:
                 nees.append((xh - x) @ np.linalg.solve(P, xh - x))
-        ok.append(lo <= np.mean(nees) <= hi)
+        ok.append(nees_inside_neff(np.array(nees), 4, correct=True) if correct else lo <= np.mean(nees) <= hi)
     return float(np.mean(ok))
 
 
@@ -134,7 +134,7 @@ def seg_means(runs) -> dict:
     return {k: float(np.nanmean([r[k] for r in runs])) for k in SEGMENTS}
 
 
-def nis_share(runs, key="nis", dof=2, warm=1.0) -> float:
+def nis_share(runs, key="nis", dof=2, warm=1.0, correct=False) -> float:
     """Share of seeds whose mean NIS (or NEES) after `warm` s lies inside its own 95 % bounds."""
     ok = []
     for r in runs:
@@ -144,7 +144,7 @@ def nis_share(runs, key="nis", dof=2, warm=1.0) -> float:
             ok.append(False)
             continue
         lo, hi = chi2.ppf(0.025, dof * len(v)) / len(v), chi2.ppf(0.975, dof * len(v)) / len(v)
-        ok.append(lo <= v.mean() <= hi)
+        ok.append(nees_inside_neff(v, dof) if correct else lo <= v.mean() <= hi)
     return float(np.mean(ok))
 
 
@@ -383,7 +383,7 @@ def trk04(seeds, plots, jobs=1, cfg=None) -> dict:
     pooled = {k: v[~np.isnan(v)] for k, v in pooled.items()}
     stats = nis_nees(pooled["nis"], pooled["nees"][: len(pooled["nis"])], 2)
     infl = float(np.mean(pooled["nees"]) / 4)
-    ideal = consistent_kf_share()
+    ideal, ideal_neff = consistent_kf_share(), consistent_kf_share(correct=True)
     cks = [
         check(
             "NIS: seeds with mean inside 95 % bounds",
@@ -418,7 +418,7 @@ def trk04(seeds, plots, jobs=1, cfg=None) -> dict:
         "pooled": stats,
         "checks": cks,
         "data": "(a) TRK-02 data, tuned imm.yaml",
-        "decision": f"pooled mean NEES / dof = {infl:.2f}, so the filter is consistent on average; no covariance bug (psi wrapped, spread term with wrapped psi, state and P taken after the update at the truth's tick). Per-seed NEES has lag-1 autocorrelation 0.95, so the per-seed bounds (independent-sample chi-square) are too tight: the exact-model KF scores {ideal:.2f}. No TRK-03 grid cell reaches NIS and NEES >= 0.90 together (best NEES share 0.74, 0 of 243 cells with both). Bar unchanged.",
+        "decision": f"pooled mean NEES / dof = {infl:.2f}, so the filter is consistent on average; no covariance bug (psi wrapped, spread term with wrapped psi, state and P taken after the update at the truth's tick). Per-seed NEES has lag-1 autocorrelation 0.95, so the per-seed bounds (independent-sample chi-square) are too tight: the exact-model KF scores {ideal:.2f}. Corrected rule (N_eff = N(1-rho)/(1+rho), chi-square bounds with N_eff*dof) was evaluated on the exact-model KF reference first: it scores {ideal_neff:.2f} (batch means, 20-sample blocks: 0.84), below the pre-stated 0.90 adoption criterion, so the corrected rule is NOT adopted, the IMM is not re-scored under it and the original verdict stands. No TRK-03 grid cell reaches NIS and NEES >= 0.90 together (best NEES share 0.74, 0 of 243 cells with both). Bar unchanged.",
     }
 
 
@@ -966,7 +966,7 @@ EXPERIMENTS = {
 NOTES = {
     "TRK-02": "Measured on 1-4 s of the straight (200 seeds, tuned imm.yaml), box update, S over (x, y, yaw): det S CV/CA/CTRV = 1.01e-3 / 2.86e-4 / 3.22e-4; mean log-likelihood per scan -0.231 / +0.368 / +0.319; CA has the highest likelihood on 70 % of scans, CTRV on 30 %, CV on 0 %. CA's mean acceleration state is +0.05 m/s^2 (no bias), so CA is CV with a ~ 0 and wins by construction: CV is the only model with heading process noise (q_psi) and the synthetic straight has none, so its S is looser. Adding q_psi to CA was tried and made things worse (not kept). Not a code bug. A failed 'CV dominant on the straight' is the A4 effect: with noise only on the free derivative, CA and CTRV position covariance grows slower than CV's, so they score higher on a straight. Bar reported as measured, not changed; the speed-RMSE bars are the keep-IMM decision.",
     "TRK-05": "Association and life-cycle defaults stay as in A7. After the duplicate-birth fix (a true box outside its track's 99 % gate used to birth a second track) MOTA is above legacy.",
-    "TRK-06": "Radar is kept. F3 diagnosis: with ego yaw rate 0.3, no box or radar noise, the static-target speed error is 0 (h(x) and compensated_range_rate already carry omega x lever arm), so there is no radar bug; the residual is box noise (tangential speed, radar-unobservable) plus radar range-rate noise. The earlier 0.432 was stale against the current tracker; the bar is met at 0.190 (thin margin). Sigma_ego check (F3b, seeded constant yaw-rate bias, std 0.005 rad/s): Sigma_ego does not help (identical to 3 digits): it only adds J_pos S J_pos' to the 0.0625 range-rate variance, which is negligible, and it carries no heading term, so a heading bias is not removed. Reported as measured; no tuning.",
+    "TRK-06": "Radar is kept. F3 diagnosis: with ego yaw rate 0.3, no box or radar noise, the static-target speed error is 0 (h(x) and compensated_range_rate already carry omega x lever arm), so there is no radar bug; the residual is box noise (tangential speed, radar-unobservable) plus radar range-rate noise. The earlier 0.432 was stale against the current tracker; the bar is met at 0.190 (thin margin). Sigma_ego check (F3b, seeded constant yaw-rate bias, std 0.005 rad/s): R1 added the ego heading and yaw-rate terms to Sigma_ego's mapping (analytic Jacobian of the range-rate residual w.r.t. ego x, y, psi, r, checked against finite differences), yet the static speed RMSE is unchanged (0.17962 with and without; the two differ only in the 9th digit, so the clause stays FAILED). Cause: the Jacobian entries are small (radar lever arm 2.4 m, J_pos ~ v sin(delta)/range), so the added variance is a few 1e-4 against the 0.0625 range-rate variance, and a constant heading bias is a systematic error that no variance inflation removes. Reported as measured; no tuning.",
     "TRK-08": "Per-vehicle breakdown is in the plot; the lead-brake and the IDM car in the right lane while the ego overtakes it carry most of the error.",
     "TRK-10": "Speed work: batched IMM predict/update/combine, cached pi_at. F4 diagnosis: with 10 clutter boxes per scan 65-72 tracks were confirmed for 50 targets; 20 of 72 were born from clutter boxes (score 0.9 > min_score, so a clutter birth is by design) and the rest were twins: a tentative clutter-born track beside a real one took the real box in the single Hungarian pass and confirmed. Fix: confirmed tracks now match first, tentative tracks only take leftover boxes (50 confirmed tracks, 0 clutter-born). Timings were taken on a Mac that may be shared with other jobs; p99 margin to the 3 ms bar is thin.",
 }

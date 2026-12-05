@@ -97,6 +97,18 @@ def nis_nees(nis: np.ndarray, nees: np.ndarray, dof: int) -> dict:
     }
 
 
+def nees_inside_neff(nees: np.ndarray, dof: int, correct: bool = True) -> bool:
+    """Is the series mean inside the 95 % chi-square bounds? With `correct`, the sample count is the effective
+    one, N_eff = N (1 - rho) / (1 + rho) from the lag-1 autocorrelation rho (clipped at 0), since NEES samples
+    of one run are strongly autocorrelated."""
+    n = len(nees)
+    d = nees - np.mean(nees)
+    rho = float(d[1:] @ d[:-1] / (d @ d)) if correct and n > 2 and d @ d > 0 else 0.0
+    m = max(1.0, n * (1 - max(rho, 0.0)) / (1 + max(rho, 0.0)))
+    lo, hi = chi2.ppf(0.025, dof * m) / m, chi2.ppf(0.975, dof * m) / m
+    return bool(lo <= np.mean(nees) <= hi)
+
+
 def model_switch_latency(mu: np.ndarray, t: np.ndarray, t_onset: float, model: int, thresh=0.5) -> float:
     """Seconds from t_onset until mu[:, model] first exceeds thresh; inf if never."""
     hit = np.flatnonzero((t >= t_onset) & (mu[:, model] > thresh))

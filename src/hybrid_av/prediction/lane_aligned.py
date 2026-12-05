@@ -4,6 +4,7 @@ import functools
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from hybrid_av.prediction.pedestrian import RoadEdge
 from hybrid_av.prediction.physics import PhysicsConfig
@@ -89,6 +90,95 @@ def _project(c: np.ndarray, p: np.ndarray):
     return arc, float(np.sign(cross) * np.hypot(*r[i])), float(np.arctan2(ab[i, 1], ab[i, 0]))
 
 
+def _cache(graph) -> dict:
+    """Per-graph lane data reused across ticks (the graph is static): piece arrays, lengths, chain geometry."""
+    return graph.__dict__.setdefault("_lane_cache", {})
+
+
+def _pieces(graph, sid: int):
+    """(a, ab, |ab|^2, arc length before each piece, KD-tree on piece midpoints, half the longest piece)."""
+    key = ("pieces", sid)
+    c = _cache(graph)
+    if key not in c:
+        ctr = graph.segments[sid].center
+        a, ab = ctr[:-1], np.diff(ctr, axis=0)
+        ln = np.hypot(ab[:, 0], ab[:, 1])
+        c[key] = (
+            a,
+            ab,
+            np.maximum((ab * ab).sum(1), 1e-12),
+            np.concatenate([[0.0], np.cumsum(ln)]),
+            cKDTree(a + 0.5 * ab),
+            0.5 * float(ln.max()),
+        )
+    return c[key]
+
+
+def project_batch(graph, sids: np.ndarray, pts: np.ndarray):
+    """`_project(segments[sids[k]].center, pts[k])` for all k at once: (arc, offset, heading) arrays and the (N, 2)
+    vectors from the closest centre-line point to pts. Per point only
+    the pieces whose midpoint is within the nearest midpoint's distance + 2 half-pieces can be nearest, so only those
+    are measured (the same argmin as over all pieces)."""
+    arc, off, head, resid = (
+        np.empty(len(pts)),
+        np.empty(len(pts)),
+        np.empty(len(pts)),
+        np.empty((len(pts), 2)),
+    )
+    for sid in np.unique(sids):
+        idx = np.flatnonzero(sids == sid)
+        a, ab, ab2, cum, tree, half = _pieces(graph, int(sid))
+        P = pts[idx]
+        cand = tree.query_ball_point(P, tree.query(P)[0] + 2 * half + 1e-9)
+        width = max(map(len, cand))
+        ci = np.zeros((len(idx), width), int)  # padded with the first candidate, masked out below
+        pad = np.zeros((len(idx), width), bool)
+        for k, c in enumerate(cand):
+            ci[k, : len(c)], ci[k, len(c) :], pad[k, : len(c)] = np.sort(c), min(c), True
+        abc = ab[ci]
+        ap = P[:, None, :] - a[ci]
+        t = np.clip((ap * abc).sum(2) / ab2[ci], 0.0, 1.0)
+        r = ap - t[..., None] * abc
+        d2 = (r * r).sum(2)
+        d2[~pad] = np.inf
+        j = np.argmin(d2, axis=1)
+        rows = np.arange(len(idx))
+        i = ci[rows, j]
+        abi, api, ri = ab[i], ap[rows, j], r[rows, j]
+        cross = abi[:, 0] * api[:, 1] - abi[:, 1] * api[:, 0]
+        arc[idx] = cum[i] + t[rows, j] * np.hypot(abi[:, 0], abi[:, 1])
+        off[idx] = np.sign(cross) * np.hypot(ri[:, 0], ri[:, 1])
+        head[idx] = np.arctan2(abi[:, 1], abi[:, 0])
+        resid[idx] = ri
+    return arc, off, head, resid
+
+
+def prematch(graph, xy: np.ndarray, psi: np.ndarray, by_psi: np.ndarray, closest: np.ndarray):
+    """Batched `_match` + `_project` + the lane-eligibility test of `lane_hypotheses`: (sid, s0, d0, head) arrays and a
+    bool mask of objects that can have lane hypotheses."""
+    sid = by_psi.copy()
+    alt = np.flatnonzero(closest != by_psi)
+    if len(alt):
+        hc = project_batch(graph, closest[alt], xy[alt])[2]
+        sid[alt] = np.where(np.abs(_wrap(psi[alt] - hc)) <= _MAX_HEADING, closest[alt], by_psi[alt])
+    s0, d0, head, _ = project_batch(graph, sid, xy)
+    segs = [graph.segments[i] for i in sid.tolist()]
+    ok = (
+        np.array([g.lane_type == "driving" for g in segs])
+        & (np.abs(d0) <= np.array([g.width[0] for g in segs]) / 2 + _MARGIN)
+        & (np.abs(_wrap(psi - head)) <= _MAX_HEADING)
+    )
+    return sid, s0, d0, head, ok
+
+
+def _seg_len(graph, sid: int) -> float:
+    key = ("len", sid)
+    c = _cache(graph)
+    if key not in c:
+        c[key] = float(np.hypot(*np.diff(graph.segments[sid].center, axis=0).T).sum())
+    return c[key]
+
+
 def _chains(graph, sid: int, s0: float, length: float, limit: int) -> list[list[int]]:
     """Depth-first successor chains from sid, long enough to cover `length` m beyond arc length s0."""
     out: list[list[int]] = []
@@ -101,11 +191,9 @@ def _chains(graph, sid: int, s0: float, length: float, limit: int) -> list[list[
             out.append(chain)
             return
         for v in nxt:
-            c = graph.segments[v].center
-            go(chain + [v], covered + float(np.hypot(*np.diff(c, axis=0).T).sum()))
+            go(chain + [v], covered + _seg_len(graph, v))
 
-    first = graph.segments[sid].center
-    go([sid], float(np.hypot(*np.diff(first, axis=0).T).sum()) - s0)
+    go([sid], _seg_len(graph, sid) - s0)
     return out
 
 
@@ -116,13 +204,26 @@ def _polyline(graph, chain: list[int]) -> np.ndarray:
 
 
 def _speed_profile(v0: float, a0: float, vmax: float, tau_a: float, steps: int, dt: float) -> np.ndarray:
-    s = np.zeros(steps + 1)
-    v = v0
+    decay = [float(d) for d in np.exp(-np.arange(steps) * dt / tau_a)]
+    s, v, acc = [0.0], v0, 0.0
     for k in range(steps):
-        v_new = float(np.clip(v + a0 * np.exp(-k * dt / tau_a) * dt, 0.0, vmax))
-        s[k + 1] = s[k] + 0.5 * (v + v_new) * dt
+        v_new = min(max(v + a0 * decay[k] * dt, 0.0), vmax)
+        acc += 0.5 * (v + v_new) * dt
+        s.append(acc)
         v = v_new
-    return s
+    return np.array(s)
+
+
+def _chain_geom(graph, chain: list[int]):
+    """(polyline, cumulative arc length, unwrapped heading per vertex) of a successor chain, cached per graph."""
+    key = ("chain", tuple(chain))
+    c = _cache(graph)
+    if key not in c:
+        poly = _polyline(graph, chain)
+        cum = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(poly, axis=0).T))])
+        head = np.unwrap(np.arctan2(*np.diff(poly, axis=0).T[::-1]))
+        c[key] = (poly, cum, np.concatenate([head, head[-1:]]))
+    return c[key]
 
 
 def _path(
@@ -135,11 +236,16 @@ def _path(
     tdrift: float,
     T: float,
     dt: float,
+    geom=None,
 ):
-    """Samples along poly at arc length s0 + s with lateral offset (d0 + rate min(t, tdrift)) (1 - smoothstep((t - t0) / T))."""
-    cum = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(poly, axis=0).T))])
-    head = np.unwrap(np.arctan2(*np.diff(poly, axis=0).T[::-1]))
-    head = np.concatenate([head, head[-1:]])
+    """Samples along poly at arc length s0 + s with lateral offset (d0 + rate min(t, tdrift)) (1 - smoothstep((t - t0) / T)).
+    geom = (cum, head) of poly when the caller cached it."""
+    if geom is None:
+        cum = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(poly, axis=0).T))])
+        head = np.unwrap(np.arctan2(*np.diff(poly, axis=0).T[::-1]))
+        head = np.concatenate([head, head[-1:]])
+    else:
+        cum, head = geom
     sa = np.minimum(s0 + s, cum[-1])
     x, y = np.interp(sa, cum, poly[:, 0]), np.interp(sa, cum, poly[:, 1])
     psi = np.interp(sa, cum[:-1].tolist() + [cum[-1]], head)
@@ -156,23 +262,29 @@ def lane_hypotheses(
     dt: float = 0.1,
     physics: PhysicsConfig = _PHYS,
     near: tuple[int, int] | None = None,
+    pre: tuple[int, float, float, float] | None = None,
 ) -> list[Hypothesis]:
-    """near = (heading-compatible nearest segment, nearest segment) when the caller batched graph.nearest_segments."""
+    """near = (heading-compatible nearest segment, nearest segment) when the caller batched graph.nearest_segments.
+    pre = (segment, arc length, offset, heading) when the caller batched `prematch`, which also did the eligibility test."""
     o = detail.obj
     v = float(np.hypot(o.vx, o.vy))
     if v < _PHYS.v_stationary:
         return []  # a stopped object is the physics hypothesis's job
     p = np.array([o.x, o.y])
     psi = float(np.arctan2(o.vy, o.vx)) if v > 1.0 else o.yaw
-    sid = _match(graph, p, psi, near)
-    seg = graph.segments[sid]
-    s0, d0, head = _project(seg.center, p)
-    if (
-        seg.lane_type != "driving"
-        or abs(d0) > seg.width[0] / 2 + _MARGIN
-        or abs(_wrap(psi - head)) > _MAX_HEADING
-    ):
-        return []
+    if pre is None:
+        sid = _match(graph, p, psi, near)
+        seg = graph.segments[sid]
+        s0, d0, head = _project(seg.center, p)
+        if (
+            seg.lane_type != "driving"
+            or abs(d0) > seg.width[0] / 2 + _MARGIN
+            or abs(_wrap(psi - head)) > _MAX_HEADING
+        ):
+            return []
+    else:
+        sid, s0, d0, head = pre
+        seg = graph.segments[sid]
     a0 = o.ax * np.cos(psi) + o.ay * np.sin(psi)
     vmax = max(1.1 * seg.speed_limit, v)
     length = vmax * steps * dt + 10.0
@@ -186,9 +298,9 @@ def lane_hypotheses(
     across = np.minimum(cfg.r0_across + cfg.r_slope_across * np.arange(steps + 1) * dt, radius)
 
     def hypo(chain, start, d, r, t0, tdrift, T):
-        poly = _polyline(graph, chain)
+        poly, cum, hd = _chain_geom(graph, chain)
         s_start = _project(poly, p)[0] if start else 0.0
-        x, y, ps = _path(poly, s_start, prof, d, r, t0, tdrift, T, dt)
+        x, y, ps = _path(poly, s_start, prof, d, r, t0, tdrift, T, dt, (cum, hd))
         turn = float(_wrap(ps[-1] - ps[0]))
         return Hypothesis(1.0, x, y, ps, radius, across), (np.sign(turn) if abs(turn) > 0.2 else 0.0)
 
@@ -232,12 +344,15 @@ def lane_hypotheses(
     return [Hypothesis(sc / z, h.x, h.y, h.psi, h.radius, h.radius_across) for sc, h in keep]
 
 
-def road_edge_from_graph(graph, known: dict | None = None) -> RoadEdge:
-    """known: {(x, y): nearest segment id} the caller already batched. Drivable area = union of lane widths: distance and direction to the nearest lane centre line."""
+def road_edge_from_graph(graph, known: dict | None = None, resid: dict | None = None) -> RoadEdge:
+    """known: {(x, y): nearest segment id} the caller already batched; resid: {(x, y): vector from the point to its
+    closest centre-line point} when `project_batch` did the projection too. Drivable area = union of lane widths: distance and direction to the nearest lane centre line."""
 
     @functools.lru_cache(maxsize=256)  # distance and normal ask for the same point
     def nearest(x, y):
         seg = graph.segments[known[x, y] if known and (x, y) in known else graph.nearest_segment(x, y)]
+        if resid and (x, y) in resid:
+            return resid[x, y], float(seg.width[0]) / 2
         c, p = seg.center, np.array([x, y])
         a, ab = c[:-1], np.diff(c, axis=0)
         t = np.clip(((p - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-12), 0.0, 1.0)
