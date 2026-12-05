@@ -1,4 +1,7 @@
 import numpy as np
+import pytest
+
+pytest.importorskip("trackeval")  # eval extra
 
 from hybrid_av.eval.tracking_metrics import nees_inside_neff
 
