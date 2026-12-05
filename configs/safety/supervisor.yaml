@@ -1,0 +1,18 @@
+# Supervisor (X7 A6, topic §4.2 and §4.4). tor_s 10.0 is the UN R157 minimum (5.4.4.1); 5.0 is a test argument only.
+tor_s: 10.0
+step_hz: 10.0          # supervisor and ODD monitor step every second 20 Hz tick
+hold_s: 1.0            # DEGRADED -> NOMINAL after this long without a degradable fault
+tor_speed_scale: 0.8
+d_pull: 150.0
+a_profile: {pull_over: 3.0, in_lane_stop: 4.0}
+localization_uses_lidar: false      # true: lidar_lost is critical
+mapping_on: false                   # true: detection_dead / tracker_dead are TOR-able, else critical
+lidar_lost_with_stereo: "off"       # "degraded" only on rig v2 with healthy stereo occupancy (K-7)
+sensor_stale_s: 0.5                 # node: a sensor heartbeat older than this (sim time) is a lost sensor
+degraded:                           # scales of degradable faults; speed combines by minimum, headway by maximum
+  camera_lost: {speed_scale: 0.7}
+  lidar_lost: {speed_scale: 0.7}
+  radar_all_lost: {headway_scale: 1.5}
+classes:                            # lidar_lost, detection_dead, tracker_dead are resolved from the flags above
+  l3: {camera_lost: tor, radar_all_lost: degradable, radar_one_lost: note, imu_lost: note, gnss_lost: note, localization_dead: critical, controller_dead: critical, planner_dead: critical}
+  l4: {camera_lost: degradable, radar_all_lost: degradable, radar_one_lost: note, imu_lost: note, gnss_lost: note, localization_dead: critical, controller_dead: critical, planner_dead: critical}
