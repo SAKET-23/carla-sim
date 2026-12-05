@@ -105,8 +105,3 @@ def test_acceleration_below_its_noise_is_shrunk_but_confident_one_kept():
     sure = rollout_physics(detail(v=10.0, a=-3.0, mu=(0, 1, 0)), CFG).x[-1]
     assert abs(noisy - ref) < 0.02
     assert ref - sure > 3.0
-
-
-def test_yaw_rate_ignored_when_ctrv_model_improbable():
-    h = rollout_physics(detail(v=10.0, w=0.3, mu=(1, 0, 0)), CFG)
-    np.testing.assert_allclose(h.psi, 0.0, atol=1e-12)

@@ -10,10 +10,10 @@ Table (topics/prediction.md 4.5):
 
 | Method / class / regime | N | ADE@1 | ADE@2 | ADE@3 | FDE@1 | FDE@2 | FDE@3 | minADE@3 | minFDE@3 | miss | NLL | Brier | cut-in rec | FN rate | FA rate | ms/tick |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| with lane graph / 50 objects | 50 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 2.480 |
-| no lane graph (physics only) / 50 objects | 50 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.985 |
+| with lane graph / 50 objects | 50 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 2.450 |
+| no lane graph (physics only) / 50 objects | 50 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0.986 |
 
 | Check | Measured | Pass bar | Outcome |
 |---|---|---|---|
-| prediction p99 for 50 objects, with lane graph (ms per tick, Mac, one process) | 2.58 (p50 2.48) | < 2 | FAILED |
-| prediction p99 for 50 objects, no lane graph (physics only) (ms per tick, Mac, one process) | 1.14 (p50 0.98) | < 2 | PASSED |
+| prediction p99 for 50 objects, with lane graph (ms per tick, Mac, one process) | 2.84 (p50 2.45) | < 2 | FAILED |
+| prediction p99 for 50 objects, no lane graph (physics only) (ms per tick, Mac, one process) | 1.02 (p50 0.99) | < 2 | PASSED |

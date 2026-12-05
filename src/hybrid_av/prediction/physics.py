@@ -112,10 +112,10 @@ def rollout_physics_batch(
     )[m]
     stationary = x[:, 3] < cfg.v_stationary
     v, psi = x[:, 3].copy(), x[:, 4].copy()
-    # a and w are weighted by their model's probability and signal-to-noise (F9): the tracker's raw estimate is noise
-    # when the model that carries it is improbable, and noise extrapolated over 3 s is worse than a straight line
+    # a is weighted by the CA probability and its signal-to-noise (F9): noise extrapolated over 3 s is worse than a straight
+    # line. The same shrinkage on yaw rate was tried and rejected: turn FDE@1 1.252 -> 1.810 m
     a0 = x[:, 6] * mu[:, 1] * x[:, 6] ** 2 / (x[:, 6] ** 2 + P[:, _A, _A] + 1e-12)
-    w0 = x[:, 5] * mu[:, 2] * x[:, 5] ** 2 / (x[:, 5] ** 2 + P[:, _W, _W] + 1e-12)
+    w0 = x[:, 5]
     # the state path does not depend on P, so the Jacobians of all steps are built in one call and only the P recursion loops
     px, py, ppsi, vs, ws, as_ = np.empty((6, steps + 1, n))
     px[0], py[0], ppsi[0] = x[:, 0], x[:, 1], psi

@@ -498,7 +498,9 @@ def prd01(args, cfg, plots) -> dict:
         "checks": cks,
         "cfg": cfg,
         "data": "(a) straight / turn / brake synthetic target (make_scenario), IMM tracker output, 0.3 m box noise + radar; dev seeds 0-29 tune tau, 100-129 hold-out; regimes by scan time (the brake segment has only 1 s of 3 s future inside the 12 s scenario)",
-        "decision": f"tau_a = {best[0]}, tau_psi = {best[1]} (lowest mean FDE@1..3 on turn+brake on dev, subject to straight FDE@1 not above the baseline)",
+        "decision": f"tau_a = {best[0]}, tau_psi = {best[1]} (lowest mean FDE@1..3 on turn+brake on dev, subject to straight FDE@1 not above the baseline). "
+        "Straight FAILS from tracker yaw-rate noise (the oracle-input rows pass). Shrinking the yaw rate by the CTRV probability and its SNR was tried and rejected: "
+        "dev straight 0.482 vs 0.477 but turn FDE@1 1.810 vs 1.252 m (hold-out 1.836 vs 1.283) and PRD-04 pooled 2 s coverage 0.715 vs 0.766",
     }
 
 
