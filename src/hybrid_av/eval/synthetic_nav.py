@@ -48,8 +48,8 @@ def make_run(
     """Drive the polyline `path_xy` (M, 2) at `speed` (M,) per vertex, sampled at 20 Hz.
 
     Noise uses exactly the GraphConfig default sigmas (odometry, wheel, GNSS) so a test checks the graph, not a
-    sigma mismatch; `scale_bias` adds a systematic odometry scale error (0.01 = the 1 % of the plan; the noise
-    alone is zero-mean). `dropouts` are arc-length spans (m) without GNSS. IMU sigmas are continuous-time densities.
+    sigma mismatch; a per-run odometry scale error is drawn with sigma `odom_sigma_trans`, and `scale_bias` adds to it (0.01 = the 1 %
+    of the plan). `dropouts` are arc-length spans (m) without GNSS. IMU sigmas are continuous-time densities.
     """
     rng = np.random.default_rng(seed)
     cfg = GraphConfig(imu_accel_sigma=imu_accel_sigma, imu_gyro_sigma=imu_gyro_sigma, imu_bias_walk=0.0)
@@ -78,12 +78,13 @@ def make_run(
 
     gt_T = [_T(Rotation.from_euler("z", psi[k]).as_matrix(), xyz[k]) for k in range(n)]
     odom = np.zeros((n, 4, 4))
+    scale = 1.0 + scale_bias + rng.normal(0.0, cfg.odom_sigma_trans)  # the graph's scale prior is this sigma
     odom[0] = gt_T[0]
     for k in range(1, n):
         rel = np.linalg.inv(gt_T[k - 1]) @ gt_T[k]
         sr, st = odom_sigmas(cfg, np.linalg.norm(rel[:3, 3]))
         dR = Rotation.from_rotvec(rng.normal(0.0, sr)).as_matrix()
-        odom[k] = _T(rel[:3, :3] @ dR, rel[:3, 3] * (1.0 + scale_bias) + rng.normal(0.0, st))
+        odom[k] = _T(rel[:3, :3] @ dR, rel[:3, 3] * scale + rng.normal(0.0, st))
     wheel = np.linalg.norm(vw, axis=1) + rng.normal(0.0, cfg.wheel_sigma, n)
     gnss = xyz + rng.normal(0.0, cfg.gnss_sigma, (n, 3))
     ok = (np.arange(n) % 2 == 0) & dropout_mask(arc, dropouts)

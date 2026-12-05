@@ -45,20 +45,33 @@ def _dead_reckon(run):
     return np.array([t[:3, 3] for t in T])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="4.17 m vs 3 m bar at 2 s: the 2.5 % odometry scale error is 2.5 sigma per step, the chain is stiff "
-    "and the estimate lags the fixes (2 m after about 4 s; 1.6 m at 0.3 s, peaking near 2 s)",
-)
 def test_gnss_reentry_after_dropout():
-    # no wheel: odometry carries 2.5 % scale error, so 1 km of dropout accumulates about 25 m
-    run = make_run(*_line(1400, speed=20.0), seed=3, scale_bias=0.025, dropouts=[(0.0, 1000.0)])
+    # GNSS present for the first 30 m (too short to learn the scale), then a 1 km dropout: 2.5 % scale error
+    # accumulates about 25 m
+    run = make_run(*_line(1400, speed=20.0), seed=3, scale_bias=0.025, dropouts=[(30.0, 1030.0)])
     est = run_graph(FusionGraph(CFG, None), run, wheel=False)
-    first = int(np.flatnonzero(run.gnss_ok & (run.arc >= 1000))[0])
-    setup = np.linalg.norm(_dead_reckon(run)[first - 1] - run.gt_xyz[first - 1])
-    assert setup > 20.0, setup  # the odometry had drifted about 25 m when the fix returned
+    first = int(np.flatnonzero(run.gnss_ok & (run.arc >= 1030))[0])
+    before = _err(est, run)[first - 1]
+    assert before > 15.0, before  # the causal estimate had drifted when the fix returned
     k2 = int(np.searchsorted(run.t, run.t[first] + 2.0))
     assert _err(est, run)[k2] < 3.0
+
+
+def test_biased_fix_after_dropout_not_gaussian():
+    # odometry and wheel are good, but the returning fixes carry a steady 15 m bias along the heading. Along track
+    # the pose sigma stays under 1 m (the wheel fixes the scale), so the fix is outside the gate: Huber. A 15 m
+    # lateral bias is not testable: after 1 km the gyro-bias heading uncertainty gives about 16 m lateral sigma.
+    run = make_run(*_line(1600, speed=40.0), seed=5, dropouts=[(200.0, 1200.0)])
+    back = run.arc >= 1200
+    run.gnss_xyz[back] += 15.0 * np.stack(
+        [np.cos(run.gt_psi[back]), np.sin(run.gt_psi[back]), 0 * run.gt_psi[back]], 1
+    )
+    est = run_graph(FusionGraph(CFG, None), run)
+    first = int(np.flatnonzero(run.gnss_ok & back)[0])
+    k2 = int(np.searchsorted(run.t, run.t[first] + 2.0))
+    assert _err(est, run)[k2] < 7.5, _err(est, run)[
+        k2
+    ]  # a Gaussian fix would pull it most of the way to 15 m
 
 
 def test_gnss_jump_with_small_covariance_downweighted():
@@ -82,10 +95,11 @@ def test_imu_preintegration_constant_turn():
     assert abs(est[-1].r - 0.2) < 0.02
 
 
-def test_nees_in_bounds():
+@pytest.mark.parametrize("dropout", [(), [(30.0, 1e9)]], ids=["gnss", "dropout"])
+def test_nees_in_bounds(dropout):
     nees = []
     for seed in range(50):
-        run = make_run(*_line(120, speed=15.0), seed=seed)
+        run = make_run(*_line(120, speed=15.0), seed=seed, dropouts=dropout)
         g = FusionGraph(CFG, None)
         est = run_graph(g, run)
         _, P = g.estimate(run.t[-1])

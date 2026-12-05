@@ -19,8 +19,6 @@ _G = 9.81
 # Initial-pose prior (sigma): position m, roll/pitch rad, yaw rad; velocity m/s; bias (accel m/s^2, gyro rad/s).
 _X0_SIGMA = np.array([0.01, 0.01, 0.1, 1.0, 1.0, 1.0])  # gtsam order: rotation (3), translation (3)
 _V0_SIGMA = 10.0
-_AGREE_FIXES = 10
-_AGREE_CHI2 = 7.81  # chi-square 3 dof, 0.95: a fix this close to the estimate counts as agreeing
 _B0_SIGMA = np.array([0.05, 0.05, 0.05, 0.001, 0.001, 0.001])
 
 
@@ -45,6 +43,44 @@ def odom_sigmas(cfg: GraphConfig, dist: float) -> tuple[np.ndarray, np.ndarray]:
     return np.full(3, cfg.odom_sigma_rot * np.sqrt(d)), np.full(3, cfg.odom_sigma_trans * d)
 
 
+def _odom_error(rel):
+    """Error of a relative-pose measurement whose translation carries the scale variable: (rot (3), trans (3)).
+
+    Jacobians by central differences (shortcut: 26 cheap evaluations per linearisation, replace by analytic
+    ones if the 20 Hz online loop of A12 is too slow).
+    """
+    import gtsam
+
+    t_meas = rel.translation()
+
+    def f(x0, x1, sc):
+        pred = x0.between(x1)
+        return np.r_[
+            gtsam.Rot3.Logmap(rel.rotation().between(pred.rotation())), (1 + sc) * pred.translation() - t_meas
+        ]
+
+    def err(_f, vals, H):
+        keys = _f.keys()
+        x0, x1, sc = vals.atPose3(keys[0]), vals.atPose3(keys[1]), float(vals.atVector(keys[2])[0])
+        if H is not None:
+            e = 1e-6
+            for j, x in ((0, x0), (1, x1)):
+                H[j] = np.zeros((6, 6))
+                for i in range(6):
+                    d = np.zeros(6)
+                    d[i] = e
+                    a, b = (
+                        (f(x.retract(d), x1, sc), f(x.retract(-d), x1, sc))
+                        if j == 0
+                        else (f(x0, x.retract(d), sc), f(x0, x.retract(-d), sc))
+                    )
+                    H[j][:, i] = (a - b) / (2 * e)
+            H[2] = ((f(x0, x1, sc + e) - f(x0, x1, sc - e)) / (2 * e)).reshape(6, 1)
+        return f(x0, x1, sc)
+
+    return err
+
+
 def _unwrap(yaw: float, ref: float) -> float:
     return yaw + 2 * np.pi * np.round((ref - yaw) / (2 * np.pi))
 
@@ -56,24 +92,19 @@ class FusionGraph:
         import gtsam
 
         self._gt, self.cfg = gtsam, cfg
+        self._S = gtsam.symbol_shorthand.S(0)
         self._X, self._V, self._B = (
             gtsam.symbol_shorthand.X,
             gtsam.symbol_shorthand.V,
             gtsam.symbol_shorthand.B,
         )
-        prm = gtsam.ISAM2Params()
-        prm.setFactorization("QR")  # Cholesky throws Indeterminant on long GNSS-free chains
-        self._isam = gtsam.ISAM2(prm)
+        self._isam = gtsam.ISAM2()
         self._graph, self._values = gtsam.NonlinearFactorGraph(), gtsam.Values()
         self._times: list[float] = []
         self._psi_ref: list[float] = []
         self._last_meas: list[tuple[np.ndarray, np.ndarray]] = []
         self._imu: list[tuple[float, np.ndarray, np.ndarray]] = []
         self._bias = gtsam.imuBias.ConstantBias()  # latest bias estimate, for the r and ax outputs
-        self._drift_m = (
-            0.0  # path length since GNSS last agreed with the estimate for _AGREE_FIXES fixes in a row
-        )
-        self._agree_run = 0
         p = gtsam.PreintegrationCombinedParams.MakeSharedU(_G)
         p.setAccelerometerCovariance(np.eye(3) * cfg.imu_accel_sigma**2)
         p.setGyroscopeCovariance(np.eye(3) * cfg.imu_gyro_sigma**2)
@@ -106,6 +137,13 @@ class FusionGraph:
             self._graph.add(
                 gtsam.PriorFactorConstantBias(B(0), bias, gtsam.noiseModel.Diagonal.Sigmas(_B0_SIGMA))
             )
+            # constant odometry scale error s (measured translation = (1 + s) * true): P grows linearly with distance
+            self._graph.add(
+                gtsam.PriorFactorVector(
+                    self._S, np.zeros(1), gtsam.noiseModel.Isotropic.Sigma(1, self.cfg.odom_sigma_trans)
+                )
+            )
+            self._values.insert(self._S, np.zeros(1))
             self._values.insert(X(0), pose)
             self._values.insert(V(0), np.zeros(3))
             self._values.insert(B(0), bias)
@@ -140,7 +178,7 @@ class FusionGraph:
             noise = gtsam.noiseModel.Diagonal.Sigmas(np.r_[sr, st])
         else:
             noise = gtsam.noiseModel.Gaussian.Covariance(np.asarray(cov, float))
-        self._graph.add(gtsam.BetweenFactorPose3(X(k - 1), X(k), rel, noise))
+        self._graph.add(gtsam.CustomFactor(noise, [X(k - 1), X(k), self._S], _odom_error(rel)))
         self._graph.add(gtsam.CombinedImuFactor(X(k - 1), V(k - 1), X(k), V(k), B(k - 1), B(k), pim))
         self._values.insert(X(k), pose1)
         self._values.insert(V(k), (pose1.translation() - pose0.translation()) / (t - t0))
@@ -148,7 +186,6 @@ class FusionGraph:
         self._times.append(float(t))
         self._psi_ref.append(_unwrap(float(pose1.rotation().yaw()), self._psi_ref[-1]))
         self._last_meas.append((used[-1][1], used[-1][2]))
-        self._drift_m += dist
 
     def add_imu(self, t: float, accel: np.ndarray, gyro: np.ndarray) -> None:
         self._imu.append((float(t), np.asarray(accel, float), np.asarray(gyro, float)))
@@ -174,11 +211,9 @@ class FusionGraph:
     def add_gnss(self, t: float, xyz: np.ndarray, cov: np.ndarray | None = None) -> None:
         """A position prior on the latest key. Called only while the sensor is present: no fix, no factor.
 
-        The fix is gated on the innovation covariance S = P + R + Q, where P is the pose marginal and Q =
-        (odom_sigma_trans * path length since GNSS last agreed)^2 I: the odometry error that has piled up
-        while GNSS was away (a systematic scale error is not in P, which only grows with the square root of
-        the distance). Inside `gnss_reentry_chi2` the fix is Gaussian (a returning fix after a long dropout),
-        outside it Huber (an isolated jump).
+        The fix is gated on the innovation covariance S = P + R, P the pose marginal (it grows linearly with
+        distance through the odometry scale variable): inside `gnss_reentry_chi2` it is added Gaussian (a fix
+        returning after a long dropout), outside it Huber (an isolated or biased fix).
         """
         gtsam, cfg, k = self._gt, self.cfg, self._need_key()
         xyz = np.asarray(xyz, float)
@@ -188,12 +223,7 @@ class FusionGraph:
         Rb = pose.rotation().matrix()
         P = Rb @ self._isam.marginalCovariance(self._X(k))[3:, 3:] @ Rb.T
         r = xyz - pose.translation()
-        agree = float(r @ np.linalg.solve(P + R, r))
-        q = (cfg.odom_sigma_trans * self._drift_m) ** 2
-        inside = float(r @ np.linalg.solve(P + R + q * np.eye(3), r)) <= cfg.gnss_reentry_chi2
-        self._agree_run = self._agree_run + 1 if agree <= _AGREE_CHI2 else 0
-        if self._agree_run >= _AGREE_FIXES:  # one lucky fix right after a dropout must not end the re-entry
-            self._drift_m = 0.0
+        inside = float(r @ np.linalg.solve(P + R, r)) <= cfg.gnss_reentry_chi2
         base = gtsam.noiseModel.Gaussian.Covariance(R)
         noise = (
             base
