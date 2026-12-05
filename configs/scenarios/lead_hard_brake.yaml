@@ -1,0 +1,9 @@
+# S7: the lead brakes to a stop (ranges are [lo, hi])
+route_length: 400.0
+lane_width: 3.5
+speed: [8.33, 13.89]  # m/s, ego start speed and lead cruise speed
+headway: [1.0, 2.5]  # s, centre to centre at the start
+decel: [6.0, 8.0]  # m/s^2
+brake_t: [3.0, 6.0]  # s
+roughness: [0.0, 0.3]
+time_limit: 60.0

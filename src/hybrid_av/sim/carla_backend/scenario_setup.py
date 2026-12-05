@@ -26,6 +26,7 @@ _BLUEPRINT = {
     ObjectClass.CYCLIST: "vehicle.diamondback.century",
     ObjectClass.PEDESTRIAN: "walker.pedestrian.0001",
 }
+_CONE = "static.prop.constructioncone"  # unverified in 0.9.16 (X7 B1 step 2 checks the real library)
 _WHEEL_FIELDS = (
     "tire_friction", "damping_rate", "max_steer_angle", "radius", "max_brake_torque", "max_handbrake_torque",
     "lat_stiff_max_load", "lat_stiff_value", "long_stiff_value", "position",
@@ -212,9 +213,17 @@ class FrictionController:
 
 # --- scripted actors ------------------------------------------------------------------------------------------
 
-_NO_EGO = EgoState(
-    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
-)  # ActorManager.step ignores the ego (it uses ego_route_s)
+
+def _static_blueprint(bp_lib):
+    """The construction cone, else the first box-shaped `static.prop.*` (found by prefix), with a warning."""
+    try:
+        return bp_lib.find(_CONE)
+    except IndexError:
+        props = sorted((b for b in bp_lib.filter("static.prop.*") if b.id != _CONE), key=lambda b: b.id)
+        if not props:
+            raise
+        warnings.warn(f"{_CONE} missing in this CARLA build: using {props[0].id}", stacklevel=3)
+        return props[0]
 
 
 class ActorDirector:
@@ -225,7 +234,7 @@ class ActorDirector:
         self.world, self.tm, self.sc = world, tm, scenario
         self.actors = [] if actors is None else actors  # pass Session.actors so cleanup destroys everything
         self._mgr = ActorManager(scenario, route, rng)
-        self._kind = {a.id: a for a in scenario.actors if a.kind != "cross_stream"}
+        self._kind = {a.id: a for a in scenario.actors if a.kind not in ("cross_stream", "oncoming_stream")}
         self._spawned: dict[int, object] = {}  # ObjectState id -> carla actor
         self._t = 0.0
         self._lead_speed: dict[int, float] = {}
@@ -242,12 +251,16 @@ class ActorDirector:
         )
         return transform
 
-    def _spawn_one(self, o, cls, try_only=False):
+    def _spawn_one(self, o, cls, try_only=False, kind=""):
         import carla
 
         bp_lib = self.world.get_blueprint_library()
         transform = self._place(o)
-        bp = bp_lib.find(_BLUEPRINT.get(cls, _BLUEPRINT[ObjectClass.CAR]))
+        bp = (
+            _static_blueprint(bp_lib)
+            if kind == "static_obstacle"
+            else bp_lib.find(_BLUEPRINT.get(cls, _BLUEPRINT[ObjectClass.CAR]))
+        )
         if try_only:
             actor = self.world.try_spawn_actor(bp, transform)
         else:
@@ -265,13 +278,13 @@ class ActorDirector:
             self._spawned[o.id] = actor
         return actor
 
-    def spawn(self) -> list:
+    def spawn(self, ego: EgoState) -> list:
         """Spawn lead, parked and pedestrian actors at their initial poses (cross-stream vehicles come in tick)."""
-        for o in self._mgr.step(0.0, 0.0, _NO_EGO, 0.0):
+        for o in self._mgr.step(0.0, 0.0, ego, 0.0):
             a = self._kind.get(o.id)
             if a is None:
                 continue
-            actor = self._spawn_one(o, a.cls)
+            actor = self._spawn_one(o, a.cls, kind=a.kind)
             if actor is None:
                 loc = self._place(o).location
                 if a.kind == "lead":
@@ -297,10 +310,10 @@ class ActorDirector:
                 vehicle, speed * 3.6
             )  # ECC-39: TM takes km/h; LiteSim's lead brake profile is not enforced
 
-    def tick(self, t: float, ego_route_s: float) -> None:
+    def tick(self, t: float, ego_route_s: float, ego: EgoState) -> None:
         import carla
 
-        objs = self._mgr.step(self._t, t - self._t, _NO_EGO, ego_route_s)
+        objs = self._mgr.step(self._t, t - self._t, ego, ego_route_s)
         self._t = t
         live_cross = set()
         for o in objs:
@@ -321,12 +334,20 @@ class ActorDirector:
                 speed = math.hypot(vx, vy)
                 direction = carla.Vector3D(vx / speed, vy / speed, 0.0) if speed > 0 else carla.Vector3D()
                 walker.apply_control(carla.WalkerControl(direction, speed))
+            elif a.kind in ("cut_in", "idm_vehicle"):
+                actor.set_target_velocity(
+                    carla.Vector3D(vx, vy, 0.0)
+                )  # velocity incl. the lateral blend, every tick
             elif a.kind == "lead":
                 p = a.params
                 # LiteSim timing: the hold starts when brake_to is reached, then the lead recovers to cruise
                 t_hold = p["brake_t"] + (p["v_cruise"] - p["brake_to"]) / p["brake_decel"]
                 braking = 0 <= p["brake_t"] <= t < t_hold + p.get("brake_hold", math.inf)
                 self._set_lead_speed(a.id, actor, p["brake_to"] if braking else p["v_cruise"])
+                if (
+                    braking or a.script
+                ):  # ECC-39: the TM does not hold a 6-8 m/s^2 profile, so drive the velocity
+                    actor.set_target_velocity(carla.Vector3D(vx, vy, 0.0))
         for oid in [i for i in self._spawned if i >= _CROSS_ID and i not in live_cross]:
             gone = self._spawned.pop(oid)  # passed the junction
             self.actors.remove(gone)

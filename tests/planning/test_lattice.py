@@ -355,3 +355,13 @@ def test_matches_pythonrobotics_on_shared_scenario(monkeypatch):
 def test_config_is_frozen():
     with pytest.raises(dataclasses.FrozenInstanceError):
         LatticeConfig().dt = 0.2
+
+
+def test_reject_lethal_cell_at_box_side_midpoint():
+    """A cone beside the middle of the car is inside the 4.7 x 1.9 m box: neither the CG nor the corners see it."""
+    p = planner()
+    p.plan(world(v=0.0, costmap=_costmap(20.0, 20.5, 0.5, 1.0)), man(0.0), 0.0)  # contains (20.0, 0.95)
+    still = np.flatnonzero(
+        p.last.x.max(1) < 20.1
+    )  # candidates that stay put: only the box side touches the cell
+    assert (p.last.reason[still] == 0).sum() == 0 and "costmap" in reasons(p)

@@ -1,0 +1,10 @@
+t_aeb: 0.8
+a_thr_factor: 0.65
+d0: 1.0
+sweep_margin: 0.3
+persist_ticks: 2
+brake_factor: 0.95
+a_max: 9.0
+release_speed: 0.3
+release_clear_s: 0.5
+dt: 0.05

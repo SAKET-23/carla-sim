@@ -222,7 +222,7 @@ def _sweep(family, seeds, overrides=None, planner="frenet"):
 )
 def test_stopped_vehicle_free_lane_passes_with_1m_clearance_and_returns_within_40m():
     """P3-E7: 50 development seeds, ExpertPolicy, LiteSim."""
-    rows = _sweep("stopped_vehicle", range(50), {"adjacent": "free"})
+    rows = _sweep("stopped_vehicle", range(50), {"adjacent_lane": "free"})
     bad = [
         (r["seed"], round(r["clearance"], 2), round(r["return_dist"], 1), r["collisions"])
         for r in rows
@@ -234,7 +234,7 @@ def test_stopped_vehicle_free_lane_passes_with_1m_clearance_and_returns_within_4
 @pytest.mark.slow
 def test_stopped_vehicle_blocked_lane_stops_3m_behind():
     """P2-E4: the adjacent lane is blocked: stop >= 3 m behind the car, lateral < 0.2 m."""
-    rows = _sweep("stopped_vehicle", range(50), {"adjacent": "blocked"})
+    rows = _sweep("stopped_vehicle", range(50), {"adjacent_lane": "blocked"})
     bad = [
         (r["seed"], round(r["stop_gap"], 2), round(r["max_lateral"], 2), r["collisions"])
         for r in rows
@@ -307,17 +307,11 @@ def test_overtake_override_only_for_the_object_being_overtaken():
 @pytest.mark.slow
 def test_stopped_vehicle_free_lane_return_does_not_overshoot_the_lane_centre():
     """Seed 7 returned to -1.6 m when the plan start was reset to the measured state in the middle of the return."""
-    r = _episode(("stopped_vehicle", 7, {"adjacent": "free"}, "frenet"))
+    r = _episode(("stopped_vehicle", 7, {"adjacent_lane": "free"}, "frenet"))
     assert r["overshoot"] < 0.3, r["overshoot"]
 
 
 @pytest.mark.slow
-@pytest.mark.xfail(
-    strict=True,
-    reason="seed 7 ends 0.16 m off the lane centre (bar 0.1; 50 seeds: up to 0.32): the plan is never replanned from the "
-    "measured state. Resetting the plan start to it (0.15 m lateral threshold, also gated on heading or on lane keeping) "
-    "fixes the offset but overshoots the return by 0.4-1.6 m, so it was removed. Bar unchanged.",
-)
 def test_stopped_vehicle_free_lane_ends_within_0p1m_of_the_lane_centre():
-    r = _episode(("stopped_vehicle", 7, {"adjacent": "free"}, "frenet"))
+    r = _episode(("stopped_vehicle", 7, {"adjacent_lane": "free"}, "frenet"))
     assert abs(r["final_y"]) < 0.1, r["final_y"]

@@ -1,0 +1,19 @@
+size_xyz: [80.0, 80.0, 6.4]
+res: 0.2
+origin_z: -1.6
+l_occ: 0.85
+l_free: -0.4
+l_min: -2.0
+l_max: 3.5
+decay: 0.98
+occ_threshold: 0.4
+unknown_band: 0.2
+z_ground_offset: 0.0
+voxel_downsample: 0.2
+h_lo: 0.3
+h_hi: 2.2
+r_inscribed: 1.0
+r_inflate: 1.5
+k: 3.0
+v_min: 0.75
+static_tags: [3, 4, 5, 6, 7, 8, 9, 20, 26, 28]  # building wall fence pole light sign vegetation static bridge guardrail; confirm against the X0 B3 bag tags

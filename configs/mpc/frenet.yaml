@@ -18,8 +18,8 @@ w_slack_obstacle: 100000.0
 max_obstacles: 8
 obstacle_margin: 1.0
 max_iter: 4000
-eps_abs: 0.0001
-eps_rel: 0.0001
+eps_abs: 0.00001  # F16: at 1e-4 OSQP leaves a 0.16 m lateral offset after an overtake (the ~0.01 rad correction is below its tolerance)
+eps_rel: 0.00001
 time_limit: 0.0
 cold_start_time_factor: 4.0
 obstacle_rows: spec

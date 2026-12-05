@@ -13,10 +13,16 @@ from hybrid_av.config import (
     make_run_dir,
     seed_everything,
 )
+from hybrid_av.mapping.config import MappingConfig
 from hybrid_av.mpc.controller import MPCConfig
+from hybrid_av.mpc.nmpc import NMPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
+from hybrid_av.prediction.blend import PredictionConfig
 from hybrid_av.rl.ppo import PPOConfig
 from hybrid_av.rl.reward import RewardConfig
+from hybrid_av.safety.aeb import AebConfig
+from hybrid_av.safety.fallback import FallbackConfig
+from hybrid_av.tracking.imm import ImmConfig
 from hybrid_av.tracking.tracker import TrackerConfig
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
@@ -36,11 +42,17 @@ REGISTRY: list[tuple[type, str]] = [
     (VehicleParams, "configs/vehicle/default.yaml"),
     (LongitudinalMap, "configs/vehicle/longitudinal_default.yaml"),
     (MPCConfig, "configs/mpc/default.yaml"),
+    (NMPCConfig, "configs/mpc/nmpc.yaml"),
     (ReferenceConfig, "configs/reference/default.yaml"),
     (RewardConfig, "configs/reward/default.yaml"),
     (PPOConfig, "configs/ppo/litesim_nominal.yaml"),
     (TrackerConfig, "configs/tracking/default.yaml"),
     (WeightSpaceConfig, "configs/weightspace/default.yaml"),
+    (ImmConfig, "configs/tracking/imm.yaml"),
+    (PredictionConfig, "configs/prediction/default.yaml"),
+    (MappingConfig, "configs/mapping.yaml"),
+    (FallbackConfig, "configs/safety/fallback.yaml"),
+    (AebConfig, "configs/safety/aeb.yaml"),
 ]
 
 

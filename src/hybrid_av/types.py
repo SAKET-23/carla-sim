@@ -60,6 +60,18 @@ class ObjectState:
 
 
 @dataclass(frozen=True, slots=True)
+class TrackDetail:
+    """Tracker internals for prediction: 7-state [x, y, z, v, psi, psi_dot, a], covariance, model probabilities."""
+
+    obj: ObjectState
+    x: np.ndarray  # (7,)
+    P: np.ndarray  # (7, 7)
+    mu: np.ndarray  # (3,) over [CV, CA, CTRV]
+    score: float
+    coasting: bool
+
+
+@dataclass(frozen=True, slots=True)
 class TrafficContext:
     light_state: TrafficLightState
     dist_to_stop_line: float  # m along route to the stop line governing the light; inf if none
@@ -189,7 +201,12 @@ class Hypothesis:
     x: np.ndarray  # (31,) at 0.1 s
     y: np.ndarray
     psi: np.ndarray
-    radius: np.ndarray  # (31,) inflation from covariance, m
+    radius: (
+        np.ndarray
+    )  # (31,) inflation from covariance, m; the along-heading semi-axis when radius_across is set
+    radius_across: np.ndarray | None = (
+        None  # (31,) across-heading semi-axis of the 90 % ellipse; None: circle
+    )
 
 
 @dataclass(frozen=True, slots=True)

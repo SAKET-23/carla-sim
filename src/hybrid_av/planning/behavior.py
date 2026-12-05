@@ -79,6 +79,9 @@ class BehaviorConfig:
     trigger_min: float = 15.0
     return_m: float = 30.0  # free road wanted past the obstacle
     return_gap: float = 5.0  # m clear of the obstacle before returning
+    row_gap: float = (
+        10.0  # m: static objects this close behind each other in one lane form one row, passed as a whole
+    )
     v_pass_min: float = 5.0
     mrm_decel: float = 3.0
     mrm_mu_frac: float = 0.7
@@ -405,15 +408,25 @@ class BehaviorPlanner:
         return ld if ld is not None and ld.v < max_v and ld.gap <= trig else None
 
     def _passed(self, c, route: Route, ob) -> bool:
-        """Ego is `return_gap` clear of the obstacle `ob` (tracked by id), or the obstacle is gone."""
-        for p in c.w.predictions:
-            if p.track_id == ob.id:
-                ps = _track(p, route)[0]
-                return (
-                    route.project(c.w.ego.x, c.w.ego.y).s
-                    > ps + (p.size[0] + self.cfg.ego_length) / 2 + self.cfg.return_gap
-                )
-        return True
+        """Ego is `return_gap` clear of the obstacle `ob` (tracked by id) and of the row of static objects it belongs to
+        (`self._d["row"]` holds their ids), or the obstacle is gone."""
+        tracks = {p.track_id: (p, _track(p, route)) for p in c.w.predictions}
+        if ob.id not in tracks:
+            return True
+        p0, (s0, lat0, _, _) = tracks[ob.id]
+        row, end = {ob.id}, s0 + p0.size[0] / 2
+        for i, (p, (s, lat, v, _)) in sorted(tracks.items(), key=lambda kv: kv[1][1][0]):
+            if (
+                i != ob.id
+                and abs(v) < self.cfg.static_speed
+                and abs(lat - lat0) < max(p0.size[1], p.size[1])
+                and s - p.size[0] / 2 <= end + self.cfg.row_gap
+                and s + p.size[0] / 2 > s0
+            ):
+                row.add(i)
+                end = max(end, s + p.size[0] / 2)
+        self._d["row"] = row
+        return route.project(c.w.ego.x, c.w.ego.y).s > end + self.cfg.ego_length / 2 + self.cfg.return_gap
 
     def _bypass(self, c):
         cfg, d = self.cfg, self._d

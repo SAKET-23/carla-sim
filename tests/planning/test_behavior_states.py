@@ -217,6 +217,18 @@ def test_overtake_returns_to_original_lane():
     assert step(p, back, 3.5).state == "LANE_FOLLOW"  # back in the original lane
 
 
+def test_overtake_stays_out_until_clear_of_the_whole_row_of_obstacles():
+    """A row of cones: clear of the first one is not clear of the row (the car would return into the next cone)."""
+    cones = [stopped(), stopped(172.0, tid=8)]
+    p = bp()
+    assert step(p, world(x=140.0, v=8.0, preds=cones), 0.0).target_lane == LANE[0]
+    past_first = world(k=0, x=175.0, v=8.0, preds=cones, lane=LANE[0])
+    assert step(p, past_first, 2.0).target_lane == LANE[0]  # cone 8 is 3 m behind the front bumper only
+    assert 8 in p._d["row"]
+    past_all = world(k=0, x=190.0, v=8.0, preds=cones, lane=LANE[0])
+    assert step(p, past_all, 3.0).target_lane == LANE[1]
+
+
 # --- YIELD, UNPROTECTED_TURN ---
 def crossing(arrive_s, tid=3):
     """Car crossing the route (heading -y) at x = 135 that is in the conflict band `arrive_s` after now."""

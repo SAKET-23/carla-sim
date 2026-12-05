@@ -1,0 +1,45 @@
+{
+ "n_states": 200,
+ "checks": [
+  {
+   "name": "max Jacobian error cv",
+   "value": 3.2920236364163554e-09,
+   "bar": "< 1e-6",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "max Jacobian error ca",
+   "value": 3.369026991862828e-09,
+   "bar": "< 1e-6",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "max Jacobian error ctrv",
+   "value": 3.4179876048507717e-09,
+   "bar": "< 1e-6",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "max Jacobian error radar",
+   "value": 1.5583245804862145e-09,
+   "bar": "< 1e-6",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "CTRV limit psi_dot -> 0 equals CV (max abs diff, w in 1e-9..1.1e-6)",
+   "value": 1.099999997755674e-07,
+   "bar": "< 1e-6",
+   "outcome": "PASSED",
+   "note": ""
+  }
+ ],
+ "data": "(a) random states",
+ "exp": "TRK-01",
+ "title": "Jacobians and CTRV limit",
+ "bar": "Jacobian error < 1e-6; CTRV limit continuous",
+ "verdict": "pass"
+}

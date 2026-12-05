@@ -1,0 +1,12 @@
+# UNVERIFIED: not built (Docker was down when written). Option and target names from memory; confirm against GTSAM 4.2 CMake.
+FROM carla-sim-ros-dev:latest
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    cmake build-essential libboost-all-dev libeigen3-dev python3-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN /opt/venv/bin/python -m pip install pyparsing
+RUN git clone --depth 1 --branch 4.2 https://github.com/borglab/gtsam /tmp/gtsam \
+    && mkdir /tmp/gtsam/build && cd /tmp/gtsam/build \
+    && cmake -DGTSAM_BUILD_PYTHON=ON -DGTSAM_PYTHON_VERSION=3.10 -DGTSAM_BUILD_TESTS=OFF \
+       -DGTSAM_BUILD_EXAMPLES_ALWAYS=OFF -DGTSAM_BUILD_WITH_MARCH_NATIVE=OFF -DGTSAM_WITH_TBB=OFF .. \
+    && make -j4 python-install \
+    && rm -rf /tmp/gtsam

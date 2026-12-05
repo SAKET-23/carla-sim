@@ -1,0 +1,9 @@
+q_v: 0.3
+q_psi: 0.9
+q_jerk: 1.0
+q_psidd: 0.09
+q_frozen: 0.0001
+pi_diag: 0.95
+pi_off: 0.025
+dt_ref: 0.05
+v_min: 0.5
