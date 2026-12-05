@@ -76,14 +76,13 @@ def test_segmentation_trt_matches_torch():
     _record("segmentation", {"agreement": float(np.mean(agree)), **_latency(trt, first)})
 
 
-def test_detection_trt_matches_torch():
+def _detection_parity(cfg: dict, root: Path, key: str) -> None:
     from hybrid_av.perception import detection_torch, detection_trt
 
-    cfg = _cfg("detection3d.yaml")
     ref, trt = detection_torch.build(cfg), detection_trt.build(cfg)
     ious, dscore, n_ref, first = [], [], 0, None
-    for i in _ids(DET):
-        pts = np.load(DET / "points" / f"{i}.npy")
+    for i in _ids(root):
+        pts = np.load(root / "points" / f"{i}.npy")
         first = pts if first is None else first
         a, b = ref(pts), trt(pts)
         n_ref += len(a)
@@ -98,6 +97,25 @@ def test_detection_trt_matches_torch():
     assert np.mean(ious) >= 0.95, f"mean matched IoU {np.mean(ious):.3f}"
     assert max(dscore) < 0.05, f"max score diff {max(dscore):.3f}"
     _record(
-        "detection",
+        key,
         {"mean_iou": float(np.mean(ious)), "max_score_diff": float(max(dscore)), **_latency(trt, first)},
+    )
+
+
+def test_detection_trt_matches_torch():
+    _detection_parity(_cfg("detection3d.yaml"), DET, "detection")
+
+
+def test_detection_trt_matches_torch_painted_width(extra_channels: int = 9):
+    """The 19-channel (10 + 9 paint) engine against the widened torch checkpoint, on the painted root."""
+    ckpt = Path(os.environ.get("PAINTED_CKPT", "/workspace/models/checkpoints/pointpillars_painted.pth"))
+    if not ckpt.exists():
+        pytest.skip(f"{ckpt} missing")
+    cfg = _cfg("detection3d.yaml")
+    cfg["pillars"] = {**cfg["pillars"], "extra_channels": extra_channels}
+    cfg["checkpoint"] = str(ckpt)
+    for k in ("onnx", "engine"):
+        cfg[k] = cfg[k].replace("pointpillars.", "pointpillars_painted.")
+    _detection_parity(
+        cfg, Path(os.environ.get("DET_PAINTED_DATA", "/workspace/datasets/det_scores")), "detection_painted"
     )
