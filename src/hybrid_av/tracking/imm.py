@@ -124,6 +124,7 @@ class ImmConfig:
     q_jerk: float = 1.0  # (m/s^2)^2/s
     q_psidd: float = 0.09  # (rad/s^2)^2/s
     q_frozen: float = 1e-4  # variance per step
+    q_nest: float = 0.0  # share of the CV noise (q_v, q_psi) that CA and CTRV also carry, so the nested models never score a straight better
     pi_diag: float = 0.95
     pi_off: float = 0.025
     dt_ref: float = 0.05
@@ -249,10 +250,13 @@ def _noise(noise, frozen, q_frozen):
 def imm_predict_batch(x, P, mu, dt: float, cfg: ImmConfig):
     """Predict N IMM tracks at once (x (N, 3, 7), P (N, 3, 7, 7), mu (N, 3)); same maths as imm_predict."""
     m, Pm, c = imm_mix_batch(x, P, mu, pi_at(cfg, dt))
+    cv_noise = {(_V, _V): cfg.q_v * dt, (_PSI, _PSI): cfg.q_psi * dt}
+    nest = {k: cfg.q_nest * v for k, v in cv_noise.items()}
+    add = lambda q: {k: q.get(k, 0.0) + nest.get(k, 0.0) for k in q.keys() | nest.keys()}
     specs = [
-        ("cv", {(_V, _V): cfg.q_v * dt, (_PSI, _PSI): cfg.q_psi * dt}, (_W, _A)),
-        ("ca", _block(cfg.q_jerk, dt, _V, _A), (_W,)),
-        ("ctrv", _block(cfg.q_psidd, dt, _PSI, _W), (_A,)),
+        ("cv", cv_noise, (_W, _A)),
+        ("ca", add(_block(cfg.q_jerk, dt, _V, _A)), (_W,)),
+        ("ctrv", add(_block(cfg.q_psidd, dt, _PSI, _W)), (_A,)),
     ]
     xs, Ps = zip(
         *(

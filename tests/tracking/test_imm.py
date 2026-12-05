@@ -131,3 +131,19 @@ def test_predict_batch_matches_per_model_functions():
             np.testing.assert_allclose(bx[n, j], ex, atol=1e-9)
             np.testing.assert_allclose(bP[n, j], eP, atol=1e-8)
         np.testing.assert_allclose(bmu[n], m.mu, atol=1e-12)
+
+
+def test_nested_noise_gives_ca_and_ctrv_the_cv_noise():
+    import dataclasses
+
+    from hybrid_av.tracking.imm import _PSI, _V, imm_predict_batch
+
+    x, P, mu, dt = np.zeros((1, 3, 7)), np.tile(np.eye(7), (1, 3, 1, 1)), np.full((1, 3), 1 / 3), 0.05
+    base = ImmConfig()
+    _, P0, _ = imm_predict_batch(x, P, mu, dt, base)
+    _, P1, _ = imm_predict_batch(x, P, mu, dt, dataclasses.replace(base, q_nest=1.0))
+    np.testing.assert_allclose(P1[0, 0], P0[0, 0])  # CV unchanged
+    np.testing.assert_allclose(P1[0, 1, _V, _V] - P0[0, 1, _V, _V], base.q_v * dt)
+    np.testing.assert_allclose(P1[0, 1, _PSI, _PSI] - P0[0, 1, _PSI, _PSI], base.q_psi * dt)
+    np.testing.assert_allclose(P1[0, 2, _V, _V] - P0[0, 2, _V, _V], base.q_v * dt)
+    np.testing.assert_allclose(P1[0, 2, _PSI, _PSI] - P0[0, 2, _PSI, _PSI], base.q_psi * dt)
