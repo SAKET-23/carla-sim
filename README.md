@@ -94,6 +94,37 @@ Trained by behaviour cloning plus DAgger from the MPC expert.
 
 The wet curve keeps a driving score of 100 because the MPC shield prevents a crash. The run still counts as a failure, because the car exceeds the grip limit.
 
+### 4.3 Held-out benchmark (seeds 100000-100049, run once)
+
+Run once on tag `bench-litesim-20261205` (ledger: `results/heldout_ledger.jsonl`); 50 episodes per cell, bootstrap 95 % CIs, numbers as measured, nothing tuned afterwards. The in-sample (development seeds) numbers are in 4.1 and in `results/litesim/m6/README.md`; the two are never merged into one column. M6a/M6b are the PPO fine-tune baselines; both families of M6 fine-tunes FAILED (`results/litesim/m6/d1_diagnosis.md`) and are listed as negative baselines. Collisions are all collisions, not at-fault. Full table: `results/litesim/heldout/report.md`; `retention.json`: edited_wet / base_policy nominal driving score = 1.000.
+
+| method | family | driving score | completion | collisions (total) | off-road frac |
+|---|---|---|---|---|---|
+| base_policy | merge_deadlock | 49.8 [44.1, 56.2] | 0.505 [0.446, 0.564] | 0 | 0.000 [0.000, 0.000] |
+| base_policy | nominal | 100.0 [100.0, 100.0] | 1.000 [1.000, 1.000] | 0 | 0.000 [0.000, 0.000] |
+| base_policy | wet_curve | 97.1 [96.4, 97.8] | 1.000 [1.000, 1.000] | 0 | 0.600 [0.460, 0.740] |
+| edited_wet | merge_deadlock | 49.8 [44.1, 56.2] | 0.505 [0.446, 0.564] | 0 | 0.000 [0.000, 0.000] |
+| edited_wet | nominal | 100.0 [100.0, 100.0] | 1.000 [1.000, 1.000] | 0 | 0.000 [0.000, 0.000] |
+| edited_wet | wet_curve | 100.0 [100.0, 100.0] | 1.000 [1.000, 1.000] | 0 | 0.000 [0.000, 0.000] |
+| expert | merge_deadlock | 46.3 [41.8, 51.3] | 0.465 [0.418, 0.513] | 0 | 0.000 [0.000, 0.000] |
+| expert | nominal | 100.0 [100.0, 100.0] | 1.000 [1.000, 1.000] | 0 | 0.000 [0.000, 0.000] |
+| expert | wet_curve | 96.0 [95.0, 97.0] | 1.000 [1.000, 1.000] | 0 | 0.600 [0.460, 0.740] |
+| mpc_only | merge_deadlock | 70.3 [60.0, 80.6] | 0.777 [0.700, 0.855] | 20 | 0.160 [0.060, 0.260] |
+| mpc_only | nominal | 90.4 [83.3, 96.3] | 0.937 [0.877, 0.986] | 4 | 0.140 [0.060, 0.240] |
+| mpc_only | wet_curve | 96.0 [95.0, 97.0] | 1.000 [1.000, 1.000] | 0 | 0.600 [0.460, 0.740] |
+| m6a_wet (M6, FAILED) | merge_deadlock | 45.5 [38.2, 53.5] | 0.545 [0.486, 0.613] | 24 | 0.020 [0.000, 0.060] |
+| m6a_wet (M6, FAILED) | nominal | 94.0 [87.9, 98.6] | 0.954 [0.907, 0.990] | 4 | 0.000 [0.000, 0.000] |
+| m6a_wet (M6, FAILED) | wet_curve | 98.3 [97.7, 98.8] | 1.000 [1.000, 1.000] | 0 | 0.440 [0.300, 0.580] |
+| m6b_wet (M6, FAILED) | merge_deadlock | 37.1 [36.5, 37.8] | 0.384 [0.370, 0.410] | 0 | 0.020 [0.000, 0.060] |
+| m6b_wet (M6, FAILED) | nominal | 38.7 [31.0, 46.8] | 0.845 [0.773, 0.910] | 7 | 0.760 [0.640, 0.880] |
+| m6b_wet (M6, FAILED) | wet_curve | 28.9 [27.4, 30.5] | 1.000 [1.000, 1.000] | 0 | 1.000 [1.000, 1.000] |
+| m6a_merge (M6, FAILED) | merge_deadlock | 40.0 [38.4, 42.7] | 0.403 [0.390, 0.428] | 0 | 0.000 [0.000, 0.000] |
+| m6a_merge (M6, FAILED) | nominal | 77.6 [67.8, 87.0] | 0.823 [0.740, 0.901] | 12 | 0.000 [0.000, 0.000] |
+| m6a_merge (M6, FAILED) | wet_curve | 96.4 [95.1, 97.6] | 1.000 [1.000, 1.000] | 0 | 0.540 [0.400, 0.680] |
+| m6b_merge (M6, FAILED) | merge_deadlock | 28.5 [26.4, 30.6] | 0.743 [0.664, 0.820] | 20 | 1.000 [1.000, 1.000] |
+| m6b_merge (M6, FAILED) | nominal | 8.7 [7.4, 10.1] | 0.930 [0.882, 0.971] | 3 | 1.000 [1.000, 1.000] |
+| m6b_merge (M6, FAILED) | wet_curve | 14.7 [14.6, 14.9] | 1.000 [1.000, 1.000] | 0 | 1.000 [1.000, 1.000] |
+
 ### 4.2 Weight-space edits
 
 | Scenario | Editor | Result |
