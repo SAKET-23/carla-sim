@@ -315,3 +315,8 @@ def test_stopped_vehicle_free_lane_return_does_not_overshoot_the_lane_centre():
 def test_stopped_vehicle_free_lane_ends_within_0p1m_of_the_lane_centre():
     r = _episode(("stopped_vehicle", 7, {"adjacent_lane": "free"}, "frenet"))
     assert abs(r["final_y"]) < 0.1, r["final_y"]
+
+
+def test_frenet_config_pins_terminal_stop_on():
+    """D10: ON prevented a collision in the parked-car harness at mu 1.0 for 0.0001% route-completion cost on nominal."""
+    assert load_dataclass(MPCConfig, ROOT / "configs/mpc/frenet.yaml").terminal_stop is True
