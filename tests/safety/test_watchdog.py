@@ -75,3 +75,14 @@ def test_config_lists_critical_nodes():
     crit = {"localization_node", "mpc_node", "planner_node", "detection_node", "tracker_node"}
     assert crit <= {n for n, s in specs.items() if s.critical}
     assert all(20 / s.period_ticks >= 10 for s in specs.values() if s.node in crit)
+
+
+def test_never_started_node_dead_after_grace_ok_before():
+    wd = Watchdog([SPEC], startup_grace_ticks=10)
+    for k in range(10):
+        wd.on_tick_released(k)
+    assert wd.states() == {"n": "OK"}
+    wd.on_tick_released(10)
+    assert wd.states() == {"n": "DEAD"}
+    wd.on_output("n", 11)
+    assert wd.states() == {"n": "OK"}

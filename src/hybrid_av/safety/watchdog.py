@@ -10,6 +10,9 @@ import yaml
 
 State = Literal["OK", "DEGRADED", "DEAD"]
 _WINDOW, _SLOW_REPORTS, _DEAD_MISSES = 10, 3, 3
+STARTUP_GRACE_TICKS = (
+    100  # 5 s at 20 Hz: the spec gives none; covers model-loading nodes (segmentation, detection)
+)
 
 
 @dataclass(frozen=True)
@@ -32,8 +35,9 @@ class _Node:
 
 
 class Watchdog:
-    def __init__(self, specs: Sequence[NodeSpec]) -> None:
+    def __init__(self, specs: Sequence[NodeSpec], startup_grace_ticks: int = STARTUP_GRACE_TICKS) -> None:
         self._nodes = {s.node: _Node(s) for s in specs}
+        self._grace, self._first = startup_grace_ticks, None
 
     def on_output(self, node: str, tick: int) -> None:
         n = self._nodes[node]
@@ -41,13 +45,17 @@ class Watchdog:
         n.missed = 0
 
     def on_health(self, node: str, compute_ms: float, deadline_misses: int) -> None:
-        n = self._nodes[node]  # deadline_misses is cumulative; the window counts reports over the deadline
+        n = self._nodes[
+            node
+        ]  # spec: compute_ms > deadline in 3 of the last 10 reports; deadline_misses (cumulative) is unused
         n.slow.append(compute_ms > n.spec.deadline_ms)
 
     def on_tick_released(self, tick: int) -> None:
+        self._first = tick if self._first is None else self._first
         for n in self._nodes.values():
-            # shortcut: a node is judged only after its first output (slow starters are not DEAD), upgrade if a never-started node must alarm
-            if n.last_output is not None and tick % n.spec.period_ticks == 0 and n.last_output < tick:
+            if n.last_output is None:  # never reported: DEAD once the startup grace has passed
+                n.missed = _DEAD_MISSES if tick - self._first >= self._grace else 0
+            elif tick % n.spec.period_ticks == 0 and n.last_output < tick:
                 n.missed += 1
 
     def states(self) -> dict[str, State]:
