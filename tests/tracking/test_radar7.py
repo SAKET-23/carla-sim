@@ -1,12 +1,19 @@
 import math
 
 import numpy as np
+import pytest
 
 from hybrid_av.eval.synthetic_targets import FRONT
-from hybrid_av.geometry import world_to_base
+from hybrid_av.geometry import base_to_world, world_to_base
 from hybrid_av.perception.base import Box3D, RadarDetection
 from hybrid_av.tracking import tracker as tracker_mod
-from hybrid_av.tracking.radar import radar_h7, radar_jacobian7, sensor_velocity_base
+from hybrid_av.tracking.radar import (
+    compensated_range_rate,
+    radar_ego_jacobian,
+    radar_h7,
+    radar_jacobian7,
+    sensor_velocity_base,
+)
 from hybrid_av.tracking.tracker import Tracker, TrackerConfig
 from hybrid_av.types import EgoState, ObjectClass
 from tests.tracking import make_cv_reference
@@ -114,3 +121,36 @@ def test_radar_track_at_sensor_skipped():
 def test_radar_cv_path_unchanged():
     d = np.load(make_cv_reference.PATH)
     np.testing.assert_allclose(make_cv_reference.replay(d, True), d["cv_radar_on"], rtol=0, atol=1e-12)
+
+
+def test_radar_ego_jacobian_matches_finite_differences():
+    """Residual (compensated rate - predicted rate) against ego (x, y, psi, r), mount offset and turning ego."""
+    import dataclasses
+
+    x = np.array([30.0, 12.0, 0.0, 9.0, 0.7, 0.0, 0.0])
+    ego = EgoState(0.0, 1.0, -2.0, 0.4, 10.0, 0.3, 0.25)
+    ext = dataclasses.replace(FRONT, y=0.8, yaw=0.2)
+    det = RadarDetection(31.0, 0.35, 0.0, -2.0, "front")
+
+    def resid(e):
+        sw = base_to_world(np.array([[ext.x, ext.y]]), e)[0]
+        return compensated_range_rate(det, ext, e) - radar_h7(x, sw)
+
+    sw0 = base_to_world(np.array([[ext.x, ext.y]]), ego)[0]
+    J = radar_ego_jacobian(radar_jacobian7(x, sw0), ext, det, ego)
+    assert J.shape == (1, 4)
+    for i, f in enumerate(("x", "y", "psi", "r")):
+        h = 1e-6
+        up, dn = (dataclasses.replace(ego, **{f: getattr(ego, f) + s * h}) for s in (1, -1))
+        assert J[0, i] == pytest.approx((resid(up) - resid(dn)) / (2 * h), abs=1e-6)
+    assert abs(J[0, 2]) > 1e-3 and abs(J[0, 3]) > 1e-3
+
+
+def test_radar_ego_cov_heading_term_inflates_R():
+    dv = []
+    for var in (0.0, 0.25):
+        tr, t = _moving_tracker()
+        v0 = tr.track_details()[0].x[3]
+        tr.update_radar(t, [_det(tr, offset=0.8)], EGO0, np.diag([0.0, 0.0, var, 0.0]))
+        dv.append(abs(tr.track_details()[0].x[3] - v0))
+    assert dv[1] < dv[0]
