@@ -72,6 +72,14 @@ def test_sequences_schema():
     scn = {n for n in by if n.startswith("scn_")}
     assert scn == {f"scn_{s}_{i}" for s in ("nominal", "wet_curve", "merge_deadlock") for i in (0, 1)}
     assert all(by[n]["rig"] == "v1" for n in scn)
+    d = by["x4_depth_street"]  # X4 A17: the stereo + depth-camera street for the TSDF experiments
+    assert (d["town"], d["rig"], d["max_ticks"], d["bg"]) == (
+        "Town10HD_Opt",
+        "v2",
+        300,
+        {"vehicles": 0, "walkers": 0},
+    )
+    assert set(d["rig_groups"]) == {"base", "stereo"}
     assert not any(n.startswith("fleet") for n in by)  # fleet runs belong to X3
 
 
