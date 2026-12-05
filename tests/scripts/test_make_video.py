@@ -336,3 +336,18 @@ def test_make_video_bev_cli_writes_frames(tmp_path, monkeypatch):
     mv.main(["--bev", str(tmp_path / "run.npz"), "--out", str(tmp_path / "o.mp4")])
     assert len(calls) == 1 and calls[0][0] == mv.FFMPEG and calls[0][-1] == str(tmp_path / "o.mp4")
     assert isinstance(cm, Costmap)
+
+
+@pytest.mark.skipif(not Path(mv.FFMPEG).exists(), reason="no ffmpeg")
+def test_litesim_cli_supervisor_log_draws_hud(tmp_path):
+    np.savez(tmp_path / "trace.npz", **_lite_trace(40))
+    row = {"state": "TOR", "cause": "camera_lost", "tor_remaining": 7.3, "speed_scale": 0.8, "headway_scale": 1.0,
+           "mrm_variant": "", "hazard_lights": False, "behavior": "FOLLOW", "aeb": False}  # fmt: skip
+    log = tmp_path / "sup.jsonl"
+    log.write_text("\n".join(json.dumps(row) for _ in range(20)))
+    png = tmp_path / "last.png"
+    mv.main(["--litesim", str(tmp_path / "trace.npz"), "--out", str(tmp_path / "o.mp4"),
+             "--supervisor-log", str(log), "--last-png", str(png)])  # fmt: skip
+    img = Image.open(png)
+    assert img.size == (720, 1008)
+    assert np.asarray(img)[720:].any()  # HUD strip is not blank

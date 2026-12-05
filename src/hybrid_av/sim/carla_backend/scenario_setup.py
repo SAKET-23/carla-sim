@@ -26,6 +26,7 @@ _BLUEPRINT = {
     ObjectClass.CYCLIST: "vehicle.diamondback.century",
     ObjectClass.PEDESTRIAN: "walker.pedestrian.0001",
 }
+_CONE = "static.prop.constructioncone"  # unverified in 0.9.16 (X7 B1 step 2 checks the real library)
 _WHEEL_FIELDS = (
     "tire_friction", "damping_rate", "max_steer_angle", "radius", "max_brake_torque", "max_handbrake_torque",
     "lat_stiff_max_load", "lat_stiff_value", "long_stiff_value", "position",
@@ -213,6 +214,18 @@ class FrictionController:
 # --- scripted actors ------------------------------------------------------------------------------------------
 
 
+def _static_blueprint(bp_lib):
+    """The construction cone, else the first box-shaped `static.prop.*` (found by prefix), with a warning."""
+    try:
+        return bp_lib.find(_CONE)
+    except IndexError:
+        props = sorted((b for b in bp_lib.filter("static.prop.*") if b.id != _CONE), key=lambda b: b.id)
+        if not props:
+            raise
+        warnings.warn(f"{_CONE} missing in this CARLA build: using {props[0].id}", stacklevel=3)
+        return props[0]
+
+
 class ActorDirector:
     """Places and drives the scenario's non-ego actors. Poses and gap schedules come from LiteSim's ActorManager,
     so cross traffic has exactly LiteSim's gap distribution (scenarios.md §3)."""
@@ -238,12 +251,16 @@ class ActorDirector:
         )
         return transform
 
-    def _spawn_one(self, o, cls, try_only=False):
+    def _spawn_one(self, o, cls, try_only=False, kind=""):
         import carla
 
         bp_lib = self.world.get_blueprint_library()
         transform = self._place(o)
-        bp = bp_lib.find(_BLUEPRINT.get(cls, _BLUEPRINT[ObjectClass.CAR]))
+        bp = (
+            _static_blueprint(bp_lib)
+            if kind == "static_obstacle"
+            else bp_lib.find(_BLUEPRINT.get(cls, _BLUEPRINT[ObjectClass.CAR]))
+        )
         if try_only:
             actor = self.world.try_spawn_actor(bp, transform)
         else:
@@ -267,7 +284,7 @@ class ActorDirector:
             a = self._kind.get(o.id)
             if a is None:
                 continue
-            actor = self._spawn_one(o, a.cls)
+            actor = self._spawn_one(o, a.cls, kind=a.kind)
             if actor is None:
                 loc = self._place(o).location
                 if a.kind == "lead":
@@ -317,7 +334,7 @@ class ActorDirector:
                 speed = math.hypot(vx, vy)
                 direction = carla.Vector3D(vx / speed, vy / speed, 0.0) if speed > 0 else carla.Vector3D()
                 walker.apply_control(carla.WalkerControl(direction, speed))
-            elif a.kind == "cut_in":
+            elif a.kind in ("cut_in", "idm_vehicle"):
                 actor.set_target_velocity(
                     carla.Vector3D(vx, vy, 0.0)
                 )  # velocity incl. the lateral blend, every tick
