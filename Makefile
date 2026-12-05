@@ -12,7 +12,7 @@ litesim-bench:
 report:
 	uv run python scripts/make_final_report.py --litesim results/final/litesim --carla results/final/carla --out results/final/report
 readme:
-	@echo "needs X8 A6 (scripts/render_readme_results.py)"; exit 1
+	uv run python scripts/render_readme_results.py
 repro-check:
 	uv run python scripts/check_repro.py all
 carla-bench:
