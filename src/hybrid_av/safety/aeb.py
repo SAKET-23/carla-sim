@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from hybrid_av.planning.route import Route
 from hybrid_av.types import EgoState, ObjectState
 from hybrid_av.vehicle.actuation import LongitudinalMap, brake_for
 
@@ -15,9 +16,6 @@ G = 9.81
 EGO_FRONT_M = (
     1.7  # CG to front bumper (VehicleParams.a + 0.5); shortcut: default ego box, upgrade for other vehicles
 )
-_ARC_SIN = math.sin(
-    0.5
-)  # steering is not held past ~28 deg of turn: a car far off a long arc is not in the path
 _LM = LongitudinalMap()  # default plant map: brake 1 = 5 m/s²
 
 
@@ -59,15 +57,14 @@ class AebConfig:
     release_speed: float = 0.3
     release_clear_s: float = 0.5
     dt: float = 0.05
+    arc_rad: float = 0.5  # heading change over which the steering arc is trusted (inf: to the quarter circle)
 
 
 def _in_path(o: PathObject, delta: float, wheelbase: float, width: float, cfg: AebConfig) -> bool:
     off = 0.0  # lateral offset of the steering arc at the object's range (left positive)
     if abs(delta) >= 0.01:
         R = wheelbase / math.tan(delta)
-        x = min(
-            max(o.range_m, 0.0), abs(R) * _ARC_SIN
-        )  # the arc is trusted for 0.5 rad of heading change only
+        x = min(max(o.range_m, 0.0), abs(R) * math.sin(min(cfg.arc_rad, math.pi / 2)))
         off = math.copysign(abs(R) - math.sqrt(R * R - x * x), R)
     return abs(o.lateral_m - off) - o.half_width_m < width / 2 + cfg.sweep_margin
 
@@ -123,6 +120,48 @@ def objects_from_ground_truth(ego: EgoState, objs: Sequence[ObjectState], cfg: A
             continue  # beside or behind the bumper
         vf = c * o.vx + s * o.vy
         out.append(PathObject(max(f - ext_f - EGO_FRONT_M, 0.0), lat, ext_l, ego.vx - vf, "gt"))
+    return out
+
+
+def _at(route: Route, s: float) -> np.ndarray:
+    q = route.sample(np.array([s]))
+    return np.array([q["x"][0], q["y"][0]])
+
+
+def objects_from_route(
+    ego: EgoState,
+    objs: Sequence[ObjectState],
+    route: Route,
+    ego_s: float | None = None,
+    horizon_m: float = 80.0,
+) -> list[PathObject]:
+    """Path = the route centreline held at the ego's own lateral offset, so there is no arc limit to tune: range is
+    the arc length along the route, lateral the offset from the path. Call `aeb` with delta = 0. `ego_s` (the stack's
+    route s) picks the right pass of a route that revisits a point; objects are projected near it, nearest foot wins.
+    shortcut: the path is the route, not the planned trajectory; a plan that leaves the route by more than the swept
+    width is not followed, upgrade to the plan's samples when AEB runs behind the frenet planner."""
+    pe = route.project(ego.x, ego.y, ego_s)
+    out = []
+    for o in objs:
+        if ego_s is None:
+            p = route.project(o.x, o.y)
+        else:
+            cand = [route.project(o.x, o.y, ego_s + h) for h in (0.0, 30.0, 60.0)]
+            p = min(cand, key=lambda c: math.hypot(*(np.array([o.x, o.y]) - _at(route, c.s))))
+        foot = math.hypot(*(np.array([o.x, o.y]) - _at(route, p.s)))
+        if not -5.0 < p.s - pe.s < horizon_m or foot > abs(p.lateral) + 0.5:
+            continue  # off the window, or past an end of the route (the foot is clamped there)
+        yaw = o.yaw - p.heading
+        ext_f = abs(math.cos(yaw)) * o.length / 2 + abs(math.sin(yaw)) * o.width / 2
+        ext_l = abs(math.sin(yaw)) * o.length / 2 + abs(math.cos(yaw)) * o.width / 2
+        if p.s - pe.s + ext_f < EGO_FRONT_M:
+            continue  # beside or behind the bumper
+        vf = math.cos(p.heading) * o.vx + math.sin(p.heading) * o.vy
+        out.append(
+            PathObject(
+                max(p.s - pe.s - ext_f - EGO_FRONT_M, 0.0), p.lateral - pe.lateral, ext_l, ego.vx - vf, "gt"
+            )
+        )
     return out
 
 

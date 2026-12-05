@@ -8,3 +8,4 @@ a_max: 9.0
 release_speed: 0.3
 release_clear_s: 0.5
 dt: 0.05
+arc_rad: 0.5
