@@ -1,0 +1,29 @@
+{
+  "data": "synthetic: tests the technique, not our rig",
+  "rows": {
+    "imu_100m": {
+      "end_error_m": 0.22011664953754326,
+      "max_error_m": 0.3107853614717832
+    },
+    "odom_100m": {
+      "end_error_m": 1.4049030250874603,
+      "max_error_m": 1.4049030250874603
+    },
+    "imu_300m": {
+      "end_error_m": 0.3338735293362352,
+      "max_error_m": 0.4751422593114996
+    },
+    "odom_300m": {
+      "end_error_m": 8.784759165606392,
+      "max_error_m": 8.784759165606392
+    },
+    "imu_1000m": {
+      "end_error_m": 2.592972824880195,
+      "max_error_m": 2.6181951488611936
+    },
+    "odom_1000m": {
+      "end_error_m": 4.874382886209775,
+      "max_error_m": 11.524824819621891
+    }
+  }
+}
