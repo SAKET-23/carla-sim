@@ -2,13 +2,19 @@
 
 Same update rule as VoxelGrid (hit +l_occ, ray free -l_free, clamped) but no decay and no scrolling: blocks of
 `block_m` x `block_m` x window-height are allocated the first time a ray or hit touches them.
-ICP is a numpy point-to-point loop on scipy's KD-tree (Open3D is not installed on this Mac; no new dependency).
+ICP is a numpy point-to-plane loop on scipy's KD-tree (Open3D is not installed on this Mac; no new dependency). It
+runs on the raw points of the static, non-ground returns (not on cell centres, whose 0.2 m quantisation biases the
+fit) with PCA normals, and solves only x, y and yaw (2.5-D): z stays fixed, so a floor cannot slide the scan.
 """
 
 import numpy as np
 from scipy.spatial import cKDTree
 
 _STEP = 0.35  # cells between free-space samples along a ray, as in VoxelGrid
+_ICP_THIN = 0.1  # m: the ICP target keeps one raw point per voxel of this size
+_NORMAL_K = 10  # neighbours for a target normal
+_PLANAR = 0.1  # smallest/middle covariance eigenvalue below which a neighbourhood counts as a plane
+_HUBER = 0.2  # m: residuals beyond this are down-weighted in the ICP solve
 
 
 def _key(c):
@@ -42,6 +48,7 @@ class FleetMap:
         self._nb, self._nz = round(block_m / res), round(size_z / res)
         self._blocks: dict[tuple[int, int], np.ndarray] = {}
         self._rng = np.random.default_rng(seed)
+        self._icp_pts: list[np.ndarray] = []
         self.n_dropped_late = self.n_dropped_loss = 0
 
     @property
@@ -63,8 +70,9 @@ class FleetMap:
             i = (bx[1][m], by[1][m], cells[m, 2])
             blk[i] = np.clip(blk[i] + delta, lo, hi)
 
-    def integrate(self, vehicle_id, points_map, origin_map, stamp, now=None):
-        """Add one scan (points in `map`). `now` is the receiver's clock (default: the stamp itself); a scan older
+    def integrate(self, vehicle_id, points_map, origin_map, stamp, now=None, static=None):
+        """Add one scan (points in `map`). `static` (bool per point, default all) marks the non-ground returns kept as
+        ICP targets. `now` is the receiver's clock (default: the stamp itself); a scan older
         than `delay_s` at `now` is dropped, and a random `loss` share of scans is dropped (seeded)."""
         if now is not None and now - stamp > self.delay_s:
             self.n_dropped_late += 1
@@ -73,7 +81,11 @@ class FleetMap:
             self.n_dropped_loss += 1
             return
         pts = np.asarray(points_map, np.float64).reshape(-1, 3)
-        pts = pts[np.isfinite(pts).all(1)]
+        keep = np.isfinite(pts).all(1)
+        if static is not None:
+            static = np.asarray(static, bool)[keep]
+        pts = pts[keep]
+        self._icp_pts.append(pts if static is None else pts[static])
         o = np.asarray(origin_map, np.float64)
         end = self._cells(pts)
         end = end[np.unique(_key(end), return_index=True)[1]]
@@ -119,11 +131,28 @@ class FleetMap:
         ]
         return np.vstack(out) if out else np.zeros((0, 3))
 
+    def _target(self):
+        """(points, unit normals) of the ICP target: raw static points thinned to one per 0.1 m voxel, with PCA normals
+        where the neighbourhood is planar (other points get NaN normals and are not used)."""
+        if not self._icp_pts:
+            return np.zeros((0, 3)), np.zeros((0, 3))
+        p = np.vstack(self._icp_pts)
+        c = np.floor(p / _ICP_THIN).astype(np.int64)
+        p = p[np.unique(_key(c - [0, 0, c[:, 2].min()]), return_index=True)[1]]
+        if len(p) < _NORMAL_K:
+            return p, np.full_like(p, np.nan)
+        _, nb = cKDTree(p).query(p, _NORMAL_K)
+        q = p[nb] - p[nb].mean(1, keepdims=True)
+        w, v = np.linalg.eigh(np.einsum("nki,nkj->nij", q, q))
+        n = v[:, :, 0]  # eigenvector of the smallest eigenvalue
+        n[~(w[:, 0] < _PLANAR * w[:, 1])] = np.nan
+        return p, n
+
     def align(self, points_map, init_T):
-        """Point-to-point ICP of a scan against the occupied cells: (4x4 transform, fitness). Fitness is the share
-        of points within `icp_max_dist` of the map at the end. Below `min_fitness` the result is rejected and
-        `init_T` is returned unchanged."""
-        tgt = self.to_pointcloud()
+        """Point-to-plane ICP of non-ground scan points against the static target: (4x4 transform, fitness). Only x,
+        y and yaw are solved (z fixed). Fitness is the share of points within `icp_max_dist` of the target at the end.
+        Below `min_fitness` the result is rejected and `init_T` is returned unchanged."""
+        tgt, nrm = self._target()
         src = np.asarray(points_map, np.float64).reshape(-1, 3)
         if len(src) > 8000:  # shortcut: a stride subsample, a random one if scans arrive in a fixed order
             src = src[:: len(src) // 8000 + 1]
@@ -136,19 +165,22 @@ class FleetMap:
             p = src @ T[:3, :3].T + T[:3, 3]
             d, j = tree.query(p, distance_upper_bound=self.icp_max_dist)
             ok = np.isfinite(d)
+            ok[ok] = np.isfinite(nrm[j[ok]]).all(1)
             if ok.sum() < 3:
                 break
-            a, b = p[ok], tgt[j[ok]]
-            ca, cb = a.mean(0), b.mean(0)
-            U, _, Vt = np.linalg.svd((a - ca).T @ (b - cb))
-            R = Vt.T @ np.diag([1, 1, np.sign(np.linalg.det(Vt.T @ U.T))]) @ U.T
+            a, n = p[ok], nrm[j[ok]]
+            r = np.einsum("ij,ij->i", n, a - tgt[j[ok]])
+            c = a.mean(0)  # rotate about the centroid: yaw and translation stay decoupled
+            u = a - c
+            J = np.c_[n[:, 0], n[:, 1], n[:, 1] * u[:, 0] - n[:, 0] * u[:, 1]]
+            wt = 1.0 / np.maximum(1.0, np.abs(r) / _HUBER)
+            dx, dy, th = np.linalg.solve(J.T @ (J * wt[:, None]) + 1e-9 * np.eye(3), -J.T @ (wt * r))
+            cs, sn = np.cos(th), np.sin(th)
             dT = np.eye(4)
-            dT[:3, :3], dT[:3, 3] = R, cb - R @ ca
+            dT[:2, :2] = [[cs, -sn], [sn, cs]]
+            dT[:2, 3] = c[:2] - dT[:2, :2] @ c[:2] + [dx, dy]
             T = dT @ T
-            if (
-                np.linalg.norm(dT[:3, 3]) < 1e-4
-                and abs(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1))) < 1e-5
-            ):
+            if np.hypot(dx, dy) < 1e-4 and abs(th) < 1e-5:
                 break
         d, _ = tree.query(src @ T[:3, :3].T + T[:3, 3], distance_upper_bound=self.icp_max_dist)
         fit = float(np.isfinite(d).mean())

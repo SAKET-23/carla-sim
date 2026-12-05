@@ -798,7 +798,7 @@ def e7_trial(seed, level, icp=None):
         truth.integrate(0, cast(o, boxes, **kw)[0], o, 0.0)
     ref = truth.crop((10.0, 0.0), 30.0) > 0.4
     fm = FleetMap()
-    fm.integrate(1, scans[0], poses[0], 0.0)
+    fm.integrate(1, scans[0], poses[0], 0.0, static=~segment_ground(scans[0] - poses[0], cs[0][1]))
     ang = rng.uniform(0, 2 * np.pi)
     off = level * np.array([np.cos(ang), np.sin(ang), 0.0])
     p2, o2 = scans[1] + off, poses[1] + off  # vehicle 2 believes it is `off` away from where it is
@@ -833,8 +833,8 @@ def m1_e7(seeds, plots):
         info(
             "IoU drop with NO pose noise, ICP all points / ICP non-ground (the ICP's own error; points)",
             " / ".join(f"{100 * (iou0 - v):.2f}" for v in z.values()),
-            "ICP point-to-point on 0.2 m cell centres: all points slide along the ground plane, "
-            "non-ground points leave z free (walls are vertical)",
+            "point-to-plane ICP (x, y, yaw) on raw non-ground points with PCA normals; the earlier point-to-point "
+            "ICP on 0.2 m cell centres scored 35.70 / 21.48 points",
         )
     )
     for lv in levels:

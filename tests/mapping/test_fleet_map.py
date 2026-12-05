@@ -56,11 +56,26 @@ def test_icp_recovers_0p3m_offset():
     T, fit = fm.align(scene(dx=0.3, dy=-0.2, yaw=0.02), np.eye(4))
     moved = scene(dx=0.3, dy=-0.2, yaw=0.02)
     back = moved @ T[:3, :3].T + T[:3, 3]
-    # pose error (mean displacement), not per-point scatter. Bound 0.15 m = quantisation of the 0.2 m map in two
-    # axes (up to 0.1 each, 0.141 together); a first bound of 0.1 m was too tight for that and measured 0.109 m
-    assert np.linalg.norm((back - scene()).mean(0)) < 0.15
-    assert np.abs(back - scene()).max() < 0.5
+    # pose error (mean displacement), not per-point scatter. Point-to-plane on the raw points: bound 0.05 m, half the
+    # 0.1 m spacing of the walls (the old cell-centre ICP was limited to 0.15 m by the 0.2 m cells)
+    assert np.linalg.norm((back - scene()).mean(0)) < 0.05
+    assert np.abs(back - scene()).max() < 0.2
     assert fit > 0.8
+
+
+def test_icp_zero_offset_stays_put():
+    fm = FleetMap()
+    fm.integrate(1, scene(), ORIGIN, 0.0)
+    T, fit = fm.align(scene(), np.eye(4))
+    assert np.linalg.norm(T[:3, 3]) < 0.02 and abs(T[2, 3]) < 1e-9 and fit > 0.9
+
+
+def test_icp_keeps_z_fixed_on_a_ground_only_scan():
+    fm = FleetMap()
+    ground = scene()[: 80 * 80]  # the floor alone constrains only z: nothing may slide in the plane or move z
+    fm.integrate(1, ground, ORIGIN, 0.0)
+    T, _ = fm.align(ground + [0.0, 0.0, 0.3], np.eye(4))
+    assert np.linalg.norm(T[:2, 3]) < 0.02 and T[2, 3] == 0.0
 
 
 def test_icp_rejected_below_fitness():
