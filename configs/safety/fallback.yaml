@@ -15,3 +15,4 @@ stop_mu_factor: 0.7
 mu_floor: 0.1
 jerk_max: 3.0
 l2: stanley
+l2_ff: true

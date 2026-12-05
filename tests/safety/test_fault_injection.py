@@ -31,7 +31,7 @@ def test_fault_matrix_stops_in_lane():
 @pytest.mark.slow
 @pytest.mark.xfail(
     strict=True,
-    reason="max cross-track 3.54 m (stanley, arc100 mu1.0 20 m/s) vs 1.0 m bar: a kinematic L2 under-steers a dynamic plant at 15-20 m/s in curves",
+    reason="max cross-track 1.90 m (stanley + understeer feedforward, arc100 mu1.0 20 m/s) vs 1.0 m bar, 5 lane departures: the linear understeer gradient does not match the saturating tyre at high lateral acceleration",
 )
 def test_stanley_vs_pure_pursuit_report():
     r = rfi.run_f301()

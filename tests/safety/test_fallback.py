@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -230,3 +231,25 @@ def test_stanley_measures_at_front_axle_in_l2():
     e = 0.2 + P.a * np.sin(0.05)
     want = -0.05 + np.arctan2(-e, 10.0 + 1.0)
     assert u.delta == pytest.approx(want, abs=1e-3)
+
+
+def _l2_delta(traj, ego, cfg):
+    sel = FallbackSelector(P, cfg)
+    for _ in range(3):
+        _, u = _step(sel, _res("fallback_shift"), ego=ego, traj=traj)
+    return u.delta
+
+
+def test_l2_curvature_feedforward_adds_understeer_term():
+    R, v = 100.0, 20.0
+    traj = replace(_circle_traj(R), v=np.full(400, v), kappa=np.full(400, 1 / R))
+    ego = _ego(0.0, 0.0, 0.0, v)
+    k_us = P.m / P.L * (P.b / P.Cf - P.a / P.Cr)
+    off = _l2_delta(traj, ego, replace(CFG, l2_ff=False))
+    on = _l2_delta(traj, ego, CFG)
+    assert on - off == pytest.approx((P.L + k_us * v**2) / R, abs=1e-6)
+
+
+def test_l2_feedforward_zero_on_straight():
+    ego = _ego(0.0, 0.2, 0.05, 10.0)
+    assert _l2_delta(TRAJ, ego, CFG) == _l2_delta(TRAJ, ego, replace(CFG, l2_ff=False))

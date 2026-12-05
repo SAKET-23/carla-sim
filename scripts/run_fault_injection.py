@@ -157,12 +157,10 @@ def run_f301(seed=0, speeds=(5.0, 10.0, 15.0, 20.0), mus=(1.0, 0.35), media=Fals
             "min_l2_ticks": min(e["l2_ticks"] for e in eps),
         }  # fmt: skip
         if media:
-            save_media(
-                worst,
-                MEDIA / f"f301_{variant}",
-                worst["tick"] + 2,
-                f"F3-01 {variant}: worst case {worst['case']}",
-            )
+            typ = sorted(eps, key=lambda e: e["max_ct"])[len(eps) // 2]
+            for tag, e in (("worst", worst), ("typical", typ)):
+                save_media(e, ROOT / "runs/videos/x6_f13" / f"{variant}_{tag}", e["tick"] + 2,
+                           f"F3-01 {variant} {tag}: {e['case']}")  # fmt: skip
     pp, st = res["pure_pursuit"], res["stanley"]
     res["winner"] = (
         "stanley"

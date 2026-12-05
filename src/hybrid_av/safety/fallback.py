@@ -40,6 +40,7 @@ class FallbackConfig:
     mu_floor: float = 0.1
     jerk_max: float = 3.0
     l2: Literal["pure_pursuit", "stanley"] = "stanley"  # F3-01: lower max cross-track
+    l2_ff: bool = True  # F3-01: curvature feedforward with the understeer gradient
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,5 +171,8 @@ class FallbackSelector:
         tq = float(np.clip(ego.t - traj.t0, traj.t[0], traj.t[-1]))
         v_ref, a_ref, kappa = (float(np.interp(tq, traj.t, f)) for f in (traj.v, traj.a, traj.kappa))
         ax, self.pi = speed_pi(self.pi, ego, v_ref, a_ref, mu_hat, kappa, c)
+        if c.l2_ff:  # delta = kappa (L + K_us v^2); pure pursuit already carries the kappa L part
+            k_us = p.m / p.L * (p.b / p.Cf - p.a / p.Cr)
+            steer += kappa * ((0.0 if c.l2 == "pure_pursuit" else p.L) + k_us * ego.vx**2)
         delta = float(np.clip(_slew(steer, self.last.delta), -p.max_steer, p.max_steer))
         return Control(delta, ax)
