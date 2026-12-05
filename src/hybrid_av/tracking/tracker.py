@@ -279,9 +279,13 @@ class Tracker:
         for i, tr in enumerate(self._tracks):
             if not tr.confirmed:  # tentative tracks never match low-score boxes
                 cost_lo[i] = _INCOMPATIBLE
-        m_hi, m_lo, unmatched = assign_two_stage(
-            costs(self._tracks, hi, xy_hi), cost_lo, cfg.gate_chi2, 0.5 * cfg.gate_chi2
+        c_hi = costs(self._tracks, hi, xy_hi)
+        tent = [i for i, tr in enumerate(self._tracks) if not tr.confirmed]
+        c_conf = c_hi.copy()
+        c_conf[tent] = (
+            _INCOMPATIBLE  # confirmed tracks pick their boxes first: a clutter-born tentative track must not steal one
         )
+        m_hi, m_lo, unmatched = assign_two_stage(c_conf, cost_lo, cfg.gate_chi2, 0.5 * cfg.gate_chi2)
         # a true box just outside its own track's gate (1 % at gate_chi2) must not birth a duplicate:
         # confirmed tracks hit on the previous scan take leftover boxes inside a wider gate
         used = {j for _, j in m_hi}
@@ -292,6 +296,14 @@ class Tracker:
             extra, _, _ = assign(c, 4 * cfg.gate_chi2)
             m_hi += [(cand[a], free[b]) for a, b in extra]
             hit = {cand[a] for a, _ in extra}
+            unmatched = [i for i in unmatched if i not in hit]
+        used = {j for _, j in m_hi}
+        free = [j for j in range(len(hi)) if j not in used]
+        left = [i for i in tent if i in unmatched]
+        if left and free:  # tentative tracks take what the confirmed ones left
+            m_t, _, _ = assign(c_hi[np.ix_(left, free)], cfg.gate_chi2)
+            m_hi += [(left[a], free[b]) for a, b in m_t]
+            hit = {left[a] for a, _ in m_t}
             unmatched = [i for i in unmatched if i not in hit]
         self._hit_many(
             [(self._tracks[i], hi[j], xy_hi[j], yaw_hi[j]) for i, j in m_hi]

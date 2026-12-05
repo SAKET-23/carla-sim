@@ -156,3 +156,20 @@ def test_coasting_track_does_not_take_new_car_2m_away():
         tr.update_boxes(k * 0.05, boxes, EGO)
         if k == 48:  # 0.2 s after the new car appeared: a new, confirmed ID
             assert [o.id for o in tr.tracks() if abs(o.x - 22.0) < 0.5] not in ([], [1])
+
+
+def test_tentative_clutter_track_does_not_steal_a_confirmed_tracks_box():
+    # a clutter box (score 0.9) 1.5 m beside a confirmed track births a tentative track; the next true boxes are
+    # closer to it than to the confirmed track, but the confirmed track is matched first, so no twin confirms
+    tr = Tracker(TrackerConfig(filter="imm"), [FRONT])
+    car = lambda x, s=1.0: Box3D(x, 0.0, 0.8, 4.5, 1.8, 1.6, 0.0, ObjectClass.CAR, s)
+    for k in range(60):
+        boxes = [car(20.0)]
+        if k == 30:
+            boxes.append(car(21.5, 0.9))
+        elif k > 30:
+            boxes = [car(20.9)]
+        tr.predict(k * 0.05)
+        tr.update_boxes(k * 0.05, boxes, EGO)
+        if 31 <= k < 45:
+            assert [o.id for o in tr.tracks()] == [1], k
