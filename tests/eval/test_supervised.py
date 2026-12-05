@@ -222,3 +222,18 @@ def test_no_lane_change_in_first_3s_of_pull_over(monkeypatch):
         obs, _ = sim.step(out.command)
     assert seen[0][0] == 0.0 and all(s is None for t, s in seen if t < 3.0)
     assert all(s == 0 for t, s in seen if t >= 3.0) and seen[-1][0] >= 3.0
+
+
+def test_aeb_uses_the_wet_mu_hat(monkeypatch):
+    import hybrid_av.eval.supervised as sup
+
+    seen, real = [], sup.aeb
+
+    def spy(objs, v, mu_hat, *a, **k):
+        seen.append(mu_hat)
+        return real(objs, v, mu_hat, *a, **k)
+
+    monkeypatch.setattr(sup, "aeb", spy)
+    scn = dataclasses.replace(straight(10, 0.25, 300.0), faults=())
+    episode(dataclasses.replace(scn, time_limit=3.0))
+    assert seen and max(seen) <= 0.6 + 1e-9, max(seen)

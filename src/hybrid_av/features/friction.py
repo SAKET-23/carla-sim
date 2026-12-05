@@ -48,6 +48,11 @@ class FrictionEstimator:
             self._mu += dt / self.tau * (u / 0.9 - self._mu)
         else:
             prior = self._prior if wetness is None else 1 - (1 - MU_WET_PRIOR) * wetness
-            self._mu += dt / TAU_RECOVER * (prior - self._mu)
+            # a wet cue is a prior, not a measurement: it takes effect at once (no slip on a straight to show it)
+            self._mu = (
+                prior
+                if wetness is not None and prior < self._mu
+                else self._mu + dt / TAU_RECOVER * (prior - self._mu)
+            )
         self._mu = float(np.clip(max(self._mu, u / 0.95), MU_LO, MU_HI))
         return self._mu
