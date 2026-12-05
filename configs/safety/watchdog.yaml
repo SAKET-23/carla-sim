@@ -6,3 +6,6 @@ nodes:
   - {node: planner_node, topic: /planning/local_trajectory, period_ticks: 2, deadline_ms: 20, critical: true}
   - {node: detection_node, topic: /perception/detections3d, period_ticks: 1, deadline_ms: 15, critical: true}
   - {node: tracker_node, topic: /perception/tracks3d, period_ticks: 1, deadline_ms: 3, critical: true}
+# Sensor heartbeats (plain NodeHealth names) expected every period_ticks; stale after 4 periods (X7 A8).
+# The frozen-frame check on the camera image runs only above 1 m/s ego speed (K-5).
+sensors: {camera: 1, lidar: 1, imu: 1, gnss: 1}
