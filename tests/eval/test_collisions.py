@@ -103,3 +103,14 @@ def test_at_fault_striking_a_parked_actor():  # occluders have no first_visible_
     assert at_fault(tr, 1) is True
     tr["vx"][:] = 0.0  # ego already stationary
     assert at_fault(tr, 1) is False
+
+
+def test_at_fault_oracle_uses_plant_full_brake():
+    # ego brakes at the plant's 5 m/s2 from 10 m/s (0.2 s delay) and still hits a pedestrian crossing at 11.75 m
+    # (contact at 1.2 s). Braking at 8 m/s2 would have stopped at 8.25 m, but the vehicle cannot produce it.
+    tr = _trace(10.0, 11.75, 25)
+    tau = np.maximum(tr["t"] - 0.2, 0.0)
+    tr["x"] = 10.0 * np.minimum(tr["t"], 0.2) + 10.0 * tau - 2.5 * tau**2
+    tr["vx"] = 10.0 - 5.0 * tau
+    tr["act1_y"] = -4.0 + 3.0 * tr["t"]
+    assert at_fault(tr, 1) is False

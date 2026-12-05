@@ -3,7 +3,9 @@
 import numpy as np
 
 from hybrid_av.geometry import obb_overlap
+from hybrid_av.safety.aeb import AebConfig, aeb_decel
 from hybrid_av.sim.litesim.rules import ego_box_offset
+from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
 
 G = 9.81
@@ -19,8 +21,11 @@ def _box(trace: dict, i: int, k: int, dt: float) -> tuple[float, float, float, f
     return g("x") + extra * g("vx"), g("y") + extra * g("vy"), g("yaw"), g("length"), g("width")
 
 
-def at_fault(trace: dict, actor_id: int, delay_s: float = 0.2, a_max: float = 8.0) -> bool:
-    """True if the ego struck `actor_id` and the oracle brake (a_rule = min(a_max, mu * g)) would have avoided it.
+def at_fault(
+    trace: dict, actor_id: int, delay_s: float = 0.2, lm: LongitudinalMap = LongitudinalMap()
+) -> bool:
+    """True if the ego struck `actor_id` and the oracle brake would have avoided it. a_rule = aeb_decel = min(a_max,
+    0.95 mu g, the plant's full-brake decel (5 m/s2 for the default map)): the oracle never judges with braking the vehicle cannot produce.
 
     Struck = a collision infraction row and `actor_id`'s box overlaps the ego box at the contact pose
     (shortcut: the infraction class is not matched to the actor class). An actor in
@@ -54,7 +59,7 @@ def at_fault(trace: dict, actor_id: int, delay_s: float = 0.2, a_max: float = 8.
     if np.isnan(fv):
         return False  # never visible: unavoidable
     iv = int(np.searchsorted(trace["t"], fv - 1e-9))
-    a = min(a_max, float(trace["mu_true"][iv]) * G)
+    a = aeb_decel(float(trace["mu_true"][iv]), AebConfig(), lm)  # what the plant can deliver, as AEB plans
     v0, (x0, y0, psi) = float(trace["vx"][iv]), (trace["x"][iv], trace["y"][iv], trace["psi"][iv])
     for k in range(iv, ic + 2):  # row ic is pre-step: contact happens at ic + 1, where the logs end
         tau = (k - iv) * dt
