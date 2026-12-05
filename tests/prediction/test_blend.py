@@ -1,7 +1,9 @@
+import dataclasses
+
 import numpy as np
 import pytest
 
-from hybrid_av.prediction.blend import PredictionConfig, blend, predict_object
+from hybrid_av.prediction.blend import PredictionConfig, blend, predict_object, predict_objects
 from hybrid_av.prediction.pedestrian import PedestrianConfig
 from hybrid_av.prediction.physics import rollout_physics
 from hybrid_av.types import Hypothesis, ObjectClass, ObjectState, TrackDetail
@@ -64,3 +66,31 @@ def test_pedestrian_dispatch_uses_road_edge():
     cross = po.hypotheses[2]
     assert cross.y[-1] > -3.0 + 3.0 and cross.x[-1] == pytest.approx(20.0, abs=0.1)
     assert len(predict_object(d, None, PredictionConfig()).hypotheses) == 2
+
+
+@pytest.mark.parametrize("graph", [None, "lanes"])
+def test_batched_predict_equals_per_object_on_20_objects(graph):
+    """F10: the batched tick gives the per-object outputs to 1e-9 (cars, pedestrians, every IMM model, a stopped car)."""
+    g = None if graph is None else two_lanes(True)
+    rng = np.random.default_rng(3)
+    dets = []
+    for i in range(20):
+        d = car(x=float(rng.uniform(0, 40)), y=3.5 * (i % 2), v=0.1 if i == 7 else float(rng.uniform(3, 15)))
+        x = d.x.copy()
+        x[5], x[6] = rng.normal(0, 0.3), rng.normal(0, 1.5)
+        cls = ObjectClass.PEDESTRIAN if i % 5 == 4 else ObjectClass.CAR
+        dets.append(dataclasses.replace(d, x=x, mu=np.eye(3)[i % 3], obj=dataclasses.replace(d.obj, cls=cls)))
+    cfg = PredictionConfig()
+    got, want = predict_objects(dets, g, cfg), [predict_object(d, g, cfg) for d in dets]
+    assert len(got) == 20
+    for a, b in zip(got, want):
+        assert (a.track_id, a.cls, a.size, len(a.hypotheses)) == (
+            b.track_id,
+            b.cls,
+            b.size,
+            len(b.hypotheses),
+        )
+        for ha, hb in zip(a.hypotheses, b.hypotheses):
+            for f in ("prob", "x", "y", "psi", "radius", "radius_across"):
+                if getattr(hb, f) is not None:
+                    np.testing.assert_allclose(getattr(ha, f), getattr(hb, f), atol=1e-9, rtol=0)

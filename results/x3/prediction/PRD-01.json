@@ -58,7 +58,7 @@
    "miss": 0.6888888888888889,
    "NLL": 9.99977878280379e-13,
    "Brier": 0.0,
-   "ms/tick": 0.546582773871099
+   "ms/tick": 0.4555350381674038
   },
   "bare rollout (tau inf) [dev] / vehicle / turn": {
    "n": 1200,
@@ -73,7 +73,7 @@
    "miss": 0.9908333333333333,
    "NLL": 9.999778782803785e-13,
    "Brier": 0.0,
-   "ms/tick": 0.6460850376364154
+   "ms/tick": 0.4530841876597454
   },
   "bare rollout (tau inf) [dev] / vehicle / brake": {
    "n": 300,
@@ -88,7 +88,7 @@
    "miss": 1.0,
    "NLL": 9.999778782803785e-13,
    "Brier": 0.0,
-   "ms/tick": 0.5733169440645725
+   "ms/tick": 0.4574569407850504
   },
   "damped physics (tuned) [dev] / vehicle / straight": {
    "n": 900,
@@ -103,7 +103,7 @@
    "miss": 0.6888888888888889,
    "NLL": 9.99977878280379e-13,
    "Brier": 0.0,
-   "ms/tick": 0.5419754707771871
+   "ms/tick": 0.4232120213823186
   },
   "damped physics (tuned) [dev] / vehicle / turn": {
    "n": 1200,
@@ -118,7 +118,7 @@
    "miss": 0.9983333333333333,
    "NLL": 9.999778782803785e-13,
    "Brier": 0.0,
-   "ms/tick": 0.6422777117889685
+   "ms/tick": 0.4193184800290813
   },
   "damped physics (tuned) [dev] / vehicle / brake": {
    "n": 300,
@@ -133,7 +133,7 @@
    "miss": 1.0,
    "NLL": 9.999778782803785e-13,
    "Brier": 0.0,
-   "ms/tick": 0.5687676653421173
+   "ms/tick": 0.42023679862419766
   },
   "straight-line baseline [hold-out] / vehicle / straight": {
    "n": 900,
@@ -193,7 +193,7 @@
    "miss": 0.6955555555555556,
    "NLL": 9.99977878280379e-13,
    "Brier": 0.0,
-   "ms/tick": 0.5496719456277788
+   "ms/tick": 0.4197975505505585
   },
   "bare rollout (tau inf) [hold-out] / vehicle / turn": {
    "n": 1200,
@@ -208,7 +208,7 @@
    "miss": 0.9908333333333333,
    "NLL": 9.999778782803785e-13,
    "Brier": 0.0,
-   "ms/tick": 0.6439731713423195
+   "ms/tick": 0.41676812902248156
   },
   "bare rollout (tau inf) [hold-out] / vehicle / brake": {
    "n": 300,
@@ -223,7 +223,7 @@
    "miss": 1.0,
    "NLL": 9.999778782803785e-13,
    "Brier": 0.0,
-   "ms/tick": 0.5645098719590654
+   "ms/tick": 0.41707125104342896
   },
   "damped physics (tuned) [hold-out] / vehicle / straight": {
    "n": 900,
@@ -238,7 +238,7 @@
    "miss": 0.6955555555555556,
    "NLL": 9.99977878280379e-13,
    "Brier": 0.0,
-   "ms/tick": 0.5448011248113794
+   "ms/tick": 0.4588242735351539
   },
   "damped physics (tuned) [hold-out] / vehicle / turn": {
    "n": 1200,
@@ -253,7 +253,7 @@
    "miss": 0.9991666666666666,
    "NLL": 9.999778782803785e-13,
    "Brier": 0.0,
-   "ms/tick": 0.6405394916267445
+   "ms/tick": 0.4361147350088383
   },
   "damped physics (tuned) [hold-out] / vehicle / brake": {
    "n": 300,
@@ -268,7 +268,7 @@
    "miss": 1.0,
    "NLL": 9.999778782803785e-13,
    "Brier": 0.0,
-   "ms/tick": 0.5595629037513087
+   "ms/tick": 0.4503587520836542
   },
   "straight-line baseline [dev, oracle input] / vehicle / straight": {
    "n": 900,
@@ -328,7 +328,7 @@
    "miss": 0.6666666666666666,
    "NLL": 9.99977878280379e-13,
    "Brier": 0.0,
-   "ms/tick": 0.4924514832802945
+   "ms/tick": 0.42479480694358546
   },
   "bare rollout (tau inf) [dev, oracle input] / vehicle / turn": {
    "n": 1200,
@@ -343,22 +343,22 @@
    "miss": 1.0,
    "NLL": 9.999778782803785e-13,
    "Brier": 0.0,
-   "ms/tick": 0.6592790829987886
+   "ms/tick": 0.42185616863813874
   },
   "bare rollout (tau inf) [dev, oracle input] / vehicle / brake": {
    "n": 300,
-   "ADE@1": 0.31435291679630695,
+   "ADE@1": 0.3143529167963069,
    "FDE@1": 0.8165010826361421,
    "ADE@2": 1.1716790537578545,
    "FDE@2": 3.266004331453615,
    "ADE@3": 2.573339246363798,
-   "FDE@3": 7.34850974781943,
+   "FDE@3": 7.348509747819429,
    "minADE@3": 2.5733392463637985,
-   "minFDE@3": 7.34850974781943,
+   "minFDE@3": 7.348509747819429,
    "miss": 0.99,
    "NLL": 9.999778782803785e-13,
    "Brier": 0.0,
-   "ms/tick": 0.4856118435660998
+   "ms/tick": 0.4205482146547486
   },
   "damped physics (tuned) [dev, oracle input] / vehicle / straight": {
    "n": 900,
@@ -373,7 +373,7 @@
    "miss": 0.6666666666666666,
    "NLL": 9.99977878280379e-13,
    "Brier": 0.0,
-   "ms/tick": 0.4903819348611351
+   "ms/tick": 0.42480353576441604
   },
   "damped physics (tuned) [dev, oracle input] / vehicle / turn": {
    "n": 1200,
@@ -388,12 +388,12 @@
    "miss": 1.0,
    "NLL": 9.999778782803785e-13,
    "Brier": 0.0,
-   "ms/tick": 0.6500762884388678
+   "ms/tick": 0.4201750016848867
   },
   "damped physics (tuned) [dev, oracle input] / vehicle / brake": {
    "n": 300,
    "ADE@1": 0.3319506236760835,
-   "FDE@1": 0.8765630488811543,
+   "FDE@1": 0.8765630488811545,
    "ADE@2": 1.3049887929853372,
    "FDE@2": 3.747865007492913,
    "ADE@3": 2.9977898678672905,
@@ -403,7 +403,7 @@
    "miss": 1.0,
    "NLL": 9.999778782803785e-13,
    "Brier": 0.0,
-   "ms/tick": 0.4846912797074765
+   "ms/tick": 0.42103750514797866
   }
  },
  "checks": [

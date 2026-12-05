@@ -1,5 +1,6 @@
 """Lane-aligned hypotheses (topics/prediction.md 4.2): lane following, junction branches, lane changes."""
 
+import functools
 from dataclasses import dataclass
 
 import numpy as np
@@ -40,10 +41,10 @@ class LanePredConfig:
     )  # logistic weights, PRD-03 fit
 
 
-def _match(graph, p: np.ndarray, psi: float) -> int:
+def _match(graph, p: np.ndarray, psi: float, near: tuple[int, int] | None = None) -> int:
     """The heading-compatible segment closest to p. graph.nearest_segment(x, y, psi) breaks the heading tie between
     parallel lanes by index, so a car drifting toward its marking was matched to the neighbour lane (PRD-03)."""
-    sid, closest = graph.nearest_segment(p[0], p[1], psi), graph.nearest_segment(p[0], p[1])
+    sid, closest = near or (graph.nearest_segment(p[0], p[1], psi), graph.nearest_segment(p[0], p[1]))
     if closest != sid and abs(_wrap(psi - _project(graph.segments[closest].center, p)[2])) <= _MAX_HEADING:
         return closest
     return sid
@@ -79,14 +80,13 @@ def _wrap(a):
 def _project(c: np.ndarray, p: np.ndarray):
     """Closest point of polyline c to p: (arc length, signed offset (left +), tangent heading)."""
     a, ab = c[:-1], np.diff(c, axis=0)
-    ln2 = np.maximum((ab * ab).sum(1), 1e-12)
-    t = np.clip(((p - a) * ab).sum(1) / ln2, 0.0, 1.0)
-    d = np.hypot(*(a + t[:, None] * ab - p).T)
-    i = int(np.argmin(d))
-    seg = np.hypot(*ab[i])
-    cum = np.concatenate([[0.0], np.cumsum(np.hypot(*ab.T))])
-    cross = ab[i, 0] * (p - a[i])[1] - ab[i, 1] * (p - a[i])[0]
-    return cum[i] + t[i] * seg, float(np.sign(cross) * d[i]), float(np.arctan2(ab[i, 1], ab[i, 0]))
+    ap = p - a
+    t = np.clip(np.einsum("ij,ij->i", ap, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12), 0.0, 1.0)
+    r = ap - t[:, None] * ab
+    i = int(np.argmin(np.einsum("ij,ij->i", r, r)))
+    cross = ab[i, 0] * ap[i, 1] - ab[i, 1] * ap[i, 0]
+    arc = float(np.hypot(ab[:i, 0], ab[:i, 1]).sum() + t[i] * np.hypot(*ab[i]))
+    return arc, float(np.sign(cross) * np.hypot(*r[i])), float(np.arctan2(ab[i, 1], ab[i, 0]))
 
 
 def _chains(graph, sid: int, s0: float, length: float, limit: int) -> list[list[int]]:
@@ -155,14 +155,16 @@ def lane_hypotheses(
     steps: int = 30,
     dt: float = 0.1,
     physics: PhysicsConfig = _PHYS,
+    near: tuple[int, int] | None = None,
 ) -> list[Hypothesis]:
+    """near = (heading-compatible nearest segment, nearest segment) when the caller batched graph.nearest_segments."""
     o = detail.obj
     v = float(np.hypot(o.vx, o.vy))
     if v < _PHYS.v_stationary:
         return []  # a stopped object is the physics hypothesis's job
     p = np.array([o.x, o.y])
     psi = float(np.arctan2(o.vy, o.vx)) if v > 1.0 else o.yaw
-    sid = _match(graph, p, psi)
+    sid = _match(graph, p, psi, near)
     seg = graph.segments[sid]
     s0, d0, head = _project(seg.center, p)
     if (
@@ -230,11 +232,12 @@ def lane_hypotheses(
     return [Hypothesis(sc / z, h.x, h.y, h.psi, h.radius, h.radius_across) for sc, h in keep]
 
 
-def road_edge_from_graph(graph) -> RoadEdge:
-    """Drivable area = union of lane widths: distance and direction to the nearest lane centre line."""
+def road_edge_from_graph(graph, known: dict | None = None) -> RoadEdge:
+    """known: {(x, y): nearest segment id} the caller already batched. Drivable area = union of lane widths: distance and direction to the nearest lane centre line."""
 
+    @functools.lru_cache(maxsize=256)  # distance and normal ask for the same point
     def nearest(x, y):
-        seg = graph.segments[graph.nearest_segment(x, y)]
+        seg = graph.segments[known[x, y] if known and (x, y) in known else graph.nearest_segment(x, y)]
         c, p = seg.center, np.array([x, y])
         a, ab = c[:-1], np.diff(c, axis=0)
         t = np.clip(((p - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-12), 0.0, 1.0)

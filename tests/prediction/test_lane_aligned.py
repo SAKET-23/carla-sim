@@ -162,3 +162,26 @@ def test_lane_hypotheses_carry_a_narrow_across_axis():
     for h in hs:
         assert h.radius_across is not None and np.all(h.radius_across <= h.radius)
         assert h.radius_across[30] < h.radius[30] / 2
+
+
+def test_nearest_segments_equals_brute_force():
+    """F10: the KD-tree candidate set gives the brute-force nearest_segment answer, with and without heading."""
+    g = stub_graph_from_polylines(
+        [line(0, 0, 200, 0), line(0, 3.5, 200, 3.5), line(0, 7, 100, 7), line(100, 7, 100, 60)]
+    )
+    rng = np.random.default_rng(0)
+    xy = rng.uniform([-10, -5], [210, 65], size=(300, 2))
+    psi = rng.uniform(-np.pi, np.pi, 300)
+    a = np.concatenate([s.center[:-1] for s in g.segments.values()])
+    b = np.concatenate([s.center[1:] for s in g.segments.values()])
+    owner = np.concatenate([np.full(len(s.center) - 1, i) for i, s in g.segments.items()])
+    head, ab = np.arctan2(*(b - a).T[::-1]), b - a
+    want, want_psi = [], []
+    for p, h in zip(xy, psi):
+        t = np.clip(((p - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-12), 0.0, 1.0)
+        dist = np.hypot(*(a + t[:, None] * ab - p).T)
+        want.append(owner[np.argmin(dist)])
+        near = np.flatnonzero(dist <= dist.min() + 2.0)
+        want_psi.append(owner[near[np.argmin(np.abs((head[near] - h + np.pi) % (2 * np.pi) - np.pi))]])
+    np.testing.assert_array_equal(g.nearest_segments(xy), want)
+    np.testing.assert_array_equal(g.nearest_segments(xy, psi), want_psi)

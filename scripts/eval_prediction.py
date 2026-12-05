@@ -39,7 +39,7 @@ from hybrid_av.eval.synthetic_targets import FRONT, _radar, _state, make_scenari
 from hybrid_av.geometry import world_to_base
 from hybrid_av.perception.base import Box3D
 from hybrid_av.planning.lane_graph import LaneGraph
-from hybrid_av.prediction.blend import PredictionConfig, blend, predict_object
+from hybrid_av.prediction.blend import PredictionConfig, blend, predict_object, predict_objects
 from hybrid_av.prediction.lane_aligned import (
     _NSIGMA,
     LanePredConfig,
@@ -1845,15 +1845,15 @@ def prd07(args, cfg, plots) -> dict:
     }
 
 
-def prd09(seeds, plots, cfg=None) -> dict:
-    cfg = cfg or load_config(CONFIG)
+def prd09_scene(n=50):
+    """n synthetic objects (every 5th a pedestrian) and a 6-lane graph: the PRD-09 and F10 profiling scene."""
     rng = np.random.default_rng(0)
     g = make_graph(
         [line(-100 + 100 * (i % 5), 3.5 * (i // 5), 400, 3.5 * (i // 5)) for i in range(5)]
         + [line(0, 0, 400, 0)]
     )
     dets = []
-    for i in range(50):
+    for i in range(n):
         v, psi = rng.uniform(5, 15), rng.normal(0, 0.05)
         o = ObjectState(
             i,
@@ -1875,13 +1875,18 @@ def prd09(seeds, plots, cfg=None) -> dict:
         x = np.array([o.x, o.y, 0.8, v, psi, o.yaw_rate, 0.0])
         mu = np.eye(3)[i % 3]
         dets.append(TrackDetail(o, x, np.diag([0.1, 0.1, 0.01, 0.1, 0.01, 0.01, 0.1]), mu, 1.0, False))
+    return dets, g
+
+
+def prd09(seeds, plots, cfg=None) -> dict:
+    cfg = cfg or load_config(CONFIG)
+    dets, g = prd09_scene()
     res = {}
     for label, graph in (("with lane graph", g), ("no lane graph (physics only)", None)):
         ms = []
         for _ in range(60):
             t0 = time.perf_counter()
-            for d in dets:
-                predict_object(d, graph, cfg)
+            predict_objects(dets, graph, cfg)
             ms.append((time.perf_counter() - t0) * 1e3)
         ms = np.array(ms[10:])
         res[label] = {"p50_ms": float(np.percentile(ms, 50)), "p99_ms": float(np.percentile(ms, 99))}
