@@ -29,6 +29,7 @@ from hybrid_av.types import (
     LanePlan,
     LaneSegment,
     LocalTrajectory,
+    Maneuver,
     ObjectState,
     Observation,
     OddStatus,
@@ -43,6 +44,7 @@ _CORRIDOR_AHEAD = 80.0  # m
 _CORRIDOR_MARGIN = 0.5  # m added to the ego half-width
 HOLD_SPEED = 0.5  # m/s: below this a stop request holds the car (about one MPC step of braking from here)
 PULL_DELAY_S = 3.0  # s, MRM start to the first lane change
+PULL_MARGIN_M = 5.0  # m of road beyond the minimum lane-change length that must remain after the wait
 HOLD_BRAKE = 0.5  # brake held at standstill
 _EXTEND_M = 150.0  # straight continuation past the route end so the lattice never plans off the route
 _PRED_RANGE = 100.0  # m, ground-truth objects farther than this get no constant-velocity prediction
@@ -53,6 +55,19 @@ _RESET_M, _RESET_V = (
     1.5,
     3.0,
 )  # m, m/s: planning restarts from the measured state beyond this distance from the plan
+
+
+def wait_decel(v: float, t_left: float, a_after: float, req, a_max: float) -> float:
+    """Largest deceleration in [0, a_max] such that, when t_left has passed, the stop point v_w^2/(2 a_after) (a_after
+    is the deceleration the MRM uses once the lane change may start) still holds the lane change: >= req(v_w)."""
+    ok = lambda a: (v - a * t_left) ** 2 / (2 * a_after) >= req(v - a * t_left)
+    if ok(a_max):
+        return a_max
+    lo, hi = 0.0, a_max  # shortcut: ok(0) is not checked, a coast is the floor (never accelerate)
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if ok(mid) else (lo, mid)
+    return lo
 
 
 @dataclass
@@ -315,6 +330,24 @@ class AutonomyStack:
             return ego
         return replace(ego, x=x, y=y, psi=psi, vx=v, vy=0.0, r=v * ip(prev.kappa), ax=ip(prev.a))
 
+    def _pull_wait(self, m: Maneuver, rb: Route, ego, elapsed: float, mu: float) -> Maneuver:
+        """Stop point for the 3 s wait: brake at most wait_decel (never accelerate; s_stop None when coasting) so that the
+        stop point left at the end of the wait is long enough for the lane change: the larger of the curvature-limited
+        S-curve (sqrt(5.77 D / kappa_max)) and the lane-change time at the lateral grip left beside braking at the MRM
+        deceleration, times the speed, plus PULL_MARGIN_M."""
+        d = abs(self._routes[self.shoulder_lane].project(ego.x, ego.y).lateral)
+        b, g = self.behavior.cfg, 9.81
+        a_after = min(b.mrm_decel, b.mrm_mu_frac * mu * g)
+        mug = self.lattice_cfg.fric_margin * mu * g
+        t_lc = np.sqrt(5.77 * d / max(np.sqrt(max(mug**2 - a_after**2, 0.0)), 0.3 * mug))
+        l_kappa = np.sqrt(5.77 * d / self.lattice_cfg.kappa_max)
+        req = lambda v: max(l_kappa, v * t_lc) + PULL_MARGIN_M
+        a = wait_decel(ego.vx, PULL_DELAY_S - elapsed, a_after, req, self.ref_cfg.a_lon_comfort)
+        s = rb.project(ego.x, ego.y).s
+        return replace(
+            m, v_target=min(m.v_target, ego.vx), s_stop=s + ego.vx**2 / (2 * a) if a > 1e-3 else None
+        )
+
     def _curve_cap(self, route: Route, obs: Observation, mu: float) -> float:
         """Speed now from which the comfort lateral acceleration holds on the curves ahead at comfort deceleration: the
         route-mode reference's rule 1 (same a_lat_max, same mu), so both modes slow for curves alike."""
@@ -334,13 +367,16 @@ class AutonomyStack:
         plan = lambda r, i: LanePlan((i,), r, ("follow",), goal, ())
         cm = self._costmap(obs) if self._grid is not None else None
         world = WorldModel(ego, plan(rb, self._frame), lane, (), preds, cm, tr, feats.mu_est, odd)
-        # R157 5.2.6.5.2.3: no lane change in the first 3 s of the MRM; the lane is kept (and braked in) until then.
-        # shortcut: "unless needed" is not modelled (no case where waiting is worse), upgrade when one appears
+        # R157 5.2.6.5.2.3: no lane change in the first 3 s of the MRM. The lane is kept, braking gently enough that
+        # the road left at the end of the wait still holds the lane change (wait_decel). A hazard drops the pull-over
+        # (the supervisor switches to in_lane_stop), which is the "unless needed" case.
         late = self._pull_over and ego.t - self._pull_t0 >= PULL_DELAY_S
         kw = (
             {"supervisor": "mrm", "shoulder": self.shoulder_lane if late else None} if self._pull_over else {}
         )
         m = self.behavior.step(world, ego.t, **kw)
+        if self._pull_over and not late:
+            m = self._pull_wait(m, rb, ego, ego.t - self._pull_t0, feats.mu_est)
         action = self._overtaking(action, feats)
         rt = self._routes[m.target_lane]
         s_stop = m.s_stop

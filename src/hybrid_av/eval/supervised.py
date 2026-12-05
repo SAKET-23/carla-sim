@@ -100,6 +100,9 @@ class _Supervised:
                 out, command=ActuatorCommand(out.command.steer, 0.0, max(out.command.brake, brake))
             )
         self.log[-1]["aeb"] = self.log[-1]["aeb"] or engaged
+        if engaged and self.out.mrm_variant == "pull_over":  # "unless needed": braking wins
+            self.sup.abort_pull_over()
+            self.out = dataclasses.replace(self.out, mrm_variant="in_lane_stop")
         return out
 
     def _step(self, obs, action, feats) -> None:

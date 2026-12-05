@@ -99,6 +99,10 @@ class Supervisor:
         self._pull = (ego.x, ego.y, d)
         return "pull_over"
 
+    def abort_pull_over(self) -> None:
+        """A hazard (AEB engaged) needs braking in lane: drop the pull-over for good."""
+        self.variant = "in_lane_stop"
+
     def _to(self, new: str, t: float) -> None:
         self.state = new
         if new == "TOR":

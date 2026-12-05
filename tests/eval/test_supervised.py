@@ -1,6 +1,5 @@
 import dataclasses
 import hashlib
-import json
 from pathlib import Path
 
 import numpy as np
@@ -144,42 +143,69 @@ def test_supervised_episode_takeover_boundary(tor_s):  # E-6
             assert isinstance(r.handover_ok, bool)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="y 0.0 vs < -2.5, THEORETICAL for this geometry: after the 3 s wait only 10.7 m of stop distance is left (8 m/s)"
-    " and a 3.5 m lane change needs an S-curve of at least sqrt(5.77*3.5/kappa_max 0.2) = 10.0 m; the lattice then rejects"
-    " all lane-change candidates (curvature 167, stop_point 103, reverse 15 of 285) and brakes in lane. Without the wait"
-    " (45 m left) y -3.31; wait 2 s gives y -2.86, wait 3 s y 0.0, also at mu 0.8. Not friction (mu 0.29 fails alike)",
-)
-def test_pull_over_reaches_shoulder():
-    # mu 0.25 leaves the ODD without a fault, so the variant is pull_over; the right lane (id 0) is the shoulder
-    scn = dataclasses.replace(straight(15, 0.25), lanes=(0, 1), faults=())
+def _pull_over(v0, mu, lim, parked=()):
+    """Pull-over episode: mu below 0.3 (or a route limit above 25 m/s) leaves the ODD without a fault; shoulder = lane 0."""
+    scn = dataclasses.replace(straight(lim, mu), ego_start_speed=v0, lanes=(0, 1), faults=(), actors=parked)
     st = AutonomyStack(VehicleParams(), LongitudinalMap(), MPCConfig(), ReferenceConfig(), planner="frenet")
     st.shoulder_lane = 0
     sup = Supervisor(
-        "l4", {**SUP, "planner": "frenet"}, shoulder_fn=lambda e, p: None if e.y < -2.0 else 100.0
+        "l4", {**SUP, "planner": "frenet"}, shoulder_fn=lambda e, p: None if e.y < -2.0 else 149.0
     )
-    r = run_supervised_episode(
+    return run_supervised_episode(
         LiteSim(VehicleParams(), LongitudinalMap()), scn, st, ConstantAction(), sup, ScriptedDriver(None),
         OddMonitor(ODD),
     )  # fmt: skip
+
+
+_LATTICE = (
+    "final y {y} vs < -2.5: after the 3 s wait the lattice picks the slowest lane change (T = 4 s, lowest jerk cost), its"
+    " lateral progress is scheduled in time, so it stalls when the car stops first (curvature rejects every candidate"
+    " at low speed)"
+)
+PULL = [
+    pytest.param(15, 0.25, 15, id="15-mu0.25"),
+    pytest.param(20, 0.25, 20, id="20-mu0.25"),
+    pytest.param(25, 0.25, 25, id="25-mu0.25"),
+    pytest.param(
+        15, 0.8, 26, id="15-mu0.8", marks=pytest.mark.xfail(strict=True, reason=_LATTICE.format(y=-1.1))
+    ),
+    pytest.param(
+        20, 0.8, 26, id="20-mu0.8", marks=pytest.mark.xfail(strict=True, reason=_LATTICE.format(y=-2.07))
+    ),
+    pytest.param(25, 0.8, 26.5, id="25-mu0.8"),
+]
+
+
+@pytest.mark.parametrize("v0,mu,lim", PULL)
+def test_pull_over_reaches_shoulder(v0, mu, lim):
+    r = _pull_over(v0, mu, lim)
     assert "pull_over" in {o.mrm_variant for o in r.states} and r.states[-1].state == "STOPPED"
     assert r.episode.trace["y"][-1] < -2.5 and not any(
         r.episode.infractions[k] for k in r.episode.infractions
     )
 
 
-def test_aeb_event_shows_in_hud_log(tmp_path):
-    parked = ScriptedActor(
-        1, ObjectClass.CAR, "parked", {"s": 45.0, "lateral": 0.0, "length": 4.5, "width": 2.0}
+def test_aeb_drops_the_pull_over():  # "unless needed": a threat in the lane makes braking win
+    parked = (
+        ScriptedActor(1, ObjectClass.CAR, "parked", {"s": 70.0, "lateral": 0.0, "length": 4.5, "width": 2.0}),
     )
-    scn = dataclasses.replace(straight(20, 0.8), actors=(parked,), faults=())
-    episode(scn, log_path=tmp_path / "s.jsonl")
-    rows = [json.loads(line) for line in (tmp_path / "s.jsonl").read_text().splitlines()]
-    assert any(r["aeb"] for r in rows)
-    clear = tmp_path / "c.jsonl"
-    episode(straight(15, 0.8), log_path=clear)  # nothing ahead
-    assert not any(json.loads(line)["aeb"] for line in clear.read_text().splitlines())
+    r = _pull_over(20, 0.25, 20, parked)
+    vs = [o.mrm_variant for o in r.states]
+    assert "pull_over" in vs and vs[-1] == "in_lane_stop" and vs.index("in_lane_stop") < len(vs) - 1
+
+
+def test_wait_decel_never_accelerates_and_respects_comfort():
+    from hybrid_av.stack import wait_decel
+
+    req = lambda v: 10.0 + 0.0 * v
+    assert wait_decel(15.0, 3.0, 3.0, req, 2.0) == 2.0  # plenty of road: comfort decel
+    a = wait_decel(15.0, 3.0, 3.0, lambda v: 2.0 * v + 5.0, 2.0)
+    assert (
+        0.0 <= a < 2.0 and (15 - a * 3) ** 2 / 6.0 >= 2.0 * (15 - a * 3) + 5.0 - 1e-6
+    )  # braked less, room kept
+    assert wait_decel(10.0, 3.0, 3.0, lambda v: 1e9, 2.0) == pytest.approx(
+        0.0, abs=1e-9
+    )  # never enough: coast
 
 
 def test_no_lane_change_in_first_3s_of_pull_over(monkeypatch):

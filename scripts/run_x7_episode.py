@@ -55,7 +55,7 @@ def build(a):
         planner="frenet" if frenet else "route",
     )
     st.shoulder_lane = 0
-    shoulder = (lambda e, p: None if e.y < -2.0 else 100.0) if frenet else None
+    shoulder = (lambda e, p: None if e.y < -2.0 else 149.0) if frenet else None
     sup = Supervisor("l3" if a.case == "takeover" else "l4", {**cfg, "planner": "frenet" if frenet else "route"},
                      a.tor_s, shoulder)  # fmt: skip
     return scn, st, sup
