@@ -32,3 +32,18 @@ class VehicleParams:
     @classmethod
     def from_yaml(cls, path: str | Path) -> "VehicleParams":
         return load_dataclass(cls, path)
+
+
+@dataclass(frozen=True, slots=True)
+class TyreParams:
+    C_alpha_f: float = 19000.0  # N/rad per axle, equal to VehicleParams.Cf
+    C_alpha_r: float = 20000.0  # N/rad per axle, equal to VehicleParams.Cr
+    C: float = 1.3  # Pacejka shape factor
+    D: float = 1.0  # Pacejka peak factor
+    Fzf: float = 8409.0  # static front axle load, N (m g b/L)
+    Fzr: float = 6306.0  # static rear axle load, N (m g a/L)
+
+
+def stiffness_to_B(C_alpha: float, C: float, D: float, Fz: float) -> float:
+    """Stiffness factor so the small-slip slope of mu*Fz*D*sin(C atan(B a)) is C_alpha at mu=1."""
+    return C_alpha / (C * D * Fz)

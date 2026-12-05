@@ -6,8 +6,73 @@ import argparse
 import dataclasses
 import json
 import os
+import platform
+import subprocess
 import sys
 from pathlib import Path
+
+_THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS")
+
+
+def apply_timing_settings(path: str | None, threads: int | None = None) -> dict:
+    """Sets thread env vars (and CPU affinity on Linux) from a timing-settings JSON and/or `threads`; returns the
+    `timing_settings` record. Only effective for numpy/OSQP if called before they load (see the preparse below)."""
+    cfg, src = {}, "mac_default"
+    if path and Path(path).is_file():
+        cfg, src = json.loads(Path(path).read_text()), path
+    if threads is not None:
+        cfg = {**cfg, "omp_num_threads": threads, "openblas_num_threads": threads}
+    for var in _THREAD_VARS:
+        if (v := cfg.get(var.lower())) is not None:
+            os.environ[var] = str(v)
+    if cfg.get("pin_cpus") and hasattr(os, "sched_setaffinity"):
+        os.sched_setaffinity(0, cfg["pin_cpus"])
+    return {"source": src, "decision": "none", **cfg}
+
+
+def machine_info() -> dict:
+    import numpy as np
+    import osqp
+    import scipy
+
+    try:
+        cpu = subprocess.run(
+            ["sysctl", "-n", "machdep.cpu.brand_string"], check=False, capture_output=True, text=True
+        ).stdout
+    except OSError:
+        cpu = ""
+    try:  # cgroup v2 quota: "max 100000" or "<quota> <period>"
+        q, per = Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        quota = None if q == "max" else int(q) / int(per)
+    except (OSError, ValueError):
+        quota = None
+    ver = {"python": platform.python_version(), "numpy": np.__version__, "osqp": osqp.__version__}
+    ver["scipy"] = scipy.__version__
+    try:
+        import casadi
+
+        ver["casadi"] = casadi.__version__
+    except ImportError:
+        pass
+    thr = {v: os.environ.get(v) for v in _THREAD_VARS}
+    return {
+        "cpu": cpu.strip() or platform.processor() or platform.machine(), "cores": os.cpu_count(),
+        "cpu_quota": quota, "versions": ver,
+        "omp_num_threads": int(thr["OMP_NUM_THREADS"]) if thr["OMP_NUM_THREADS"] else None,
+        "openblas_num_threads": int(thr["OPENBLAS_NUM_THREADS"]) if thr["OPENBLAS_NUM_THREADS"] else None,
+    }  # fmt: skip
+
+
+def _timing_args(argv):
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument("--threads", type=int)
+    ap.add_argument("--timing-settings")
+    return ap.parse_known_args(argv)[0]
+
+
+if __name__ == "__main__":  # before numpy loads, so the thread variables take effect
+    _a = _timing_args(sys.argv[1:])
+    apply_timing_settings(_a.timing_settings, _a.threads)
 
 import numpy as np
 
@@ -325,6 +390,62 @@ def c1_06(quick: bool, video_dir: Path | None) -> dict:
     }  # fmt: skip
 
 
+SOFT_S, HARD_S = 0.010, 0.040  # soft and hard solve deadlines (X6 Global Constraints)
+HIST_EDGES_MS = [0, 1, 2, 5, 10, 20, 40, float("inf")]
+
+
+def summarise(controller: str, total: np.ndarray, split: dict, discard: int = 50) -> dict:
+    """Metrics schema shared by both controllers. `total` and the `split` arrays (assembly/update/solve) are
+    per-tick seconds; the first `discard` ticks (warm-up) are left out of every statistic except n_ticks."""
+    t = np.asarray(total)[discard:] * 1e3
+    pct = {
+        f"p{k}_ms": float(np.percentile(t, q)) for k, q in (("50", 50), ("90", 90), ("99", 99), ("999", 99.9))
+    }
+    return {
+        "controller": controller, "n_ticks": len(total), "discard": discard, **pct, "max_ms": float(t.max()),
+        "split": {f"{k}_ms": float(np.median(np.asarray(split[k])[discard:]) * 1e3) if k in split else 0.0
+                  for k in ("assembly", "update", "solve")},
+        "soft_misses": int((t > SOFT_S * 1e3).sum()), "hard_misses": int((t > HARD_S * 1e3).sum()),
+        "histogram": {"edges_ms": HIST_EDGES_MS[:-1] + ["inf"], "counts": np.histogram(t, HIST_EDGES_MS)[0].tolist()},
+    }  # fmt: skip
+
+
+def run_closed_loop(mpc, scenario: str, steps: int, N: int = 20):
+    """Circle or straight closed loop; returns total solve time and the assembly/update/solve split, per tick (s)."""
+    if scenario == "straight":
+        ref_fn = lambda e: straight_reference(e, 10.0, N)
+    else:
+        ref_fn = lambda e: circle_reference(e, 40.0, 10.0, N)
+    osqp_t, solve = [], mpc.solve
+
+    def timed(*a, **kw):
+        res = solve(*a, **kw)
+        osqp_t.append(
+            getattr(mpc, "osqp_times", (0.0, res.solve_time))
+        )  # not OSQP: all of it counts as solve
+        return res
+
+    mpc.solve = timed
+    total = closed_loop(mpc, ref_fn, np.array([10.0, 0, 0, 0, 0, 0]), steps)["solve_time"]
+    upd, sol = np.array(osqp_t).T
+    return total, {"assembly": np.maximum(total - upd - sol, 0.0), "update": upd, "solve": sol}
+
+
+def with_environment(m: dict, settings: dict, a) -> dict:
+    """Adds machine, timing settings and the shared-machine record to a metrics dict."""
+    return m | {
+        "machine": machine_info(), "timing_settings": settings, "threads_flag": a.threads,
+        "load_avg_start": list(os.getloadavg()), "note": a.note,
+    }  # fmt: skip
+
+
+def add_timing_args(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--threads", type=int, help="OMP/OpenBLAS thread count (recorded in the metrics)")
+    ap.add_argument("--timing-settings", help="results/x0/mpc_timing.json; absent file = mac_default")
+    ap.add_argument("--note", default="", help="free text, e.g. 'shared machine: other jobs running'")
+    ap.add_argument("--metrics-out", type=Path, help="also write the metrics JSON here")
+
+
 EXPERIMENTS = {"c1_02": c1_02, "c1_03": c1_03, "c1_04": c1_04, "c1_06": c1_06}
 
 
@@ -336,7 +457,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--quick", action="store_true", help="--exp: one case per experiment, no videos")
     ap.add_argument("--out", type=Path, help="--exp: result JSON")
     ap.add_argument("--video-dir", type=Path, default=VIDEO_DIR)
+    ap.add_argument(
+        "--discard", type=int, default=5, help="warm-up ticks left out; 5 reproduces the old output"
+    )
+    add_timing_args(ap)
     a = ap.parse_args(argv)
+    settings = apply_timing_settings(a.timing_settings, a.threads)
     if a.exp:
         res = EXPERIMENTS[a.exp](a.quick, None if a.quick else a.video_dir)
         a.out.parent.mkdir(parents=True, exist_ok=True)
@@ -344,23 +470,14 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(res.get("summary", {})))
         return
     params, cfg = VehicleParams(), MPCConfig()
-    if a.scenario == "straight":
-        ref_fn = lambda e: straight_reference(e, 10.0)
-    else:
-        ref_fn = lambda e: circle_reference(e, 40.0, 10.0)
-    out = closed_loop(BicycleMPC(params, cfg), ref_fn, np.array([10.0, 0, 0, 0, 0, 0]), a.steps)
-    t = out["solve_time"][5:] * 1e3  # skip warm-up solves
-    m = {
-        "scenario": a.scenario,
-        "steps": a.steps,
-        "p50_ms": float(np.percentile(t, 50)),
-        "p90_ms": float(np.percentile(t, 90)),
-        "p99_ms": float(np.percentile(t, 99)),
-        "max_ms": float(t.max()),
-    }
+    total, split = run_closed_loop(BicycleMPC(params, cfg), a.scenario, a.steps)
+    m = {"scenario": a.scenario, "steps": a.steps} | summarise("ltv", total, split, a.discard)
     m["hz_at_p50"] = 1e3 / m["p50_ms"]
+    m = with_environment(m, settings, a)
     d = make_run_dir("bench_mpc", {"params": params, "mpc": cfg})
     (d / "metrics.json").write_text(json.dumps(m, indent=2))
+    if a.metrics_out:
+        a.metrics_out.write_text(json.dumps(m, indent=2))
     print(
         f"{a.scenario}: p50 {m['p50_ms']:.2f} ms  p90 {m['p90_ms']:.2f} ms  p99 {m['p99_ms']:.2f} ms  "
         f"max {m['max_ms']:.2f} ms  ({m['hz_at_p50']:.0f} Hz at p50)  -> {d}/metrics.json"
