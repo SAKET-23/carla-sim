@@ -1,6 +1,12 @@
 import numpy as np
+import pytest
 
-from hybrid_av.prediction.physics import PhysicsConfig, rollout_physics
+from hybrid_av.prediction.physics import (
+    PhysicsConfig,
+    rollout_physics,
+    rollout_physics_models,
+    rollout_physics_models_batch,
+)
 from hybrid_av.types import ObjectClass, ObjectState, TrackDetail
 
 CFG = PhysicsConfig(tau_a=1.5, tau_psi=1.5)  # the A5 design values, independent of the fitted defaults
@@ -105,3 +111,44 @@ def test_acceleration_below_its_noise_is_shrunk_but_confident_one_kept():
     sure = rollout_physics(detail(v=10.0, a=-3.0, mu=(0, 1, 0)), CFG).x[-1]
     assert abs(noisy - ref) < 0.02
     assert ref - sure > 3.0
+
+
+def models_detail(w=0.4, a=-2.0, mu=(0.5, 0.2, 0.3)):
+    """Combined state carries a noisy yaw rate; each model state holds only what its model owns."""
+    d = detail(v=10.0, w=w, a=a, mu=mu)
+    xm = np.tile(d.x, (3, 1))
+    xm[0, 5] = xm[0, 6] = 0.0  # CV
+    xm[1, 5] = 0.0  # CA keeps a
+    xm[2, 6] = 0.0  # CTRV keeps w
+    Pm = np.tile(d.P, (3, 1, 1))
+    return TrackDetail(d.obj, d.x, d.P, d.mu, d.score, d.coasting, xm, Pm)
+
+
+def test_models_give_one_hypothesis_per_model_weighted_by_mu():
+    hs = rollout_physics_models(models_detail(), CFG)
+    assert [h.prob for h in hs] == pytest.approx([0.5, 0.3, 0.2])  # sorted by probability
+    cv = hs[0]
+    np.testing.assert_allclose(cv.psi, 0.0)  # CV: no yaw rate leaks in from the combined state
+    np.testing.assert_allclose(cv.y, 0.0, atol=1e-9)
+    assert hs[1].psi[-1] - hs[1].psi[0] > 0.1  # CTRV turns
+    assert hs[2].x[-1] < cv.x[-1] - 1.0  # CA brakes
+
+
+def test_models_without_per_model_state_is_the_single_combined_hypothesis():
+    d = detail(v=10.0, w=0.3, mu=(0, 0, 1))
+    (h,) = rollout_physics_models(d, CFG)
+    ref = rollout_physics(d, CFG)
+    np.testing.assert_allclose(h.x, ref.x)
+    assert h.prob == 1.0
+
+
+def test_models_below_p_min_are_not_rolled_out_and_probs_renormalise():
+    hs = rollout_physics_models(models_detail(mu=(0.6, 0.3, 0.1)), CFG)
+    assert [h.prob for h in hs] == pytest.approx([0.6 / 0.9, 0.3 / 0.9])
+    (h,) = rollout_physics_models(models_detail(mu=(0.1, 0.05, 0.85)), CFG)
+    assert h.prob == pytest.approx(1.0)
+
+
+def test_top_only_gives_the_most_probable_model():
+    (h,) = rollout_physics_models_batch([models_detail()], CFG, top_only=[True])[0]
+    assert h.prob == 1.0 and np.allclose(h.psi, 0.0)  # CV is the most probable here

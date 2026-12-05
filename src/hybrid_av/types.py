@@ -69,6 +69,8 @@ class TrackDetail:
     mu: np.ndarray  # (3,) over [CV, CA, CTRV]
     score: float
     coasting: bool
+    xm: np.ndarray | None = None  # (3, 7) per-model states [CV, CA, CTRV] (D6); None for a plain CV track
+    Pm: np.ndarray | None = None  # (3, 7, 7)
 
 
 @dataclass(frozen=True, slots=True)

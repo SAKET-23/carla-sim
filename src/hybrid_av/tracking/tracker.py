@@ -507,6 +507,7 @@ class Tracker:
             if not (tr.confirmed or not confirmed_only):
                 continue
             obj = self._object(tr)
+            xm = Pm = None
             if tr.imm is None:  # 4-state CV track embedded in the 7-state [x, y, z, v, psi, 0, 0]
                 v = math.hypot(obj.vx, obj.vy)
                 u = np.array([obj.vx, obj.vy]) / v if v > 1e-6 else np.array([1.0, 0.0])
@@ -522,5 +523,6 @@ class Tracker:
                 x = x.copy()
                 x[4] = tr.yaw
                 mu = tr.imm.mu.copy()
-            out.append(TrackDetail(obj, x, P, mu, tr.score, tr.misses > 0))
+                xm, Pm = tr.imm.x.copy(), tr.imm.P.copy()
+            out.append(TrackDetail(obj, x, P, mu, tr.score, tr.misses > 0, xm, Pm))
         return out

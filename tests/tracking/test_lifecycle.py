@@ -137,3 +137,11 @@ def test_cv_lifecycle_unchanged():
     assert len(tr.tracks()) == 1  # 4 misses
     _step(tr, 14, [])
     assert tr.tracks() == []  # 5th miss deletes
+
+
+def test_track_details_expose_per_model_states():
+    tr = _confirmed()
+    (d,) = tr.track_details()
+    assert d.xm.shape == (3, 7) and d.Pm.shape == (3, 7, 7)
+    np.testing.assert_allclose(d.xm, tr._tracks[0].imm.x)
+    np.testing.assert_allclose(d.Pm, tr._tracks[0].imm.P)

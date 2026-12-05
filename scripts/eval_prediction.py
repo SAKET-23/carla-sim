@@ -49,7 +49,7 @@ from hybrid_av.prediction.lane_aligned import (
     lane_change_features,
     lane_hypotheses,
 )
-from hybrid_av.prediction.physics import PhysicsConfig, rollout_physics
+from hybrid_av.prediction.physics import PhysicsConfig, rollout_physics_models
 from hybrid_av.tracking.imm import ImmConfig
 from hybrid_av.tracking.tracker import Tracker, TrackerConfig
 from hybrid_av.types import ConstraintSpec, EgoState, LaneSegment, ObjectClass, ObjectState, TrackDetail
@@ -368,7 +368,9 @@ def _oracle(d, o):
     """TrackDetail with the ground-truth state (F9 diagnostic); P and mu stay the tracker's."""
     a = o.ax * math.cos(o.yaw) + o.ay * math.sin(o.yaw)
     x = np.array([o.x, o.y, o.z, math.hypot(o.vx, o.vy), o.yaw, o.yaw_rate, a])
-    return dataclasses.replace(d, obj=o, x=x)
+    return dataclasses.replace(
+        d, obj=o, x=x, xm=None, Pm=None
+    )  # per-model states are the tracker's: combined path
 
 
 def stb_seed(seed, oracle=False):
@@ -855,9 +857,11 @@ class RadiusSet:
 
     dist: dict  # t_blend -> (N, 3, 31)
     err: dict  # t_blend -> (N, 3, 31, 2) truth error along and across each hypothesis heading
-    raw_ac: np.ndarray  # (N, Q, 31) uncapped physics across-heading semi-axis
+    raw_ac: np.ndarray  # (N, Q, 3, 31) uncapped physics across-heading semi-axis per hypothesis
     prob: dict  # t_blend -> (N, 3)
-    raw: np.ndarray  # (N, Q, 31) uncapped physics radius
+    raw: (
+        np.ndarray
+    )  # (N, Q, 3, 31) uncapped physics radius per hypothesis (D6: one per IMM model without lanes)
     has_lane: dict  # t_blend -> (N, 3) bool: hypothesis comes from the lane predictor
     w: dict  # t_blend -> (31,)
     tag: np.ndarray  # (N,) regime of each detail
@@ -870,17 +874,22 @@ def radius_set(items, cfg) -> RadiusSet:
     err = {tb: [] for tb in TBS}
     raw, raw_ac = [], []
     for d, g, truth, _ in items:
-        ph = {q: rollout_physics(d, dataclasses.replace(cfg.physics, q_scale=q, r_max=1e9)) for q in QS}
-        raw.append(np.stack([ph[q].radius for q in QS]))
-        raw_ac.append(np.stack([ph[q].radius_across for q in QS]))
-        base = ph[QS[0]]
+        ph = {
+            q: rollout_physics_models(d, dataclasses.replace(cfg.physics, q_scale=q, r_max=1e9)) for q in QS
+        }
         lanes = (
             []
             if g is None or d.obj.cls == ObjectClass.PEDESTRIAN
             else lane_hypotheses(d, g, zero.lane, physics=cfg.physics)
         )
+        # D6: without lanes every IMM model is a hypothesis with its own radius; with lanes they all blend with the top model
+        own = {q: ph[q][:1] if lanes else ph[q] for q in QS}
+        own = {q: hs + [hs[0]] * (3 - len(hs)) for q, hs in own.items()}
+        raw.append(np.stack([np.stack([h.radius for h in own[q]]) for q in QS]))
+        raw_ac.append(np.stack([np.stack([h.radius_across for h in own[q]]) for q in QS]))
+        base = ph[QS[0]][0]
         for tb in TBS:
-            hs = sorted(blend(base, lanes, tb), key=lambda h: -h.prob)[:3]
+            hs = sorted(blend(base, lanes, tb) if lanes else tuple(ph[QS[0]]), key=lambda h: -h.prob)[:3]
             xy = np.stack(
                 [np.stack([h.x, h.y], -1) for h in hs] + [np.stack([hs[0].x, hs[0].y], -1)] * (3 - len(hs))
             )
@@ -906,31 +915,35 @@ def radius_set(items, cfg) -> RadiusSet:
 
 
 def rad(rs: RadiusSet, tb, q, rmax, r0, c) -> np.ndarray:
-    """(N, 31) radius of every hypothesis of a detail: w min(rmax, raw) + (1 - w)(r0 + c t) with lanes, else min(rmax, raw)."""
-    phys = np.minimum(rmax, rs.raw[:, QS.index(q)])  # (N, 31)
+    """(N, 3, 31) radius of every hypothesis: w min(rmax, raw) + (1 - w)(r0 + c t) with lanes, else min(rmax, raw)."""
+    phys = np.minimum(rmax, rs.raw[:, QS.index(q)])
     lane = r0 + c * np.arange(31) * 0.1
-    return np.where(rs.has_lane[tb][:, 0:1], rs.w[tb] * phys + (1 - rs.w[tb]) * lane, phys)
+    return np.where(rs.has_lane[tb][..., None], rs.w[tb] * phys + (1 - rs.w[tb]) * lane, phys)
 
 
 def rad_across(rs: RadiusSet, tb, q, rmax, a0, a1, along) -> np.ndarray:
-    """(N, 31) across-heading semi-axis, never above `along`: physics projection, lane a0 + a1 t, blended as rad()."""
+    """(N, 3, 31) across-heading semi-axis, never above `along`: physics projection, lane a0 + a1 t, blended as rad()."""
     phys = np.minimum(rmax, rs.raw_ac[:, QS.index(q)])
     lane = a0 + a1 * np.arange(31) * 0.1
-    return np.minimum(np.where(rs.has_lane[tb][:, 0:1], rs.w[tb] * phys + (1 - rs.w[tb]) * lane, phys), along)
+    return np.minimum(
+        np.where(rs.has_lane[tb][..., None], rs.w[tb] * phys + (1 - rs.w[tb]) * lane, phys), along
+    )
 
 
-def cov_of(rs: RadiusSet, tb, q, rmax, r0, c, p_min=SPEC_P, tag=None, across=None):
-    """Coverage and mean along radius; across = (a0, a1) scores the 90 % ellipse instead of the circle."""
+def cov_of(rs: RadiusSet, tb, q, rmax, r0, c, p_min=SPEC_P, tag=None, across=None, top=False):
+    """Coverage and mean along radius of the top hypothesis; across = (a0, a1) scores the 90 % ellipse instead of the circle.
+    The spec metric and the union are the same: truth inside the radius of ANY hypothesis with prob >= p_min; top = True
+    counts the most probable hypothesis only."""
     m = np.ones(len(rs.tag), bool) if tag is None else rs.tag == tag
-    r = rad(rs, tb, q, rmax, r0, c)[m][:, None, :]
+    r = rad(rs, tb, q, rmax, r0, c)[m]
     if across is None:
         inside = rs.dist[tb][m] <= r
     else:
-        ra = rad_across(rs, tb, q, rmax, *across, rad(rs, tb, q, rmax, r0, c))[m][:, None, :]
+        ra = rad_across(rs, tb, q, rmax, *across, rad(rs, tb, q, rmax, r0, c))[m]
         e = rs.err[tb][m]
         inside = (e[..., 0] / np.maximum(r, 1e-9)) ** 2 + (e[..., 1] / np.maximum(ra, 1e-9)) ** 2 <= 1.0
     ok = inside & (rs.prob[tb][m] >= p_min)[..., None]
-    cov = ok.any(1)[:, [10, 20, 30]].mean(0)
+    cov = (ok[:, :1] if top else ok).any(1)[:, [10, 20, 30]].mean(0)
     return cov, float(r[:, 0, [10, 20, 30]].mean())
 
 
@@ -1083,6 +1096,15 @@ def prd04(args, cfg, plots) -> dict:
                 hpool[i] >= 0.9,
             )
         )
+    # D6: the spec metric (truth inside the radius of any hypothesis with prob >= 0.15) is the union over the emitted
+    # hypotheses; the single-hypothesis version counts the most probable one only
+    one = np.mean([cov_of(rs, tb, q, rm, r0, c, across=ac, top=True)[0] for rs in sets.values()], axis=0)
+    one_h = np.mean([cov_of(rs, tb, q, rm, r0, c, across=ac, top=True)[0] for rs in hsets.values()], axis=0)
+    union_note = (
+        f"D6 per-model hypotheses: union (spec metric) pooled dev cov@1/2/3 = {np.round(pooled['after (tuned)'], 3).tolist()}, "
+        f"hold-out {np.round(hpool, 3).tolist()}; most probable hypothesis only: dev {np.round(one, 3).tolist()}, "
+        f"hold-out {np.round(one_h, 3).tolist()}; before D6 (single combined physics hypothesis, same radii procedure): dev [0.903, 0.766, 0.654], hold-out [0.898, 0.768, 0.655]"
+    )
     d = plots / "PRD-04"
     d.mkdir(parents=True, exist_ok=True)
     _fig, ax = plt.subplots(1, 3, figsize=(12, 3.5), sharey=True)
@@ -1094,11 +1116,11 @@ def prd04(args, cfg, plots) -> dict:
             if name == "after":
                 e = sets[k].err[par[0]]
                 ra = rad_across(sets[k], par[0], par[1], par[2], *ac, rr)
-                inside = (e[..., 0] / np.maximum(rr[:, None], 1e-9)) ** 2 + (
-                    e[..., 1] / np.maximum(ra[:, None], 1e-9)
+                inside = (e[..., 0] / np.maximum(rr, 1e-9)) ** 2 + (
+                    e[..., 1] / np.maximum(ra, 1e-9)
                 ) ** 2 <= 1.0
             else:
-                inside = sets[k].dist[par[0]] <= rr[:, None]
+                inside = sets[k].dist[par[0]] <= rr
             covs = (inside & (sets[k].prob[par[0]] >= SPEC_P)[..., None]).any(1).mean(0)
             a.plot(xs, covs, ls, label=f"{name} (mean radius {r[1]:.2f} m @1-3 s)")
         a.axhline(0.9, color="k", ls=":"), a.set(title=k, xlabel="horizon (s)"), a.legend(fontsize=7)
@@ -1107,7 +1129,7 @@ def prd04(args, cfg, plots) -> dict:
     _fig, a = plt.subplots(figsize=(5, 3.5))
     k = "PRD-02 curved lanes"
     for name, par in (("before", before), ("after", (tb, q, rm, r0, c))):
-        a.plot(np.arange(31) * 0.1, rad(sets[k], *par).mean(0), label=name)
+        a.plot(np.arange(31) * 0.1, rad(sets[k], *par)[:, 0].mean(0), label=name)
     a.set(xlabel="horizon (s)", ylabel="mean radius (m), curved lanes"), a.legend(), plt.tight_layout()
     plt.savefig(d / "radius_vs_horizon.png", dpi=110), plt.close()
     cfg = replace(
@@ -1130,7 +1152,7 @@ def prd04(args, cfg, plots) -> dict:
         "cfg": cfg,
         "coverage_before_after": {f"{n}|{k}": v[0].tolist() + [v[1]] for (n, k), v in cov_tab.items()},
         "data": "(a) PRD-01 (seeds 0-29, stride 0.5 s), PRD-02 (60 seeds) and PRD-03 (60 cut-in + 60 wobble seeds) development data; coverage = truth inside the radius of a hypothesis with prob >= 0.15",
-        "decision": f"t_blend = {tb}, q_scale = {q}, r_max = {rm}, r0 = {r0}, c = {c} (before: t_blend {before[0]}, q_scale {before[1]}, r_max {before[2]}, r0 {before[3]}, c {before[4]}); in-lane feasible point within the guard: {feasible}; ellipse (across {ac[0]} + {ac[1]} t m) loses no coverage against the circle on PRD-02/03: {ellipse_ok}; pooled bar reachable anywhere on the grid: {pooled_ok}; pooled 1 s coverage: ellipse {pooled['after (tuned)'][0]:.3f} against circle {circ_pooled[0]:.3f} (the ellipse lies inside the circle of its along axis, so it can only lose coverage; the fit keeps the loss on the lane sets at zero)\n\nCoverage (1 s, 2 s, 3 s) and mean radius:\n{extra}\n\nBy regime:\n{reg}",
+        "decision": f"t_blend = {tb}, q_scale = {q}, r_max = {rm}, r0 = {r0}, c = {c} (before: t_blend {before[0]}, q_scale {before[1]}, r_max {before[2]}, r0 {before[3]}, c {before[4]}); in-lane feasible point within the guard: {feasible}; ellipse (across {ac[0]} + {ac[1]} t m) loses no coverage against the circle on PRD-02/03: {ellipse_ok}; pooled bar reachable anywhere on the grid: {pooled_ok}; pooled 1 s coverage: ellipse {pooled['after (tuned)'][0]:.3f} against circle {circ_pooled[0]:.3f} (the ellipse lies inside the circle of its along axis, so it can only lose coverage; the fit keeps the loss on the lane sets at zero)\n\n{union_note}\n\nCoverage (1 s, 2 s, 3 s) and mean radius:\n{extra}\n\nBy regime:\n{reg}",
     }
 
 
@@ -1875,8 +1897,10 @@ def prd09_scene(n=50):
             float(rng.normal(0, 0.05)),
         )
         x = np.array([o.x, o.y, 0.8, v, psi, o.yaw_rate, 0.0])
-        mu = np.eye(3)[i % 3]
-        dets.append(TrackDetail(o, x, np.diag([0.1, 0.1, 0.01, 0.1, 0.01, 0.01, 0.1]), mu, 1.0, False))
+        mu = np.roll([0.6, 0.3, 0.1], i % 3)
+        P = np.diag([0.1, 0.1, 0.01, 0.1, 0.01, 0.01, 0.1])
+        # per-model states (D6): the 50 objects cost three rollouts each
+        dets.append(TrackDetail(o, x, P, mu, 1.0, False, np.tile(x, (3, 1)), np.tile(P, (3, 1, 1))))
     return dets, g
 
 

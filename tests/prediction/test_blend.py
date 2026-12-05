@@ -94,3 +94,11 @@ def test_batched_predict_equals_per_object_on_20_objects(graph):
             for f in ("prob", "x", "y", "psi", "radius", "radius_across"):
                 if getattr(hb, f) is not None:
                     np.testing.assert_allclose(getattr(ha, f), getattr(hb, f), atol=1e-9, rtol=0)
+
+
+def test_no_graph_with_model_states_gives_model_hypotheses():
+    from .test_physics import models_detail
+
+    po = predict_object(models_detail(), None, PredictionConfig())
+    assert len(po.hypotheses) == 3 and sum(h.prob for h in po.hypotheses) == pytest.approx(1.0)
+    assert po.hypotheses[0].prob == pytest.approx(0.5)

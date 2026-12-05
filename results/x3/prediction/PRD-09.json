@@ -2,24 +2,24 @@
  "rows": {
   "with lane graph / 50 objects": {
    "n": 50,
-   "ms/tick": 2.4500000290572643
+   "ms/tick": 3.2703750184737146
   },
   "no lane graph (physics only) / 50 objects": {
    "n": 50,
-   "ms/tick": 0.986083468887955
+   "ms/tick": 1.7273750272579491
   }
  },
  "checks": [
   {
    "name": "prediction p99 for 50 objects, with lane graph (ms per tick, Mac, one process)",
-   "value": "2.84 (p50 2.45)",
+   "value": "3.60 (p50 3.27)",
    "bar": "< 2",
    "outcome": "FAILED",
    "note": ""
   },
   {
    "name": "prediction p99 for 50 objects, no lane graph (physics only) (ms per tick, Mac, one process)",
-   "value": "1.02 (p50 0.99)",
+   "value": "1.82 (p50 1.73)",
    "bar": "< 2",
    "outcome": "PASSED",
    "note": ""
@@ -27,12 +27,12 @@
  ],
  "timing": {
   "with lane graph": {
-   "p50_ms": 2.4500000290572643,
-   "p99_ms": 2.835901861544698
+   "p50_ms": 3.2703750184737146,
+   "p99_ms": 3.6046524648554623
   },
   "no lane graph (physics only)": {
-   "p50_ms": 0.986083468887955,
-   "p99_ms": 1.019439062802121
+   "p50_ms": 1.7273750272579491,
+   "p99_ms": 1.8158098612912
   }
  },
  "data": "(a) 50 synthetic objects (40 cars, 10 pedestrians), prediction only (tracker excluded); repeated once on the pod in B1; Mac timing may be shared with other jobs",
