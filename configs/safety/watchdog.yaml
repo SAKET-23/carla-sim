@@ -1,0 +1,8 @@
+# One row per watched node (02-architecture.md section 5: >= 10 Hz at the 20 Hz tick => period_ticks <= 2).
+# planner_node deadline is a first proposal (no entry in configs/health/deadlines.yaml yet).
+nodes:
+  - {node: localization_node, topic: /localization/ego_state, period_ticks: 1, deadline_ms: 50, critical: true}
+  - {node: mpc_node, topic: /carla/ego/command, period_ticks: 1, deadline_ms: 10, critical: true}
+  - {node: planner_node, topic: /planning/local_trajectory, period_ticks: 2, deadline_ms: 20, critical: true}
+  - {node: detection_node, topic: /perception/detections3d, period_ticks: 1, deadline_ms: 15, critical: true}
+  - {node: tracker_node, topic: /perception/tracks3d, period_ticks: 1, deadline_ms: 3, critical: true}
