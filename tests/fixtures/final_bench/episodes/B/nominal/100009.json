@@ -1,0 +1,1 @@
+{"config": "B", "variant": "", "family": "nominal", "seed": 100009, "backend": "carla", "obs_mode": "ground_truth", "success": false, "at_fault": 0, "unavoidable": 0, "driving_score": NaN, "route_completion": NaN, "km": NaN, "min_ttc": NaN, "duration_s": NaN, "crashed": true, "git_tag": "bench-fixture"}
