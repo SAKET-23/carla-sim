@@ -41,10 +41,13 @@ def segment_ground(points: np.ndarray, ring: np.ndarray | None) -> np.ndarray:
     )
     ncell = cell.max() + 1
     key = col * ncell + cell
-    # representative = lowest point per (column, ring)
-    order = np.lexsort((z, key))
-    first = np.r_[True, key[order][1:] != key[order][:-1]]
-    rep = order[first]
+    # representative = lowest point per (column, ring); a stable sort of a small-int key keeps the first of equal heights
+    order = np.argsort(key.astype(np.uint16) if key.max() < 65536 else key, kind="stable")
+    ks, zs = key[order], z[order]
+    starts = np.flatnonzero(np.r_[True, ks[1:] != ks[:-1]])
+    gid = np.repeat(np.arange(len(starts)), np.diff(np.r_[starts, n]))
+    is_min = zs == np.minimum.reduceat(zs, starts)[gid]
+    rep = order[np.flatnonzero(is_min)[np.searchsorted(gid[is_min], np.arange(len(starts)))]]
     # sort reps by column then range
     o = np.lexsort((rng[rep], col[rep]))
     rep = rep[o]
@@ -83,9 +86,9 @@ def segment_ground(points: np.ndarray, ring: np.ndarray | None) -> np.ndarray:
         last_r = np.where(gk, rk, last_r)
     rep_ground = g[colid, rank]
     # map back: points are ground if their (column, ring) rep is ground and they are low
-    rep_k = key[rep]
-    sk = np.argsort(rep_k)
-    j = sk[np.searchsorted(rep_k[sk], key)]
+    slot = np.empty(key.max() + 1, np.int64)
+    slot[key[rep]] = np.arange(len(rep))
+    j = slot[key]
     return rep_ground[j] & (
         z <= h[j] + SAME_RING_TOL + MAX_SLOPE * rng * BIN_RAD
     )  # + one azimuth bin of slope

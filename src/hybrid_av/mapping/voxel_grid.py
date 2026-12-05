@@ -90,11 +90,13 @@ class VoxelGrid:
         if ((o >= 0) & (o < (nx, ny, nz))).all():  # no origin in the window: no carving, hits only
             self._carve(p, o)
             self._F[hit_lin] = False  # a hit beats a free pass through the same cell
-        free = np.flatnonzero(self._F)
-        self._F[free] = False
-        free = free[free < self._L.size]
+        # the scratch grid is window-local: rolling it by the window origin puts the free cells in storage order
+        n = self._n
+        Fw = self._F[: self._L.size].reshape(n)
+        free = np.flatnonzero(np.roll(Fw, tuple(v % m for v, m in zip(self._i0, n, strict=True)), (0, 1, 2)))
+        self._F[:] = False
         Lf = self._L.reshape(-1)
-        free, hit_lin = self._storage(free), self._storage(hit_lin)
+        hit_lin = self._storage(hit_lin)
         Lf[free] = np.maximum(Lf[free] + np.float32(self.l_free), self.l_min)
         Lf[hit_lin] = np.minimum(Lf[hit_lin] + np.float32(self.l_occ), self.l_max)
 
@@ -131,10 +133,17 @@ class VoxelGrid:
             -cnt, -np.arange(int(cnt[0]) if len(cnt) else 0)
         )  # rays with more than k samples
         F = self._F
-        for k, m in enumerate(alive):
-            F[
-                px[:m].astype(np.int32) * (ny * nz) + py[:m].astype(np.int32) * nz + pz[:m].astype(np.int32)
-            ] = True
+        a, b, c = (np.empty(len(cnt), np.int32) for _ in range(3))  # reused cell-index buffers
+        for m in alive:
+            a_, b_, c_ = a[:m], b[:m], c[:m]
+            np.copyto(a_, px[:m], casting="unsafe")
+            np.copyto(b_, py[:m], casting="unsafe")
+            np.copyto(c_, pz[:m], casting="unsafe")
+            a_ *= ny * nz
+            b_ *= nz
+            a_ += b_
+            a_ += c_
+            F[a_] = True
             px[:m] += ix[:m]
             py[:m] += iy[:m]
             pz[:m] += iz[:m]

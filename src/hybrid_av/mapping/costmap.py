@@ -44,11 +44,16 @@ def build_costmap(
     )  # shortcut: private window origin, add a public accessor when a second consumer needs it
     zc = (iz0 + np.arange(nz) + 0.5) * res
     gz = np.where(np.isnan(ground_z), ego_ground_z, ground_z)
-    h = zc[None, None, :] - gz[:, :, None]
-    occ = L > OCC_THRESHOLD
+    # occupied voxels are sparse: the height test, the band and the per-column z extent run on them only
+    # flatnonzero + divmod: np.nonzero on a 3-D array is 15x slower. C order: z ascending within a column
+    ox, oz = np.divmod(np.flatnonzero(L > OCC_THRESHOLD), nz)
+    ox, oy = np.divmod(ox, L.shape[1])
+    h = zc[oz] - gz[ox, oy]
     # a voxel counts when any part of it overlaps the band: fails on the safe side
     # shortcut: the highest hit per column is not kept, so the voxel stands in for it; exact needs per-column max z
-    obstacle = (occ & (h + res / 2 >= h_lo - _EPS) & (h - res / 2 <= h_hi)).any(2)
+    in_band = (h + res / 2 >= h_lo - _EPS) & (h - res / 2 <= h_hi)
+    obstacle = np.zeros(gz.shape, bool)
+    obstacle[ox[in_band], oy[in_band]] = True
     unknown = (np.abs(L) < UNKNOWN_BAND).all(2)
 
     # exact EDT; with no obstacle scipy returns garbage, so the distance is infinite
@@ -62,8 +67,10 @@ def build_costmap(
         )
     cost = np.where(obstacle, LETHAL, cost).astype(np.uint8)
 
-    zmin = np.where(occ, zc[None, None, :], np.inf).min(2)
-    zmax = np.where(occ, zc[None, None, :], -np.inf).max(2)
+    zmin = np.full(gz.shape, np.inf)
+    zmax = np.full(gz.shape, -np.inf)
+    zmin[ox[::-1], oy[::-1]] = zc[oz[::-1]]  # the last assignment wins: lowest z for zmin, highest for zmax
+    zmax[ox, oy] = zc[oz]
     free = ~np.isfinite(zmin)
     zmin, zmax = (
         np.where(free, gz, zmin),
