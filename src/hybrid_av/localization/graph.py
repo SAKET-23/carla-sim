@@ -36,6 +36,10 @@ class GraphConfig:
     gnss_reentry_chi2: float = (
         16.27  # chi-square 3 dof, 0.999: a fix inside this gate is added Gaussian, outside it Huber
     )
+    # Dead-reckoning limit, m since the last accepted absolute factor. Beyond about 1.8 km without a fix the
+    # incremental solver diverges (stale marginal priors in the unobservable yaw/position gauge, see
+    # results/slam/known_limits.md); 1000 m keeps a wide margin, and the ODD exits on loc_sigma long before.
+    max_dr_m: float = 1000.0
     imu_accel_sigma: float
     imu_gyro_sigma: float
     imu_bias_walk: float
@@ -91,6 +95,7 @@ class FusionGraph:
             gtsam.symbol_shorthand.B,
         )
         self.lag_s, self.dropped_stamps = lag_s, 0
+        self.dr_m = self.dr_s = 0.0  # distance and time since the last accepted absolute factor (GNSS or map)
         self._ts: list[tuple[int, float]] = []  # fixed lag: timestamps of the keys in the pending update
         # QR, not the default Cholesky: with no absolute fix the information matrix spans about 1e17 (stiff IMU
         # and bias chains against a soft absolute yaw/position), so Cholesky threw an indeterminant-system error after about 1 km
@@ -207,6 +212,8 @@ class FusionGraph:
         rel = gtsam.Pose3(T_rel)
         pose1 = pose0.compose(rel)
         dist = float(np.linalg.norm(T_rel[:3, 3]))
+        self.dr_m += dist
+        self.dr_s += t - t0
         if cov is None:
             sr, st = odom_sigmas(self.cfg, dist)
             noise = gtsam.noiseModel.Diagonal.Sigmas(np.r_[sr, st])
@@ -273,6 +280,8 @@ class FusionGraph:
         P = Rb @ self._isam.marginalCovariance(self._X(k))[3:, 3:] @ Rb.T
         r = xyz - pose.translation()
         inside = float(r @ np.linalg.solve(P + R, r)) <= cfg.gnss_reentry_chi2
+        if inside:  # a downweighted outlier does not count as an absolute fix
+            self.dr_m = self.dr_s = 0.0
         base = gtsam.noiseModel.Gaussian.Covariance(R)
         noise = (
             base
@@ -296,6 +305,7 @@ class FusionGraph:
         Rr = np.kron(np.eye(2), T[:3, :3].T)
         noise = gtsam.noiseModel.Gaussian.Covariance(Rr @ np.asarray(cov, float) @ Rr.T)
         self._graph.add(gtsam.PriorFactorPose3(self._X(k), gtsam.Pose3(T), noise))
+        self.dr_m = self.dr_s = 0.0
 
     def add_loop(self, t_i: float, t_j: float, T_rel: np.ndarray, cov: np.ndarray) -> None:
         """Between factor from the key nearest `t_i` to the one nearest `t_j` (offline full graph only)."""
@@ -308,8 +318,24 @@ class FusionGraph:
             gtsam.BetweenFactorPose3(self._X(i), self._X(j), gtsam.Pose3(np.asarray(T_rel, float)), noise)
         )
 
+    @property
+    def status(self) -> str:
+        """DEAD_RECKONING_LIMIT once `max_dr_m` has been driven since the last accepted GNSS or map factor."""
+        return "DEAD_RECKONING_LIMIT" if self.dr_m >= self.cfg.max_dr_m else "OK"
+
+    def sigma_floor(self) -> float:
+        """Horizontal 1-sigma (m) that odometry alone has grown to over `dr_m`: scale error plus the lateral
+        error of a heading random walk. `estimate` never reports less past the limit, so an over-confident
+        solver cannot look good there.
+        """
+        d = self.dr_m
+        return float(np.hypot(self.cfg.odom_sigma_trans * d, self.cfg.odom_sigma_rot * d**1.5))
+
     def estimate(self, t: float) -> tuple[EgoState, np.ndarray]:
-        """State at the key nearest `t` and its 6x6 covariance, ordered [x, y, z, rot x, rot y, rot z], map frame."""
+        """State at the key nearest `t` and its 6x6 covariance, ordered [x, y, z, rot x, rot y, rot z], map frame.
+
+        Past the dead-reckoning limit (`status`) the horizontal covariance is floored at `sigma_floor()`.
+        """
         self._flush()
         live = np.asarray(self._live("x"))
         k = int(live[np.argmin(np.abs(np.asarray(self._times)[live] - t))])
@@ -323,6 +349,11 @@ class FusionGraph:
         Rr = np.block([[R, np.zeros((3, 3))], [np.zeros((3, 3)), R]])
         P = Rr @ P @ Rr.T
         P = np.block([[P[3:, 3:], P[3:, :3]], [P[:3, 3:], P[:3, :3]]])
+        short = self.sigma_floor() ** 2 - float(np.linalg.eigvalsh(P[:2, :2])[-1])
+        if (
+            self.status != "OK" and short > 0
+        ):  # before the limit the graph's own (IMU-aided) covariance stands
+            P[:2, :2] += short * np.eye(2)
         vb = R.T @ vel
         acc, gyr = self._last_meas[k]
         p = pose.translation()

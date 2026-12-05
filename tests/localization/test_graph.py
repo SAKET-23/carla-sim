@@ -281,9 +281,8 @@ def test_no_absolute_fix_3km_estimate_does_not_throw():
 
 @pytest.mark.xfail(
     strict=True,
-    reason="NEES 3e6/7e3/1e4/4e4 vs [0.545, 4.38]: with a strong IMU and no absolute fix the estimate diverges "
-    "(yaw jumps, scale variable collapses) after about 1.8 km in both modes; not fixed by QR, dogleg or "
-    "finer relinearization",
+    reason="beyond the dead-reckoning limit; incremental solver diverges ~1.8 km (stale marginal priors in the "
+    "unobservable gauge); the ODD exits at the ODD exits at about 36 m of dead reckoning (test_odd_exit_before_dead_reckoning_limit). NEES 3e6/7e3/1e4/4e4 vs [0.545, 4.38]",
 )
 def test_no_absolute_fix_3km_nees_in_bounds():
     nees = []
@@ -307,3 +306,56 @@ def test_stale_wheel_gnss_map_stamps_ignored():
     g.add_map_pose(t - 10.0, np.eye(4), np.eye(6) * 1e-6)
     after, P1 = g.estimate(t)
     assert after == before and np.allclose(P0, P1) and g.dropped_stamps == n + 3
+
+
+def _loc_sigma(P):
+    return float(np.sqrt(np.linalg.eigvalsh(P[:2, :2])[-1]))
+
+
+def _denied_run(graph, run, *, stop=None):
+    """Feed a run; yield the arc length after every tick."""
+    for k, t in enumerate(run.t):
+        t = float(t)
+        graph.add_imu(t, run.imu_accel[k], run.imu_gyro[k])
+        graph.add_odometry(t, run.odom[k])
+        graph.add_wheel(t, float(run.wheel_v[k]))
+        if run.gnss_ok[k]:
+            graph.add_gnss(t, run.gnss_xyz[k])
+        yield run.arc[k]
+
+
+def test_odd_exit_before_dead_reckoning_limit():
+    # ODD `localisation` is inside iff loc_sigma < 0.5 m (X7 K-11); configs/safety/odd.yaml lands with X7
+    thr = 0.5
+    cfg = GraphConfig(imu_accel_sigma=0.01, imu_gyro_sigma=0.0005, imu_bias_walk=1e-5)
+    run = make_run(*_line(1200, speed=20.0), seed=13, dropouts=[(100.0, 1e9)])
+    exit_m = None
+    g = FusionGraph(cfg, 5.0)
+    for arc in _denied_run(g, run):
+        if arc > 100.0 and _loc_sigma(g.estimate(float(g._times[-1]))[1]) >= thr:
+            exit_m = g.dr_m
+            break
+    print(f"ODD_EXIT_M={exit_m}")
+    assert exit_m is not None and exit_m < 0.5 * cfg.max_dr_m, exit_m
+
+
+def test_dead_reckoning_limit_status_and_clearing():
+    cfg = GraphConfig(imu_accel_sigma=0.01, imu_gyro_sigma=0.0005, imu_bias_walk=1e-5, max_dr_m=200.0)
+    run = make_run(*_line(500, speed=20.0), seed=14, dropouts=[(50.0, 300.0)])
+    g, seen = FusionGraph(cfg, 5.0), {}
+    for arc in _denied_run(g, run):
+        _, P = g.estimate(float(g._times[-1]))
+        seen[round(float(arc))] = (g.status, _loc_sigma(P), g.dr_m)
+    assert seen[100][0] == "OK" and seen[240][0] == "OK"  # 190 m since the last fix
+    assert seen[260][0] == "DEAD_RECKONING_LIMIT" and seen[290][0] == "DEAD_RECKONING_LIMIT"
+    floor = float(np.hypot(0.01 * 250, 0.0035 * 250**1.5))
+    assert (
+        seen[290][1]
+        >= float(np.hypot(0.01 * seen[290][2], 0.0035 * seen[290][2] ** 1.5)) - 1e-6
+        > 0.5 * floor
+    )
+    assert seen[450][0] == "OK"  # GNSS is back and cleared it
+
+
+def test_dead_reckoning_limit_default_is_1000_m():
+    assert GraphConfig(imu_accel_sigma=0.0, imu_gyro_sigma=0.0, imu_bias_walk=0.0).max_dr_m == 1000.0
