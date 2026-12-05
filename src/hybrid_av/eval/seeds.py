@@ -9,6 +9,7 @@ from pathlib import Path
 
 HELDOUT_MIN = 100_000
 LEDGER = Path("results/heldout_ledger.jsonl")
+FREEZE = Path("results/FREEZE.json")
 
 
 class HeldoutSeedError(ValueError):
@@ -24,32 +25,55 @@ def _git(*args: str) -> str:
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
+def record_use(entry: dict, ledger_path: Path = LEDGER) -> None:
+    Path(ledger_path).parent.mkdir(parents=True, exist_ok=True)
+    with open(ledger_path, "a") as f:
+        f.write(json.dumps(entry) + "\n")
+
+
 def guard_seeds(
     seeds: Iterable[int],
     *,
     heldout_ok: bool,
+    final: bool = False,
+    freeze_path: Path = FREEZE,
     ledger_path: Path = LEDGER,
     purpose: str = "",
     config_sha256: str = "",
 ) -> None:
-    """Raise HeldoutSeedError on a held-out seed unless `heldout_ok`; every allowed held-out use appends a ledger line."""
+    """Raise HeldoutSeedError on a held-out seed unless `heldout_ok`; `final` also needs a freeze record matching the
+    exact git tag and no earlier final use under another tag. Every allowed held-out use appends a ledger line."""
     seeds = list(seeds)
     if not is_heldout(seeds):
         return
     if not heldout_ok:
         raise HeldoutSeedError(f"seeds >= {HELDOUT_MIN} are held out (max {max(seeds)}); needs heldout_ok")
-    entry = {
-        "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "purpose": purpose,
-        "seed_min": min(seeds),
-        "seed_max": max(seeds),
-        "config_sha256": config_sha256,
-        "git_sha": _git("rev-parse", "HEAD"),
-        "tag": _git("describe", "--exact-match", "--tags"),
-    }
-    Path(ledger_path).parent.mkdir(parents=True, exist_ok=True)
-    with open(ledger_path, "a") as f:
-        f.write(json.dumps(entry) + "\n")
+    tag = _git("describe", "--exact-match", "--tags")
+    if final:
+        try:
+            frozen = json.loads(Path(freeze_path).read_text()).get("tag")
+        except (OSError, ValueError):
+            raise HeldoutSeedError(f"final run needs a readable freeze record at {freeze_path}") from None
+        if not tag or frozen != tag:
+            raise HeldoutSeedError(f"freeze tag {frozen!r} is not the checked-out tag {tag!r}")
+        if Path(ledger_path).exists():
+            for line in Path(ledger_path).read_text().splitlines():
+                row = json.loads(line)
+                if row.get("final") and row.get("tag") != tag:
+                    raise HeldoutSeedError(f"held-out seeds already used for final under {row.get('tag')!r}")
+    record_use(
+        {
+            "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "purpose": purpose,
+            "seed_min": min(seeds),
+            "seed_max": max(seeds),
+            "config_sha256": config_sha256,
+            "git_sha": _git("rev-parse", "HEAD"),
+            "tag": tag,
+            "final": final,
+        },
+        ledger_path,
+    )
 
 
 def _json_seeds(obj) -> list[int]:

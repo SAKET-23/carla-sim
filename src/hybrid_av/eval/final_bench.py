@@ -130,7 +130,7 @@ EpisodeFn = Callable[[Cell, str, int], FinalRow]
 
 
 def refuse_heldout(seeds, *, reason: str = "") -> None:
-    """Hard check used when no A1 guard exists: seeds >= 100000 or seeds of the held-out configs are refused."""
+    """Smoke-override check: seeds >= 100000 or seeds of the held-out configs are refused."""
     named = set()
     for p in HELDOUT_CONFIGS:
         for s in yaml.safe_load(p.read_text())["scenarios"]:
@@ -138,17 +138,6 @@ def refuse_heldout(seeds, *, reason: str = "") -> None:
     bad = sorted(s for s in set(seeds) if s >= HELDOUT_MIN or s in named)
     if bad:
         raise HeldoutSeedError(f"held-out seeds refused ({bad[0]}..{bad[-1]}, {len(bad)}){reason}")
-
-
-def _guard(seeds: list[int], *, final: bool, purpose: str) -> None:
-    hook = getattr(_seeds, "guard_seeds", None)
-    if hook is not None:
-        hook(seeds, heldout_ok=True, final=final, purpose=purpose)
-        return
-    # INTEGRATION POINT X8 A1: seeds.guard_seeds (freeze tag check + use ledger) is not merged; refuse until it is.
-    if final:
-        raise HeldoutSeedError("final run needs the X8 A1 guard (hybrid_av.eval.seeds.guard_seeds)")
-    refuse_heldout(seeds, reason="; the X8 A1 guard is not available")
 
 
 def _path(out: Path, cell: Cell, family: str, seed: int) -> Path:
@@ -190,7 +179,7 @@ def run_matrix(
 ) -> list[FinalRow]:
     """Writes `<out>/episodes/<config>[_<variant>]/<family>/<seed>.json`, skipping files that exist."""
     out, plan = Path(out_dir), plan_episodes(spec, backend)
-    _guard([s for _, _, s in plan], final=final, purpose="x8 " + backend)
+    _seeds.guard_seeds([s for _, _, s in plan], heldout_ok=True, final=final, purpose="x8 " + backend)
     todo = [e for e in plan if not _path(out, *e).exists()]
     jobs = [(episode_fn, *e, backend, retries) for e in todo]
     if workers > 1:

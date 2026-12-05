@@ -111,3 +111,47 @@ def test_ledger_records_every_use(tmp_path):
     rows = [json.loads(x) for x in led.read_text().splitlines()]
     assert len(rows) == 2 and all(r["seed_min"] == 100000 and r["seed_max"] == 100049 for r in rows)
     assert rows[0]["purpose"] == "p" and {"time", "config_sha256", "git_sha", "tag"} <= set(rows[0])
+
+
+def _freeze(tmp_path, tag, git_tag, monkeypatch):
+    from hybrid_av.eval import seeds
+
+    f = tmp_path / "FREEZE.json"
+    if tag:
+        f.write_text(json.dumps({"tag": tag}))
+    monkeypatch.setattr(seeds, "_git", lambda *a: git_tag if a[0] == "describe" else "sha")
+    return f
+
+
+def test_final_requires_freeze_tag(tmp_path, monkeypatch):
+    from hybrid_av.eval.seeds import HeldoutSeedError, guard_seeds
+
+    led, kw = tmp_path / "l.jsonl", {"heldout_ok": True, "final": True, "ledger_path": tmp_path / "l.jsonl"}
+    with pytest.raises(HeldoutSeedError):
+        guard_seeds([100000], freeze_path=_freeze(tmp_path, None, "bench-a", monkeypatch), **kw)
+    with pytest.raises(HeldoutSeedError):
+        guard_seeds([100000], freeze_path=_freeze(tmp_path, "bench-x", "bench-a", monkeypatch), **kw)
+    assert not led.exists()
+    guard_seeds([100000], freeze_path=_freeze(tmp_path, "bench-a", "bench-a", monkeypatch), **kw)
+    assert json.loads(led.read_text())["final"] is True
+
+
+def test_second_freeze_refused(tmp_path, monkeypatch):
+    from hybrid_av.eval.seeds import HeldoutSeedError, guard_seeds
+
+    led = tmp_path / "l.jsonl"
+    led.write_text(json.dumps({"tag": "bench-a", "final": True}) + "\n")
+    kw = {"heldout_ok": True, "final": True, "ledger_path": led}
+    with pytest.raises(HeldoutSeedError):
+        guard_seeds([100000], freeze_path=_freeze(tmp_path, "bench-b", "bench-b", monkeypatch), **kw)
+    guard_seeds([100000], freeze_path=_freeze(tmp_path, "bench-a", "bench-a", monkeypatch), **kw)
+    assert len(led.read_text().splitlines()) == 2
+
+
+def test_x1_litesim_entry_does_not_block_x8(tmp_path, monkeypatch):
+    from hybrid_av.eval.seeds import guard_seeds
+
+    led = tmp_path / "l.jsonl"
+    led.write_text(json.dumps({"tag": "bench-litesim-x", "final": False}) + "\n")
+    f = _freeze(tmp_path, "bench-a", "bench-a", monkeypatch)
+    guard_seeds([100000], heldout_ok=True, final=True, freeze_path=f, ledger_path=led)

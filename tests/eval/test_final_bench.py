@@ -114,7 +114,7 @@ def test_runner_final_flag_calls_guard(tmp_path):
     with pytest.raises(
         seeds_mod.HeldoutSeedError if hasattr(seeds_mod, "HeldoutSeedError") else fb.HeldoutSeedError
     ):
-        fb.run_matrix(_small(), "litesim", tmp_path, Counter(), final=True)
+        fb.run_matrix(_small(100000, 1), "litesim", tmp_path, Counter(), final=True)  # no results/FREEZE.json
 
 
 def test_guard_hook_is_called_when_present(tmp_path, monkeypatch):
@@ -124,10 +124,7 @@ def test_guard_hook_is_called_when_present(tmp_path, monkeypatch):
     assert seen == {"heldout_ok": True, "final": True, "purpose": "x8 litesim"}
 
 
-def test_fallback_refuses_heldout_without_hook(tmp_path, monkeypatch):
-    monkeypatch.delattr(seeds_mod, "guard_seeds", raising=False)
-    with pytest.raises(fb.HeldoutSeedError):
-        fb.run_matrix(_small(100000, 1), "litesim", tmp_path, Counter(), final=False)
+def test_refuse_heldout():
     with pytest.raises(fb.HeldoutSeedError):
         fb.refuse_heldout([100049])
     fb.refuse_heldout([50000, 60000])  # development and validation seeds pass
