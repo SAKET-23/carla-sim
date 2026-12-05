@@ -18,6 +18,7 @@ from hybrid_av.config import load_dataclass
 from hybrid_av.eval.metrics import ood_failed, saturation_fraction
 from hybrid_av.eval.runner import run_episode
 from hybrid_av.eval.seeds import guard_seeds
+from hybrid_av.eval.stats import paired_bootstrap_ci
 from hybrid_av.features.spec import FEATURE_NAMES
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
@@ -35,6 +36,7 @@ _METRICS = {  # summary key -> row column
     "route_completion": "route_completion",
     "failure_rate": "failed",
     "complete_frac": "complete",
+    "off_road": "off_road",
 }
 
 
@@ -182,21 +184,44 @@ def _summarise(rows: list[dict]) -> dict:
     return out
 
 
+def retention(rows: list[dict], edited: str = "edited_wet", base: str = "base_policy") -> dict:
+    """Mean nominal driving score of `edited` over `base`, with a paired-bootstrap 95 % CI (by seed)."""
+
+    def ds(method):
+        return {
+            r["seed"]: r["driving_score"]
+            for r in rows
+            if r["method"] == method and r["family"] == "nominal" and not r["crashed"]
+        }
+
+    e, b = ds(edited), ds(base)
+    seeds = sorted(e.keys() & b.keys())
+    ea, ba = np.array([e[k] for k in seeds]), np.array([b[k] for k in seeds])
+    _, lo, hi = paired_bootstrap_ci(ea, ba, stat=np.mean)
+    return {
+        "edited": edited,
+        "base": base,
+        "n": len(seeds),
+        "retention": float(ea.mean() / ba.mean()),
+        "ci95": [1 + lo / float(ba.mean()), 1 + hi / float(ba.mean())],
+    }
+
+
 def _fmt(m: dict, nd: int) -> str:
     return f"{m['mean']:.{nd}f} [{m['ci95'][0]:.{nd}f}, {m['ci95'][1]:.{nd}f}]"
 
 
 def _report_md(summary: dict) -> str:
     lines = [
-        "| method | family | n | driving score | completion | failure rate | complete frac | collisions |",
-        "|---|---|---|---|---|---|---|---|",
+        "| method | family | n | driving score | completion | failure rate | complete frac | off-road frac | collisions |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for method, fams in summary.items():
         for family, c in fams.items():
             lines.append(
                 f"| {method} | {family} | {c['n']} | {_fmt(c['driving_score'], 1)} "
                 f"| {_fmt(c['route_completion'], 3)} | {_fmt(c['failure_rate'], 3)} "
-                f"| {_fmt(c['complete_frac'], 3)} | {c['collisions_total']} |"
+                f"| {_fmt(c['complete_frac'], 3)} | {_fmt(c['off_road'], 3)} | {c['collisions_total']} |"
             )
     return "\n".join(lines) + "\n"
 
@@ -294,4 +319,6 @@ def run_benchmark(
         w.writerows(rows)
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     (out / "report.md").write_text(_report_md(summary))
+    if {"base_policy", "edited_wet"} <= set(order):
+        (out / "retention.json").write_text(json.dumps(retention(rows), indent=2))
     return BenchmarkReport(rows, summary)
