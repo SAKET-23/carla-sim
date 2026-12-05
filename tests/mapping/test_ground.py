@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from hybrid_av.mapping.ground import segment_ground
 
@@ -98,3 +99,45 @@ def test_lying_pedestrian_top_is_not_ground():
     m = segment_ground(p, r)
     assert not m[np.repeat(on, NAZ)].any()
     assert m[np.repeat(rng > 11.6, NAZ)].all()
+
+
+def planar_slope_scene(slope_deg, max_range=30.0, n_az=360, az_dir=0.0):
+    """E3 scene: multi-beam LiDAR at 1.9 m above the plane z = tan(slope) * (x cos az_dir + y sin az_dir)."""
+    az = np.linspace(-np.pi, np.pi, n_az, endpoint=False)
+    el = np.radians(np.linspace(-24.0, 2.0, 32))
+    A, E = np.meshgrid(az, el)
+    d = np.stack([np.cos(E) * np.cos(A), np.cos(E) * np.sin(A), np.sin(E)], -1).reshape(-1, 3)
+    ring = np.repeat(np.arange(32), n_az).astype(np.uint16)
+    n = np.array(
+        [
+            -np.tan(np.radians(slope_deg)) * np.cos(az_dir),
+            -np.tan(np.radians(slope_deg)) * np.sin(az_dir),
+            1.0,
+        ]
+    )
+    den = d @ n
+    t = np.full(len(d), np.inf)
+    ok = den < 0
+    t[ok] = -1.9 / den[ok]
+    m = t <= max_range
+    return d[m] * t[m, None], ring[m]
+
+
+@pytest.mark.parametrize(
+    "deg",
+    [
+        3,
+        5,
+        10,
+        pytest.param(
+            15,
+            marks=pytest.mark.xfail(
+                strict=True, reason="ground fraction < 0.99 vs 0.99: 15 deg exceeds the 10 deg slope limit"
+            ),
+        ),
+    ],
+)
+@pytest.mark.parametrize("az_dir", [0.0, np.pi / 2, np.pi])  # uphill ahead, to the side, behind
+def test_slope_10deg_is_ground_e3_planar_30m(deg, az_dir):
+    p, r = planar_slope_scene(deg, az_dir=az_dir)
+    assert segment_ground(p, r).mean() >= 0.99

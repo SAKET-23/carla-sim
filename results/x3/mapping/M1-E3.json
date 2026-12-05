@@ -3,21 +3,35 @@
  "checks": [
   {
    "name": "ground F1, flat street with cars and walls",
-   "value": "0.986 (min 0.985, 20 seeds)",
+   "value": "0.985 (min 0.984, 20 seeds)",
    "bar": ">= 0.9",
    "outcome": "PASSED",
    "note": ""
   },
   {
    "name": "ground F1 on a uniform slope (3, 5, 10, 15 deg uphill ahead)",
-   "value": "3 deg 0.001, 5 deg 0.000, 10 deg 0.000, 15 deg 0.000",
-   "bar": "reported, no bar",
-   "outcome": "REPORTED",
-   "note": "segment_ground seeds ground only within 0.5 m of the cloud's lowest point; on a planar slope the lowest point is far behind the sensor (3 deg, 30 m range: F1 0.04, 100 m: 0.001)"
+   "value": "3 deg 0.997, 5 deg 0.996, 10 deg 0.992, 15 deg 0.927",
+   "bar": ">= 0.9",
+   "outcome": "PASSED",
+   "note": "BEFORE the F22 fix: FAILED, 3 deg 0.001, 5 deg 0.000, 10 deg 0.000, 15 deg 0.000 (ground seeded only within 0.5 m of the cloud's global lowest point, which on a planar slope is far behind the sensor; 3 deg, 30 m range: F1 0.04). AFTER: seeded per 20 deg sector from the lowest nearest-ring point"
+  },
+  {
+   "name": "false lethal costmap cells, 5-50 m ring, 10 deg slope, empty street, grid inputs: all_hits",
+   "value": "16301 cells over 10 runs (max 1650 in one run, ring has 46024 cells; before the F22 fix 37866)",
+   "bar": "0",
+   "outcome": "FAILED",
+   "note": "ground points count as hits here; columns without a ground point in the last scan fall back to the flat ego plane in build_costmap, so far slope ground reads as an obstacle (costmap fallback, not segmentation)"
+  },
+  {
+   "name": "false lethal costmap cells, 5-50 m ring, 10 deg slope, empty street, grid inputs: no_ground_hits",
+   "value": "0 cells over 10 runs (max 0 in one run, ring has 46024 cells; before the F22 fix 37866)",
+   "bar": "0",
+   "outcome": "PASSED",
+   "note": ""
   },
   {
    "name": "0.15 m kerb top labelled non-ground (share)",
-   "value": "0.069",
+   "value": "0.057",
    "bar": "reported, no bar",
    "outcome": "REPORTED",
    "note": ""
@@ -320,13 +334,13 @@
   ]
  },
  "slope_f1": {
-  "3": 0.000541425557841108,
-  "5": 0.00011137924633376649,
-  "10": 0.0001555330896648262,
-  "15": 8.316008316008316e-05
+  "3": 0.9968960575590465,
+  "5": 0.9962417211632459,
+  "10": 0.9917784994029745,
+  "15": 0.9269012050308489
  },
  "exp": "M1-E3",
  "title": "Ground segmentation",
- "bar": "ground F1 >= 0.9 on flat; slope reported",
- "verdict": "pass"
+ "bar": "ground F1 >= 0.9 on flat and on 3-15 deg slopes (F22)",
+ "verdict": "fail"
 }

@@ -480,26 +480,33 @@ def ground_scene(seed, slope=0.0, kerb=False, sigma=LIDAR_SIGMA):
     return p, ring, gt
 
 
-def far_ground_lethal(seed, variant, cars=False, frames=15):
+def far_ground_lethal(seed, variant, cars=False, frames=15, slope=0.0, near=30):
     """Flat street (walls at 15 m, no kerb; parked cars if `cars`, whose footprints +0.6 m are not counted as false): drive 1 m per frame through the whole chain and count
-    lethal costmap cells and falsely non-ground points 30-50 m from the final ego pose, |y| < 12 m."""
+    lethal costmap cells and falsely non-ground points 30-50 m from the final ego pose, |y| < 12 m.
+    `near` is the ring's inner range. `slope` (rise per metre along x): the ground is the plane z = slope * x, the ego climbs it, no walls or cars."""
     rng = np.random.default_rng(seed)
     g = VoxelGrid()
     n_ng = n_far = 0
     for i in range(frames):
+        zi = slope * i
         p, ring, gt = cast(
-            (float(i), 0.0, SENSOR_Z), default_boxes(cars=cars), n_az=2000, sigma=LIDAR_SIGMA, rng=rng
+            (float(i), 0.0, SENSOR_Z + zi),
+            default_boxes(cars=cars, walls=not slope),
+            slope=slope,
+            n_az=2000,
+            sigma=LIDAR_SIGMA,
+            rng=rng,
         )
-        gm = segment_ground(p - [float(i), 0.0, 0.0], ring)
+        gm = segment_ground(p - [float(i), 0.0, zi], ring)
         far = (
             gt
-            & (np.hypot(p[:, 0] - i, p[:, 1]) > 30)
+            & (np.hypot(p[:, 0] - i, p[:, 1]) > near)
             & (np.hypot(p[:, 0] - i, p[:, 1]) < 50)
             & (np.abs(p[:, 1]) < 12)
         )
         n_far += int(far.sum())
         n_ng += int((far & ~gm).sum())
-        ego = np.array([float(i), 0.0, 0.0])
+        ego = np.array([float(i), 0.0, zi])
         g.scroll(ego)
         g.update(p, ego + [0, 0, SENSOR_Z], hit_mask=None if variant == "all_hits" else ~gm)
     # ground height per column from ground-labelled points of the last frame, NaN where there is none
@@ -510,12 +517,14 @@ def far_ground_lethal(seed, variant, cars=False, frames=15):
     np.add.at(gz_sum, (ij[ok, 0], ij[ok, 1]), p[gm][ok, 2])
     np.add.at(gz_n, (ij[ok, 0], ij[ok, 1]), 1)
     gz = np.where(gz_n > 0, gz_sum / np.maximum(gz_n, 1), np.nan)
-    cm = build_costmap(g, gz, None, np.zeros((400, 400), bool), r_inscribed=1.0, k=3.0, ego_ground_z=0.0)
+    cm = build_costmap(
+        g, gz, None, np.zeros((400, 400), bool), r_inscribed=1.0, k=3.0, ego_ground_z=slope * (frames - 1)
+    )
     H, W = cm.cost.shape
     xs = cm.origin[0] + (np.arange(W) + 0.5) * cm.res - (frames - 1)
     ys = cm.origin[1] + (np.arange(H) + 0.5) * cm.res
     X, Y = np.meshgrid(xs, ys)
-    ring_m = (np.hypot(X, Y) > 30) & (np.hypot(X, Y) < 50) & (np.abs(Y) < 12)
+    ring_m = (np.hypot(X, Y) > near) & (np.hypot(X, Y) < 50) & (np.abs(Y) < 12)
     legit = np.zeros_like(ring_m)
     Xw = X + (frames - 1)
     for lo, hi in default_boxes(cars=cars, walls=False):
@@ -549,13 +558,37 @@ def m1_e3(seeds, plots):
         ]
         slopes[deg] = float(np.mean(sc))
     checks.append(
-        info(
+        check(
             "ground F1 on a uniform slope (3, 5, 10, 15 deg uphill ahead)",
             ", ".join(f"{k} deg {v:.3f}" for k, v in slopes.items()),
-            "segment_ground seeds ground only within 0.5 m of the cloud's lowest point; on a planar slope the "
-            "lowest point is far behind the sensor (3 deg, 30 m range: F1 0.04, 100 m: 0.001)",
+            ">= 0.9",
+            min(slopes.values()) >= 0.9,
+            "BEFORE the F22 fix: FAILED, 3 deg 0.001, 5 deg 0.000, 10 deg 0.000, 15 deg 0.000 (ground seeded only within "
+            "0.5 m of the cloud's global lowest point, which on a planar slope is far behind the sensor; 3 deg, 30 m "
+            "range: F1 0.04). AFTER: seeded per 20 deg sector from the lowest nearest-ring point",
         )
     )
+    t10 = math.tan(math.radians(10))
+    before = {
+        "all_hits": 37866,
+        "no_ground_hits": 37866,
+    }  # old ground.py, same scene and seeds 0-9, measured for F22
+    for v in ("all_hits", "no_ground_hits"):
+        rs = [far_ground_lethal(s, v, False, slope=t10, near=5) for s in seeds[:10]]
+        n = sum(r[2] for r in rs)
+        checks.append(
+            check(
+                f"false lethal costmap cells, 5-50 m ring, 10 deg slope, empty street, grid inputs: {v}",
+                f"{n} cells over {len(rs)} runs (max {max(r[2] for r in rs)} in one run, ring has {rs[0][3]} cells; "
+                f"before the F22 fix {before[v]})",
+                "0",
+                n == 0,
+                ""
+                if n == 0
+                else "ground points count as hits here; columns without a ground point in the last scan fall back to "
+                "the flat ego plane in build_costmap, so far slope ground reads as an obstacle (costmap fallback, not segmentation)",
+            )
+        )
     kt = []
     for s in seeds[:5]:
         p, r, gt = ground_scene(s, kerb=True)
@@ -1060,7 +1093,7 @@ EXPERIMENTS = {
         "Ghosts behind moving objects, polar vs exact free space",
         "ghosts < 2 % of swept cells after 1 s; polar vs exact IoU >= 0.9",
     ),
-    "M1-E3": (m1_e3, "Ground segmentation", "ground F1 >= 0.9 on flat; slope reported"),
+    "M1-E3": (m1_e3, "Ground segmentation", "ground F1 >= 0.9 on flat and on 3-15 deg slopes (F22)"),
     "M1-E5": (
         m1_e5,
         "Radar dynamic layer",
