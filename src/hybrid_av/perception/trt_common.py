@@ -1,11 +1,17 @@
 """TensorRT 10 engine loading and execution with torch.cuda buffers. `tensorrt` is imported lazily."""
 
+import os
 from pathlib import Path
 
 import numpy as np
 import torch
 
 _MSG = "TensorRT engine not found: {p}. Build it on this GPU with: uv run python scripts/export_models.py --build-engines"
+
+
+def engine_path(cfg: dict) -> Path:
+    """cfg["engine"] with ${GPU_SLUG} replaced by the env var (default rtx-4000-ada): engines are built per GPU."""
+    return Path(cfg["engine"].replace("${GPU_SLUG}", os.environ.get("GPU_SLUG", "rtx-4000-ada")))
 
 
 def require_engine(path: Path) -> Path:
