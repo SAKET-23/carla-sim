@@ -1328,7 +1328,7 @@ def prd05(args, cfg, plots) -> dict:
             f"{fmt(uncued['share'])} ({uncued['n']} of {npairs} pairs)",
             ">= 0.90",
             uncued["share"] is not None and uncued["share"] >= 0.9,
-            "only the kerb-distance prior (p_cross) can fire here; the full-window row stays as measured",
+            "these pairs pass only because the kerb prior flags every standing walker near the kerb (false-cross share per walker moving away: 0.99), so nothing predicts the crossing; slow_speed was picked on the dev grid",
         ),
         check(
             "false cross hypotheses on walkers moving away, share of walker-scans",

@@ -11,8 +11,8 @@
    "minADE@3": 0.6084011515288007,
    "minFDE@3": 1.0300409305507836,
    "miss": 0.0813474551338629,
-   "NLL": 0.6358261733678264,
-   "Brier": 0.22336494578349103,
+   "NLL": 0.6375670015991193,
+   "Brier": 0.22403999798259044,
    "ms/tick": null
   },
   "pedestrian model / pedestrian / stop": {
@@ -26,8 +26,8 @@
    "minADE@3": 0.25270868225684306,
    "minFDE@3": 0.27906178678743015,
    "miss": 0.008090614886731391,
-   "NLL": 0.6115024208926426,
-   "Brier": 0.21136029633660464,
+   "NLL": 0.6120107435221624,
+   "Brier": 0.21178838764596838,
    "ms/tick": null
   },
   "pedestrian model / pedestrian / along": {
@@ -41,8 +41,8 @@
    "minADE@3": 0.8828800235339781,
    "minFDE@3": 1.5463079366088694,
    "miss": 0.2490438364224772,
-   "NLL": 0.6073055225621626,
-   "Brier": 0.20955726751047338,
+   "NLL": 0.5955006742015116,
+   "Brier": 0.20432581522396737,
    "ms/tick": null
   },
   "pedestrian model / pedestrian / away": {
@@ -56,8 +56,8 @@
    "minADE@3": 0.8966956544584357,
    "minFDE@3": 1.5655215303423229,
    "miss": 0.2497793468667255,
-   "NLL": 0.15281651741696006,
-   "Brier": 0.05273707357834038,
+   "NLL": 0.15048365799484523,
+   "Brier": 0.051713568892396304,
    "ms/tick": null
   }
  },
@@ -81,7 +81,7 @@
    "value": "0.967 (1305 of 1375 pairs)",
    "bar": ">= 0.90",
    "outcome": "PASSED",
-   "note": "only the kerb-distance prior (p_cross) can fire here; the full-window row stays as measured"
+   "note": "these pairs pass only because the kerb prior flags every standing walker near the kerb (false-cross share per walker moving away: 0.99), so nothing predicts the crossing; slow_speed was picked on the dev grid"
   },
   {
    "name": "false cross hypotheses on walkers moving away, share of walker-scans",
@@ -99,7 +99,7 @@
   }
  ],
  "data": "(a) synthetic start/stop/turn walkers (cross, stop, along, away; dev seeds 0-99 fit, test 100-199) next to a stub two-edge road; (b) LiteSim pedestrian_crossing through the ActorManager, kinematic ego (not a full LiteSim episode, no MP4); LiteSim walkers are scripted",
- "decision": "p_cross = 0.296, p_stop = 0.351, p_continue = 0.353 (outcome frequencies among 14679 dev walkers that receive all three hypotheses: a result about our generator's mix); slow_speed = 1.5, cross_angle = 1.571 (dev grid: most recall with false cross < 0.10); cross_speed = 1.2, r_slope = 0.8 (grid: best minFDE@3 on crossers among coverage >= 0.9 at 1, 2, 3 s)",
+ "decision": "p_cross = 0.287, p_stop = 0.351, p_continue = 0.362 (outcome frequencies among 16177 dev walkers that receive all three hypotheses: a result about our generator's mix); slow_speed = 1.5, cross_angle = 1.571 (dev grid: most recall with false cross < 0.10); cross_speed = 1.2, r_slope = 0.8 (grid: best minFDE@3 on crossers among coverage >= 0.9 at 1, 2, 3 s)",
  "exp": "PRD-05",
  "title": "Pedestrian hypotheses",
  "bar": "cross present with prob > 0.2 for >= 90 % of crossings starting within 3 s; false cross on walkers moving away < 10 %",
