@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -19,6 +20,8 @@ from hybrid_av.safety.fallback import FallbackConfig, _pursuit
 from hybrid_av.types import ConstraintSpec, Control, Corridor, EgoState, ObjectState, PredictedObject
 from hybrid_av.vehicle.dynamics import TAU_KIN, V_BLEND_LO, V_FLOOR_EPS, V_KIN_SWITCH, rk4_step
 from hybrid_av.vehicle.params import TyreParams, VehicleParams, stiffness_to_B
+
+_log = logging.getLogger(__name__)
 
 try:
     import casadi as ca
@@ -591,6 +594,11 @@ class BicycleNMPC:
             )
             if yield_slots:
                 self._brake_next = float(rows[:, yield_slots].max()) > c.yield_slack_brake
+                if self._brake_next:
+                    _log.info(
+                        "yield row slack %.2f m: planned stop on the next tick",
+                        float(rows[:, yield_slots].max()),
+                    )
         else:
             self._fails += 1
             self._warm = None

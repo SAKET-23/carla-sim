@@ -119,16 +119,36 @@ def test_stopped_car_in_lane_stops_nmpc(backend):
         assert np.abs(tr["y"]).max() < 0.2 and gap >= MIN_GAP, (v_kmh, mu, np.abs(tr["y"]).max(), gap)
 
 
+def _cutin_scenario(ttc=1.5, v_e=10.0, v_l=4.0, t_cut=1.0, t_lc=2.0):
+    """The cut_in actor from the left lane; the gap is `ttc` s of closing time when the lane change starts."""
+    gap = ttc * (v_e - v_l)  # bumper to bumper if the ego holds v_e until t_cut (cut_in.build's convention)
+    s0 = (4.7 + CAR[0]) / 2 + gap + v_e * t_cut - v_l * t_cut
+    cutter = ScriptedActor(
+        1, ObjectClass.CAR, "cut_in", {"s0": s0, "v": v_l, "lane": 1.0, "t_cut": t_cut, "t_lc": t_lc}
+    )
+    return Scenario(
+        "cut_in",
+        0,
+        RouteBuilder.straight(300.0, v_e, 3.5),
+        None,
+        (),
+        1.0,
+        (cutter,),
+        (),
+        (),
+        10.0,
+        v_e,
+        0.0,
+        (1, 0),
+    )
+
+
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_cutin_ttc_1p5_no_collision(backend):
-    """The ego-lane state right after a cut-in: a 4 m/s car 1.5 s of closing time ahead of the 10 m/s ego."""
-    v_e, v_l = 10.0, 4.0
-    s0 = 1.5 * (v_e - v_l) + CAR[0] / 2 + P.a + 0.5
-    lead = ScriptedActor(1, ObjectClass.CAR, "lead", {"s0": s0, "v_cruise": v_l, "brake_t": -1.0})
-    sc = Scenario(
-        "cut_in", 0, RouteBuilder.straight(300.0, v_e, 3.5), None, (), 1.0, (lead,), (), (), 8.0, v_e, 0.0
-    )
-    res = _episode(backend, sc)
+    res = _episode(backend, _cutin_scenario())
+    tr = res.trace
+    gap = np.hypot(tr["actors_xy"][:, 0, 0] - tr["x"], tr["actors_xy"][:, 0, 1] - tr["y"])
+    print(f"cut-in {backend}: min centre distance {np.nanmin(gap):.2f} m, infractions {res.infractions}")
     assert sum(v for k, v in res.infractions.items() if k.startswith("collision")) == 0, res.infractions
 
 
@@ -171,6 +191,16 @@ def test_friction_ellipse_slack_positive_when_forced(backend):
         0.0, 0.0, 0.0, 0.0, 14.0, 0.0, 0.35
     )  # a_y = 4.9 m/s^2 against 0.85 * 0.35 * g = 2.9, no time to react
     res = _fresh(backend).solve(ego, circle_reference(ego, 40.0, 14.0, CFG.N), mu=0.35)
+    assert res.slack_friction_max > 0.0 and np.isfinite([res.control.delta, res.control.ax]).all()
+    assert res.status in ("solved", "solved_inaccurate")
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_friction_ellipse_tyre_mode_slack_positive_when_forced(backend):
+    cfg = dataclasses.replace(CFG, ay_mode="tyre")
+    m = BicycleNMPC(P, T, cfg, backend=backend)
+    ego = EgoState(0.0, 0.0, 0.0, 0.0, 14.0, 0.0, 0.35)
+    res = m.solve(ego, circle_reference(ego, 40.0, 14.0, cfg.N), mu=0.35)
     assert res.slack_friction_max > 0.0 and np.isfinite([res.control.delta, res.control.ax]).all()
     assert res.status in ("solved", "solved_inaccurate")
 
