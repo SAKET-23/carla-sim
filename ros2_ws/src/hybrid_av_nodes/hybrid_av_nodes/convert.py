@@ -22,8 +22,12 @@ from hybrid_av.perception.base import Box3D, RadarDetection
 from hybrid_av.planning.route import Route, RouteBuilder
 from hybrid_av.types import (
     ActuatorCommand,
+    ConstraintSpec,
     EgoState,
     Hypothesis,
+    LanePlan,
+    LocalTrajectory,
+    Maneuver,
     ObjectClass,
     ObjectState,
     Observation,
@@ -455,6 +459,53 @@ def fill_detection_array(
     msg.detections = dets
 
 
+# --- planning messages -------------------------------------------------------------
+SPEC_KINDS = ("yield", "keep_left", "keep_right")  # ConstraintSpec.kind code = index
+
+
+def fill_local_trajectory(msg, traj: LocalTrajectory, dt: float, spec_factory: Callable[[], Any]) -> None:
+    fill_stamp(msg.header.stamp, traj.t0)
+    msg.dt, msg.status, msg.cost = _f32(dt), traj.status, _f32(traj.cost)
+    for f in ("x", "y", "psi", "v", "kappa", "a", "d_left", "d_right"):
+        setattr(msg, f, _f32s(getattr(traj, f)))
+    specs = []
+    for sp in traj.specs:
+        m = spec_factory()
+        m.track_id, m.hypothesis, m.kind = sp.track_id, sp.hypothesis, SPEC_KINDS.index(sp.kind)
+        m.s_a, m.t_from, m.t_to = _f32(sp.s_a), _f32(sp.t_from), _f32(sp.t_to)
+        specs.append(m)
+    msg.specs = specs
+
+
+def local_trajectory_from_msg(msg) -> LocalTrajectory:
+    arr = lambda a: np.asarray(a, np.float64)
+    specs = tuple(
+        ConstraintSpec(s.track_id, s.hypothesis, SPEC_KINDS[s.kind], s.s_a, s.t_from, s.t_to)
+        for s in msg.specs
+    )
+    x = arr(msg.x)
+    return LocalTrajectory(
+        np.arange(len(x)) * float(msg.dt), x, arr(msg.y), arr(msg.psi), arr(msg.v), arr(msg.kappa), arr(msg.a),
+        msg.status, float(msg.cost), stamp_to_sec(msg.header.stamp), arr(msg.d_left), arr(msg.d_right), specs,
+    )  # fmt: skip
+
+
+def fill_maneuver(msg, m: Maneuver) -> None:
+    msg.state, msg.target_lane, msg.v_target = m.state, m.target_lane, _f32(m.v_target)
+    msg.s_stop = math.nan if m.s_stop is None else _f32(m.s_stop)
+    msg.allow_leave_lane = m.allow_leave_lane
+    msg.s_deadline = math.nan if m.s_deadline is None else _f32(m.s_deadline)
+
+
+def fill_lane_plan(msg, plan: LanePlan) -> None:
+    msg.segment_ids, msg.cues = list(plan.segments), list(plan.cues)
+    fill_route(msg.route, plan.route)
+    msg.goal.x, msg.goal.y = plan.goal
+    msg.window_s_start = _f32s([w[0] for w in plan.windows])
+    msg.window_s_end = _f32s([w[1] for w in plan.windows])
+    msg.window_lane = [w[2] for w in plan.windows]
+
+
 # --- msgns-style builders: SimpleNamespace trees shaped like the ROS messages -----------
 def ns_header():
     return NS(stamp=NS(sec=0, nanosec=0), frame_id="")
@@ -500,6 +551,25 @@ def ns_traffic_context():
 
 def ns_route_info():
     return NS(header=ns_header(), x=[], y=[], speed_limit=[], lane_width=[])
+
+
+def ns_constraint_spec():
+    return NS(track_id=0, hypothesis=0, kind=0, s_a=0.0, t_from=0.0, t_to=0.0)
+
+
+def ns_local_trajectory():
+    return NS(header=ns_header(), dt=0.0, status="", cost=0.0, specs=[],
+              **{f: [] for f in ("x", "y", "psi", "v", "kappa", "a", "d_left", "d_right")})  # fmt: skip
+
+
+def ns_maneuver():
+    return NS(header=ns_header(), state="", target_lane=0, v_target=0.0, s_stop=0.0,
+              allow_leave_lane=False, s_deadline=0.0)  # fmt: skip
+
+
+def ns_lane_plan():
+    return NS(header=ns_header(), segment_ids=[], cues=[], route=ns_route_info(), goal=NS(x=0.0, y=0.0, z=0.0),
+              window_s_start=[], window_s_end=[], window_lane=[])  # fmt: skip
 
 
 def ns_feature_vector():
