@@ -8,7 +8,7 @@ import pytest
 from tests.infra.g1util import ROOT, run, stub
 
 X0 = ROOT / "infra" / "runpod" / "x0"
-SCRIPTS = ("regen_detection.sh", "resume_pointpillars.sh", "g3_close.sh")
+SCRIPTS = ("regen_detection.sh", "resume_pointpillars.sh", "g3_close.sh", "ped_ab_check.sh")
 GOOD = (
     "2026-11-29 12:42:42,626   INFO  Train:   68/80 ( 85%) [   0/800 (  0%)]  Loss: 0.1431 (0.143)  "
     "LR: 5.110e-04  Time cost: 00:05/1:19:12 [00:06/105:36:16]  Acc_iter 53601   "
@@ -45,6 +45,16 @@ def test_regen_detection_dry_run_plan(tmp_path):
     assert [c for c in gen if "--split test" in c] == [c for c in gen if "Town10HD_Opt" in c]
     assert "merge_dataset_parts.py --kind det" in lines[-2]
     assert "prepare_pcdet.py --data /workspace/datasets/det" in lines[-1]
+
+
+def test_ped_ab_check_dry_run(tmp_path):
+    r = run(X0 / "ped_ab_check.sh", [], {"DRY": "1", "OUT": "/o"}, tmp_path / "bin")
+    assert r.returncode == 0, r.stderr
+    a, b = r.stdout.splitlines()
+    for ln in (a, b):
+        assert "--towns Town10HD_Opt " in ln and "--frames-per-town 200 " in ln
+    assert a.endswith("--no-rendering") and "--out /o/no-rendering " in a
+    assert b.endswith("--no-no-rendering") and "--out /o/no-no-rendering " in b
 
 
 def test_regen_towns_limits(tmp_path):

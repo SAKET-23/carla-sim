@@ -358,3 +358,10 @@ def test_detection_script_images_writes_channels(fake_carla, tmp_path):
     np.testing.assert_allclose(
         T @ [11.5, 0.0, 1.6, 1.0], [0.0, 0.0, 10.0, 1.0], atol=1e-9
     )  # 10 m ahead of the camera
+
+
+def test_detection_summary_reports_pedestrian_labels(fake_carla, tmp_path, capsys):
+    _run_det(_load("gen_detection_dataset"), tmp_path, "Town01", "train")
+    cap = capsys.readouterr()
+    assert "Town01 labels (boxes/frames):" in cap.out
+    assert "0 pedestrian labels" in cap.err  # the fake LiDAR has no points on walkers

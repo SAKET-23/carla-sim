@@ -88,25 +88,33 @@ class Collector:
         walkers, controller_bp = bp_lib.filter("walker.pedestrian.*"), bp_lib.find("controller.ai.walker")
         d = np.hypot(xy[:, 0] - e.x, xy[:, 1] - e.y)
         ring = np.flatnonzero((d >= radius_m[0]) & (d <= radius_m[1]))
-        for wi, ci in moves:
-            old, ctrl = self.walker_pairs[wi]
-            ctrl.stop()
-            for a in (ctrl, old):
-                a.destroy()
-                session.actors.remove(a)
-            new = world.try_spawn_actor(walkers[int(rng.integers(len(walkers)))], carla.Transform(locs[ci]))
+        staged = []
+        for wi, ci in moves:  # spawn first: a failed spawn keeps the old walker, so the pool does not shrink
+            old, old_ctrl = self.walker_pairs[wi]
+            at = locs[ci]
+            new = world.try_spawn_actor(
+                walkers[int(rng.integers(len(walkers)))],
+                carla.Transform(carla.Location(at.x, at.y, at.z + 1.0)),
+            )
             if new is None:
-                self.walker_pairs[wi] = None
                 short += 1
                 continue
             session.actors.append(new)
             ctrl = world.spawn_actor(controller_bp, carla.Transform(), attach_to=new)
             session.actors.append(ctrl)
+            if old_ctrl.is_alive:
+                old_ctrl.stop()
+            for a in (old_ctrl, old):
+                if a.is_alive:
+                    a.destroy()
+                session.actors.remove(a)
+            staged.append((wi, new, ctrl))
+        world.tick()  # controllers must exist in a ticked world before start()
+        for wi, new, ctrl in staged:
             ctrl.start()
             ctrl.go_to_location(locs[int(rng.choice(ring))])
             ctrl.set_max_speed(1.4)
             self.walker_pairs[wi] = (new, ctrl)
-        self.walker_pairs = [p for p in self.walker_pairs if p is not None]
         return short
 
     def set_weather(self, index: int) -> None:

@@ -220,7 +220,12 @@ class Actor:
     def set_transform(self, transform):
         self.transform = transform
 
+    @property
+    def is_alive(self):
+        return not self.destroyed
+
     def destroy(self):
+        self.world.destroy_calls.append((self.id, self.is_alive))  # (id, alive when destroyed)
         self.destroyed = True
         self.world.actors.pop(self.id, None)
         return True
@@ -477,6 +482,7 @@ class FakeWorld:
         self._map = Map(_current_map)
         self._pending: dict[int, object] = {}
         self._dropped: set[tuple[int, int]] = set()
+        self.destroy_calls: list[tuple[int, bool]] = []
 
     def get_settings(self):
         return copy.copy(self.settings)

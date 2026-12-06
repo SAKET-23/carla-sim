@@ -6,6 +6,7 @@ asynchronous mode. Boxes and scan come from the same snapshot frame (ECC-30).
 """
 
 import argparse
+import collections
 import hashlib
 import math
 import os
@@ -199,6 +200,7 @@ def main(argv=None) -> None:
             specs = {s.id: s for s in c.specs}
             saved, ticks, t0 = 0, 0, time.monotonic()
             town_ids, respawn = [], False
+            labels, label_frames = collections.Counter(), collections.Counter()
             for k in range(a.warmup + a.frames_per_town * a.stride):
                 snap, data = c.tick()
                 ticks += 1
@@ -224,6 +226,8 @@ def main(argv=None) -> None:
                     speeds = {i: math.hypot(v.x, v.y) for i, v in vel.items()}
                     extras = frame_extras(data, specs, sched[saved // ef], speeds, rig_hash)
                 writer.write_frame(idx, pts, boxes, extras)
+                labels.update(b.cls.name for b in boxes)
+                label_frames.update({b.cls.name for b in boxes})
                 append_meta(a.out, idx, town, a.split)
                 town_ids.append(idx)
                 n += 1
@@ -235,6 +239,12 @@ def main(argv=None) -> None:
                     checks += 1
         writer.write_split(a.split, town_ids)  # per town: a crash keeps the finished towns
         print(f"{town}: {saved} frames, {ticks / (time.monotonic() - t0):.2f} ticks/s")
+        print(
+            f"{town} labels (boxes/frames): "
+            + ", ".join(f"{c} {labels[c]}/{label_frames[c]}" for c in sorted(labels))
+        )
+        if not labels["PEDESTRIAN"]:
+            print(f"{town}: WARNING 0 pedestrian labels", file=sys.stderr)
 
 
 if __name__ == "__main__":

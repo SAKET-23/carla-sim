@@ -109,7 +109,9 @@ def destroy_actors(client, actors) -> None:
     import carla
 
     # ECC-03: sensors (and walker AI controllers) must be stopped before destroy, or a late callback can segfault
-    for sensor in (a for a in actors if isinstance(a, (carla.Sensor, carla.WalkerAIController))):
+    for sensor in (
+        a for a in actors if a.is_alive and isinstance(a, (carla.Sensor, carla.WalkerAIController))
+    ):
         sensor.stop()
     client.apply_batch_sync([carla.command.DestroyActor(a.id) for a in actors])
 
