@@ -297,7 +297,8 @@ class AutonomyStack:
                 limit = float(self.route.sample(np.array([feats.route_s]))["speed_limit"][0])
                 action = replace(action, alpha_v=min(action.alpha_v, v_cap / limit))
             if np.isfinite(d_ped):  # a stop line (the reference may brake harder than comfort for it)
-                line = feats.route_s + d_ped - OCC_MARGIN_M
+                # the reference ignores a line at or behind s0: inside the margin stop right here instead
+                line = max(feats.route_s + d_ped - OCC_MARGIN_M, feats.route_s + ego.vx * dt + 0.1)
                 stop_s = line if stop_s is None else min(stop_s, line)
         s0 = feats.route_s + ego.vx * dt  # aligns reference point 0 with the delay-compensated MPC state
         ref = self.ref_gen.generate(self.route, ego, s0, action, feats.mu_est, stop_s)

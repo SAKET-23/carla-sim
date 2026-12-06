@@ -73,3 +73,10 @@ def test_previously_failing_seeds_no_longer_collide():
             {"family": "occluded_pedestrian", "mode": "l4", "seed": seed, "fault": None}, cfg, policy=pol
         )
         assert row["at_fault"] == 0, seed
+
+
+def test_pedestrian_in_the_lane_inside_the_stop_margin_still_brakes_to_a_stop():
+    # the 2 m margin line is already behind the ego: it must not be dropped (50008 eased the brake and hit)
+    ped = _ped(-1.2, 1.4, s=43.5)
+    assert _ref_v(True, [ped])[-1] < 1.0
+    assert _ref_v(False, [ped])[-1] > 5.0
