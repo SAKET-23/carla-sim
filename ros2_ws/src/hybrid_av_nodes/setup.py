@@ -31,6 +31,7 @@ setup(
             "tracker_node = hybrid_av_nodes.tracker_node:main",
             "watchdog_node = hybrid_av_nodes.watchdog_node:main",
             "supervisor_node = hybrid_av_nodes.supervisor_node:main",
+            "planner_node = hybrid_av_nodes.planner_node:main",
             "fault_relay_node = hybrid_av_nodes.fault_relay_node:main",
         ]
     },

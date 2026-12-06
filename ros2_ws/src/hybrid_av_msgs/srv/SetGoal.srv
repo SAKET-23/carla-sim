@@ -1,0 +1,4 @@
+geometry_msgs/Point goal
+---
+bool success
+float32 route_length
