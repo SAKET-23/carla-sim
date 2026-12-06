@@ -32,6 +32,8 @@ setup(
             "watchdog_node = hybrid_av_nodes.watchdog_node:main",
             "supervisor_node = hybrid_av_nodes.supervisor_node:main",
             "fault_relay_node = hybrid_av_nodes.fault_relay_node:main",
+            "stereo_node = hybrid_av_nodes.stereo_node:main",
+            "thermal_node = hybrid_av_nodes.thermal_node:main",
         ]
     },
 )

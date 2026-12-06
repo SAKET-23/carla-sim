@@ -46,4 +46,4 @@ def test_exception_in_block_still_reports_and_reraises():
 def test_deadlines_yaml_has_every_node():
     d = yaml.safe_load(DEADLINES.read_text())
     assert set(d) == {"carla_bridge", "litesim_node", "segmentation_node", "detection_node", "tracker_node",
-                      "mpc_node", "policy_node", "localization_node"}  # fmt: skip
+                      "mpc_node", "policy_node", "localization_node", "stereo_node", "thermal_node"}  # fmt: skip
