@@ -7,6 +7,7 @@ import rclpy
 from hybrid_av_msgs.msg import (
     FeatureVector,
     MpcDiagnostics,
+    OddStatus,
     PolicyAction,
     ReferenceTrajectory,
     RouteInfo,
@@ -20,9 +21,11 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import Bool
 
 from hybrid_av.config import load_dataclass
 from hybrid_av.mpc.controller import MPCConfig
+from hybrid_av.mpc.nmpc import NMPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.safety.supervisor import SupervisorOutput
 from hybrid_av.stack import AutonomyStack
@@ -31,7 +34,7 @@ from hybrid_av.types import PolicyAction as LibAction
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
 from hybrid_av_nodes import convert as C
-from hybrid_av_nodes.health import attach_health
+from hybrid_av_nodes.health import _repo_path, attach_health
 from hybrid_av_nodes.mpc_core import MpcCore
 from hybrid_av_nodes.stamp_sync import StampSync
 from hybrid_av_nodes.tick_loop import StampMailbox
@@ -56,10 +59,17 @@ class MpcNode(Node):
             raise ValueError(f"mode must be ground_truth or perception, got {self.mode!r}")
         vehicle, mpc, ref = p("vehicle", "").value, p("mpc", "").value, p("reference", "").value
         mpc_cfg = _load(MPCConfig, mpc)
+        controller, safety = p("controller", "ltv").value, p("safety", "off").value  # ltv | nmpc, off | on
+        if controller not in ("ltv", "nmpc") or safety not in ("off", "on"):
+            raise ValueError(f"controller ltv|nmpc, safety off|on; got {controller!r}, {safety!r}")
         stack = AutonomyStack(
             VehicleParams.from_yaml(vehicle) if vehicle else VehicleParams(),
             LongitudinalMap(), mpc_cfg, _load(ReferenceConfig, ref),
+            controller=controller, safety=safety == "on",
+            nmpc_cfg=load_dataclass(NMPCConfig, p("nmpc", "").value or _repo_path("configs/mpc/nmpc.yaml"))
+            if controller == "nmpc" else None,
         )  # fmt: skip
+        self.safety = safety == "on"
         self.dt = mpc_cfg.dt
         supervisor = p("supervisor", "off").value  # off | l3 | l4
         if supervisor not in ("off", "l3", "l4"):
@@ -98,6 +108,11 @@ class MpcNode(Node):
         )  # fmt: skip
         if supervisor != "off":
             self.create_subscription(SupervisorState, "/safety/supervisor", self._on_supervisor, reliable(10))
+        if safety == "on":
+            self.create_subscription(
+                OddStatus, "/safety/odd", lambda m: self.core.on_odd(m.mu_est), reliable(10)
+            )
+            self.aeb_pub = self.create_publisher(Bool, "/safety/aeb", reliable(10))
         self.features_pub = self.create_publisher(FeatureVector, "/autonomy/features", reliable(1))
         self.diag_pub = self.create_publisher(MpcDiagnostics, "/autonomy/mpc_diagnostics", reliable(10))
         self.ref_pub = self.create_publisher(ReferenceTrajectory, "/autonomy/reference", reliable(1))
@@ -188,6 +203,8 @@ class MpcNode(Node):
         rm = stamped(ReferenceTrajectory())
         C.fill_reference(rm, out.reference, self.dt)
         self.ref_pub.publish(rm)
+        if self.safety:
+            self.aeb_pub.publish(Bool(data=out.aeb))
         cm = stamped(VehicleCommand())  # last: the tick owner proceeds as soon as it arrives
         C.fill_command(cm, out.command)
         self.cmd_pub.publish(cm)

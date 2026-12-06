@@ -40,6 +40,8 @@ ARGS = {  # name -> default; empty string means "not set"
     "localization": "ground_truth",  # ground_truth | kiss | fused
     "paint": "none",  # none | onehot | scores | oracle: PointPainting in detection_node
     "supervisor": "off",  # off | l3 | l4: the ODD supervisor node
+    "controller": "ltv",  # ltv | nmpc: the acados NMPC needs the nmpc extra and ACADOS_SOURCE_DIR
+    "safety": "off",  # off | on: fallback chain and AEB in mpc_node, watchdog_node, bridge late-command stop; on when supervisor != off
 }
 
 
@@ -78,6 +80,11 @@ def _nodes(context):
         raise RuntimeError(f"mode must be ground_truth or perception, got {a['mode']!r}")
     if a["supervisor"] not in ("off", "l3", "l4"):
         raise RuntimeError(f"supervisor must be off, l3 or l4, got {a['supervisor']!r}")
+    if a["controller"] not in ("ltv", "nmpc"):
+        raise RuntimeError(f"controller must be ltv or nmpc, got {a['controller']!r}")
+    if a["safety"] not in ("off", "on"):
+        raise RuntimeError(f"safety must be off or on, got {a['safety']!r}")
+    safety = a["safety"] == "on" or a["supervisor"] != "off"
     if a["filter"] not in ("cv", "imm"):
         raise RuntimeError(f"filter must be cv or imm, got {a['filter']!r}")
     if a["mapping"] not in ("off", "local", "local+fleet"):
@@ -105,6 +112,7 @@ def _nodes(context):
     owner_params = {
         "scenario": a["scenario"], "seed": int(a["seed"]), "max_ticks": int(a["max_ticks"]),
         "result_path": a["result_path"],
+        **({"command_timeout": 0.2, "late_stop_after": 3} if safety else {}),
     }  # fmt: skip
     owner = Node(  # the tick owner publishes /clock: no use_sim_time
         package="hybrid_av_nodes", executable="litesim_node" if a["sim"] == "litesim" else "carla_bridge",
@@ -118,8 +126,11 @@ def _nodes(context):
     actions = [
         node("hybrid_av_bringup", "static_tf", rig=rig),
         node("hybrid_av_nodes", "policy_node", policy=a["policy"]),
-        node("hybrid_av_nodes", "mpc_node", mode=a["mode"], peer_wait_s=30.0),
-    ]
+        node("hybrid_av_nodes", "mpc_node", mode=a["mode"], peer_wait_s=30.0, controller=a["controller"],
+             safety="on" if safety else "off"),
+    ]  # fmt: skip
+    if safety:
+        actions.append(node("hybrid_av_nodes", "watchdog_node"))
     if fused:  # publishes /localization/ego_state and the TF itself
         actions.append(node("hybrid_av_nodes", "fusion_localization_node"))
     else:

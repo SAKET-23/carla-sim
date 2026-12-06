@@ -156,3 +156,31 @@ def test_route_mode_output_is_bit_identical_to_legacy():
             got.append([out.command.steer, out.command.throttle, out.command.brake])
             obs, _ = sim.step(out.command)
         assert got == cmds, name
+
+
+def test_stack_safety_off_has_no_selector():
+    st = AutonomyStack(VehicleParams(), LongitudinalMap(), MPCConfig(), ReferenceConfig())
+    assert st.selector is None and st.mpc.__class__.__name__ == "BicycleMPC"
+    r = RouteBuilder.straight(300, 13.89)
+    st.reset(r)
+    out = st.act(_obs_on(r, s=10.0, vx=10.0), PolicyAction(1.0, 0.0, 0.0))
+    assert out.level == 0 and not out.aeb
+
+
+def test_stack_selects_nmpc():
+    import pytest
+
+    pytest.importorskip("acados_template")
+    st = AutonomyStack(VehicleParams(), LongitudinalMap(), MPCConfig(), ReferenceConfig(), controller="nmpc")
+    assert st.mpc.__class__.__name__ == "BicycleNMPC"
+    r = RouteBuilder.straight(300, 13.89)
+    st.reset(r)
+    out = st.act(_obs_on(r, s=10.0, vx=10.0), PolicyAction(1.0, 0.0, 0.0))
+    assert np.isfinite(out.control.ax) and out.mpc.status in ("solved", "solved_inaccurate")
+
+
+def test_stack_rejects_unknown_controller():
+    import pytest
+
+    with pytest.raises(ValueError, match="controller"):
+        AutonomyStack(VehicleParams(), LongitudinalMap(), MPCConfig(), ReferenceConfig(), controller="x")

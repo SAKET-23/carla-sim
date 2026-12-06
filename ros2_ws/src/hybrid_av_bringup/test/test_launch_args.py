@@ -88,3 +88,13 @@ def test_launch_fleet_arg_default_zero():
     assert mod.ARGS["fleet"] == "0" and mod.ARGS["mapping"] == "off"
     assert "fleet_map_node" not in _launch_executables()
     assert "fleet_map_node" in _launch_executables(mapping="local+fleet", fleet="2")
+
+
+def test_launch_args_controller_and_safety_defaults():
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.ARGS["controller"] == "ltv" and mod.ARGS["safety"] == "off"
+    assert "watchdog_node" not in _launch_executables()
+    assert "watchdog_node" in _launch_executables(safety="on")
+    assert "watchdog_node" in _launch_executables(supervisor="l3")  # on is implied
