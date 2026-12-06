@@ -23,7 +23,8 @@ ORDER = [
 
 
 def _load(d: Path, pattern: str):
-    return {p.stem: json.loads(p.read_text()) for p in sorted(d.glob(pattern))}
+    out = {p.stem: json.loads(p.read_text()) for p in sorted(d.glob(pattern))}
+    return {k: v for k, v in out.items() if isinstance(v, dict)}  # geolocation_pairs.json is a list
 
 
 def _ticks(r):

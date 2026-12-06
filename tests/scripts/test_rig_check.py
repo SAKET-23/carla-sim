@@ -137,6 +137,30 @@ def test_probe_radar_sign_ignores_off_fov_altitude_returns(fake_carla, monkeypat
     assert r["car_speed_mps"] == 0.0 and r["car_raw_velocities"] == [-8.0] * 9  # the fake car does not move
 
 
+def test_probe_radar_sign_discards_warmup_returns(fake_carla, monkeypatch):
+    # on the pod the car's first ticks read ~4400 m/s (spawn/teleport transient, wheels not yet spinning)
+    glitch, good, n = clutter(4440.0), clutter(-8.0), [0]
+    orig = fake_carla._default_datum
+
+    def datum(t):
+        if t != "sensor.other.radar":
+            return orig(t)
+        n[0] += 1
+        return radar_datum(fake_carla, glitch if n[0] <= probe.RADAR_WARMUP_TICKS else good)
+
+    monkeypatch.setattr(fake_carla, "_default_datum", datum)
+    monkeypatch.setattr(probe, "SETTLE_S", 0)
+    r = probe.case_radar_sign(fake_carla.last_world, ticks=3)
+    assert r["pass"] is True and abs(r["car_velocity"] - -8.0) < 0.1
+
+
+def test_probe_radar_sign_drops_nonphysical_speeds(fake_carla, monkeypatch):
+    patch_radar(monkeypatch, fake_carla, clutter(-8.0) + [[4440.0, 0.0, 0.0, 38.0]] * 20)
+    monkeypatch.setattr(probe, "SETTLE_S", 0)
+    r = probe.case_radar_sign(fake_carla.last_world, ticks=3)
+    assert r["pass"] is True and r["nonphysical_returns"] > 0 and max(map(abs, r["car_raw_velocities"])) < 50
+
+
 def test_probe_radar_range_and_car_on_road(fake_carla, monkeypatch):
     patch_radar(monkeypatch, fake_carla, [[0.0, 0.0, 0.0, d] for d in (118.0, 120.0, 122.0)])
     monkeypatch.setattr(probe, "SETTLE_S", 0)
@@ -199,6 +223,14 @@ def test_report_table_columns(tmp_path):
     assert md.index("### publish by sensor: v1_full") < md.index(
         "### publish by sensor: none"
     )  # slowest first
+
+
+def test_report_skips_non_dict_json(tmp_path):
+    _write(tmp_path, "geolocation_pairs.json", [{"lat": 0.0}])  # the probe also dumps a list here
+    _write(tmp_path, "lidar.json", {"case": "lidar", "pass": True})
+    out = tmp_path / "t.md"
+    assert report.main(["--in", str(tmp_path), "--out", str(out)]) == 0
+    assert "| lidar | pass" in out.read_text() and "geolocation_pairs" not in out.read_text()
 
 
 def test_report_selects_fallback_dt_001(tmp_path):
