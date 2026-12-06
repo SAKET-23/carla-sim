@@ -182,6 +182,11 @@ def case_radar_range(world, ticks=20):
     }
 
 
+RADAR_WARMUP_TICKS = (
+    20  # the car's first ticks after spawn read ~4400 m/s on the pod; wait for it to reach speed
+)
+
+
 def case_radar_sign(world, ticks=20, speed=8.0, gate_m=5.0):
     """A car approaches the stationary ego: through our converter and compensation the closing speed must be about -speed."""
     import carla
@@ -195,7 +200,12 @@ def case_radar_sign(world, ticks=20, speed=8.0, gate_m=5.0):
         ego = s.ego()
         msgs = _radar(s, ego, range=100)
         car = _car(s, ego, d, parked=False)
-        for _ in range(ticks):
+        car.apply_control(
+            carla.VehicleControl(manual_gear_shift=True, gear=0)
+        )  # neutral: locked wheels slowed it to 2.4 m/s
+        for i in range(RADAR_WARMUP_TICKS + ticks):
+            if i == RADAR_WARMUP_TICKS:
+                msgs.clear()  # keep only returns from after the warm-up
             e, c = ego.get_transform().location, car.get_transform().location
             n = math.hypot(e.x - c.x, e.y - c.y) or 1.0
             car.set_target_velocity(carla.Vector3D(speed * (e.x - c.x) / n, speed * (e.y - c.y) / n, 0.0))
@@ -212,12 +222,17 @@ def case_radar_sign(world, ticks=20, speed=8.0, gate_m=5.0):
         & (abs(raw[:, 2]) <= math.radians(5.0))
         & (abs(raw[:, 0]) > 1.0)
     ]
+    nonphysical = int(
+        (abs(near[:, 0]) > 3 * speed).sum()
+    )  # reported, not hidden: no car closes at 3x its commanded speed
+    near = near[abs(near[:, 0]) <= 3 * speed]
     ext, ego_at_rest = RadarExtrinsic("rig_check", mount_x, 0.0, 1.0, 0.0), EgoState(0, 0, 0, 0, 0, 0, 0)
     v = [compensated_range_rate(det, ext, ego_at_rest) for det in radar_to_lib(near, "rig_check")]
     car_v = float(np.median(v)) if v else None
     return {
         "car_velocity": car_v,
         "car_returns": len(v),
+        "nonphysical_returns": nonphysical,
         "car_speed_mps": car_speed,
         "car_raw_velocities": [float(x) for x in near[:, 0]],
         "raw_median_velocity": float(np.median(raw[:, 0])) if len(raw) else None,  # about 0: clutter
