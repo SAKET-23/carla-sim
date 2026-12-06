@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from hybrid_av.sensors.calibration import Pinhole, pose_matrix
 from hybrid_av.sim.carla_backend.sensors import load_rig as load_specs
 from hybrid_av.tracking.radar import RadarExtrinsic
 
@@ -35,6 +36,23 @@ class Rig:
     radars: list[RadarExtrinsic]
     static_transforms: list[tuple[str, str, tuple[float, ...]]]  # (parent, child, x y z roll pitch yaw)
     cameras: list[CameraSpec] = field(default_factory=list)
+
+    def pinhole(self, camera_id: str) -> Pinhole:
+        c = next(
+            c for c in self.cameras if c.id == camera_id
+        )  # shortcut: RGB cameras only, thermal has no spec
+        return Pinhole.from_fov(c.width, c.height, c.fov_deg)
+
+    def T_cam_base(self, camera_id: str) -> np.ndarray:
+        """4x4 base_link -> optical frame of the camera (optical child when the frame has one)."""
+        parent = {c: (p, xyz) for p, c, xyz in self.static_transforms}
+        frame = next((c.frame for c in self.cameras if c.id == camera_id), camera_id)
+        frame = frame + "_optical" if frame + "_optical" in parent else frame
+        T = np.eye(4)  # T_base_frame
+        while frame != "base_link":
+            frame, xyz = parent[frame]
+            T = pose_matrix(*xyz) @ T
+        return np.linalg.inv(T)
 
 
 def load_rig(path: str | Path) -> Rig:

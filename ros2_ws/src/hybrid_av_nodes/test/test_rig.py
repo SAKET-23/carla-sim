@@ -60,3 +60,17 @@ def test_rig_chain_places_point():
     p = transform(np.array([[11.5, 0.0, 1.6]]), np.linalg.inv(T))
     uv, valid = project(p, Pinhole.from_fov(1280, 720, 90.0))
     assert valid[0] and np.abs(uv[0] - (640, 360)).max() < 0.5
+
+
+def test_rig_pinhole_and_T_cam_base():
+    r = load_rig(RIG)
+    cam = r.pinhole("camera_front")
+    assert cam.width > 0 and cam.cx == cam.width / 2 and cam.fx > 0
+    T = r.T_cam_base("camera_front")
+    mount = next(t for _, c, t in r.static_transforms if c == "camera_front")
+    p_cam = (
+        T[:3, :3] @ np.array([10.0, 0.0, mount[2]]) + T[:3, 3]
+    )  # a point 10 m ahead, level with the camera
+    assert (
+        abs(p_cam[2] - (10.0 - mount[0])) < 1e-6 and abs(p_cam[0] + mount[1]) < 1e-6 and abs(p_cam[1]) < 1e-6
+    )  # optical z forward
