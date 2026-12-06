@@ -1,0 +1,48 @@
+{
+  "configById": {
+    "3D!main": {
+      "followTf": "base_link",
+      "layers": {},
+      "topics": {
+        "/perception/tracks3d/markers": {
+          "visible": true
+        },
+        "/perception/predictions/markers": {
+          "visible": true
+        },
+        "/map/voxels": {
+          "visible": true
+        }
+      }
+    },
+    "Image!chase": {
+      "cameraTopic": "/viz/camera_throttled"
+    },
+    "3D!costmap": {
+      "followTf": "base_link",
+      "layers": {},
+      "topics": {
+        "/map/costmap": {
+          "visible": true
+        },
+        "/map/dynamic": {
+          "visible": true
+        }
+      }
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "first": "3D!main",
+    "second": {
+      "first": "Image!chase",
+      "second": "3D!costmap",
+      "direction": "column"
+    },
+    "direction": "row"
+  }
+}

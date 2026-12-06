@@ -35,6 +35,7 @@ ARGS = {  # name -> default; empty string means "not set"
     "bg_walkers": "0",
     "fleet": "0",  # carla only; 0-4 fleet mapper vehicles (bridge publishes /fleet/<i>/...)
     "fleet_spawns": "",  # "x,y,yaw;..." library frame; empty: map spawn points
+    "filter": "cv",  # cv | imm: tracker_node filter; imm also loads configs/tracking/imm.yaml and starts prediction_node
     "mapping": "off",  # off | local | local+fleet; local+fleet starts fleet_map_node
     "supervisor": "off",  # off | l3 | l4: the ODD supervisor node
 }
@@ -75,9 +76,14 @@ def _nodes(context):
         raise RuntimeError(f"mode must be ground_truth or perception, got {a['mode']!r}")
     if a["supervisor"] not in ("off", "l3", "l4"):
         raise RuntimeError(f"supervisor must be off, l3 or l4, got {a['supervisor']!r}")
+    if a["filter"] not in ("cv", "imm"):
+        raise RuntimeError(f"filter must be cv or imm, got {a['filter']!r}")
+    if a["mapping"] not in ("off", "local", "local+fleet"):
+        raise RuntimeError(f"mapping must be off, local or local+fleet, got {a['mapping']!r}")
     if not 0 <= int(a["fleet"]) <= 4 or (int(a["fleet"]) and a["sim"] != "carla"):
         raise RuntimeError(f"fleet must be 0-4 and needs sim:=carla, got {a['fleet']!r}")
     perception = a["mode"] == "perception"
+    imm = a["filter"] == "imm"
     if perception and a["sim"] == "litesim":
         raise RuntimeError("perception mode needs sim:=carla (LiteSim has no sensors)")
     rig = _rig_path(a["rig"])
@@ -120,8 +126,14 @@ def _nodes(context):
             node("hybrid_av_nodes", "segmentation_node", backend=a["seg_backend"], config=seg_cfg),
             node("hybrid_av_nodes", "detection_node", backend=a["det_backend"], rig=rig, config=det_cfg),
             node("hybrid_av_nodes", "tracker_node", mode=a["mode"], rig=rig, groups=a["rig_groups"], config=trk_cfg,
-                 use_radar=_truthy(a["use_radar"])),
+                 use_radar=_truthy(a["use_radar"]),
+                 **({"filter": "imm", "imm_config": _repo_path("configs/tracking/imm.yaml")} if imm else {})),
         ]  # fmt: skip
+    if imm:
+        actions.append(node("hybrid_av_nodes", "prediction_node"))
+    if a["mapping"] != "off":
+        actions.append(node("hybrid_av_nodes", "mapping_node", rig=rig, config=_repo_path("configs/mapping.yaml"),
+                            fleet=a["mapping"] == "local+fleet"))  # fmt: skip
     if a["mapping"] == "local+fleet":
         actions.append(node("hybrid_av_nodes", "fleet_map_node", fleet=int(a["fleet"])))
     if kiss:
