@@ -23,10 +23,12 @@ from hybrid_av.planning.route import Route, RouteBuilder
 from hybrid_av.types import (
     ActuatorCommand,
     EgoState,
+    Hypothesis,
     ObjectClass,
     ObjectState,
     Observation,
     PolicyAction,
+    PredictedObject,
     TrackDetail,
     TrafficContext,
     TrafficLightState,
@@ -200,6 +202,74 @@ def track_markers(msg, marker_factory: Callable[[], Any]) -> list:
     return out
 
 
+# --- predictions, occupancy grids, voxels ----------------------------------------------
+def fill_predictions(msg, preds: Sequence[PredictedObject], factory: Callable[[], Any]) -> None:
+    objs = []
+    for p in preds:
+        o = factory()
+        o.track_id, o.cls = int(p.track_id), int(p.cls)
+        o.size.x, o.size.y, o.size.z = (_f32(v) for v in p.size)
+        h = p.hypotheses
+        o.prob = _f32s([k.prob for k in h])
+        for f in ("x", "y", "psi", "radius"):
+            setattr(o, f, _f32s(np.concatenate([getattr(k, f) for k in h])))
+        objs.append(o)
+    msg.objects = objs
+
+
+def predictions_from_msg(msg) -> list[PredictedObject]:
+    out = []
+    for o in msg.objects:
+        n = len(o.prob)
+        a = {f: np.asarray(getattr(o, f), np.float64).reshape(n, -1) for f in ("x", "y", "psi", "radius")}
+        hyps = tuple(
+            Hypothesis(float(o.prob[i]), *(a[f][i] for f in ("x", "y", "psi", "radius"))) for i in range(n)
+        )
+        out.append(PredictedObject(int(o.track_id), ObjectClass(o.cls), (o.size.x, o.size.y, o.size.z), hyps))
+    return out
+
+
+def prediction_markers(msg, marker_factory: Callable[[], Any]) -> list:
+    """DELETEALL, then one LINE_STRIP per hypothesis, width 0.05 + 0.25 * probability."""
+    clear = marker_factory()
+    clear.action = 3
+    out = [clear]
+    for o in msg.objects:
+        n = len(o.prob)
+        for i in range(n):
+            k = marker_factory()
+            k.header.stamp, k.header.frame_id = copy.copy(msg.header.stamp), msg.header.frame_id
+            k.ns, k.id, k.type, k.action = "pred", int(o.track_id) * 8 + i, 4, 0
+            Pt = type(k.pose.position)
+            sl = slice(i * len(o.x) // n, (i + 1) * len(o.x) // n)
+            k.points = [Pt(x=x, y=y, z=0.1) for x, y in zip(o.x[sl], o.y[sl])]
+            k.scale.x = 0.05 + 0.25 * float(o.prob[i])
+            k.color.r, k.color.g, k.color.b, k.color.a = 1.0, 0.3, 0.1, 0.8
+            out.append(k)
+    return out
+
+
+def occupancy_data(cost: np.ndarray, z_min: np.ndarray) -> np.ndarray:
+    """Costmap 0..254 -> OccupancyGrid int8 0..100; columns without a z estimate (unknown) -> -1."""
+    out = np.rint(np.asarray(cost, np.float64) * 100.0 / 254.0).astype(np.int8)
+    out[np.isnan(z_min)] = -1
+    return out
+
+
+def fill_occupancy_grid(msg, data: np.ndarray, res: float, origin_xy, frame_id: str) -> None:
+    """data (H, W) int8, row = y cell, column = x cell; origin_xy the corner of cell (0, 0)."""
+    msg.header.frame_id = frame_id
+    msg.info.resolution = _f32(res)
+    msg.info.height, msg.info.width = data.shape
+    msg.info.origin.position.x, msg.info.origin.position.y = float(origin_xy[0]), float(origin_xy[1])
+    msg.info.origin.orientation.w = 1.0
+    msg.data = array.array("b", np.ascontiguousarray(data, np.int8).tobytes())
+
+
+def fill_voxel_cloud(msg, xyz: np.ndarray, field_factory: Callable[[], Any]) -> None:
+    fill_pointcloud2(msg, xyz, ("x", "y", "z"), field_factory)
+
+
 def context_from_msg(msg) -> TrafficContext:
     return TrafficContext(
         TrafficLightState(msg.light_state), msg.dist_to_stop_line, msg.dist_to_stop_sign,
@@ -291,6 +361,11 @@ def _cloud(msg) -> np.ndarray:
 def xyzi_from_pointcloud2(msg) -> np.ndarray:
     c = _cloud(msg)
     return np.column_stack([c["x"], c["y"], c["z"], c["intensity"]]).astype(np.float32, copy=False)
+
+
+def xyz_from_pointcloud2(msg) -> np.ndarray:
+    c = _cloud(msg)
+    return np.column_stack([c["x"], c["y"], c["z"]]).astype(np.float64)
 
 
 def radar_from_pointcloud2(msg, sensor_id: str) -> list[RadarDetection]:
@@ -409,6 +484,14 @@ def ns_marker():
 
 def ns_track_array():
     return NS(header=ns_header(), tracks=[])
+
+
+def ns_predicted_object():
+    return NS(track_id=0, cls=0, size=NS(x=0.0, y=0.0, z=0.0), prob=[], x=[], y=[], psi=[], radius=[])
+
+
+def ns_predicted_array():
+    return NS(header=ns_header(), objects=[])
 
 
 def ns_traffic_context():

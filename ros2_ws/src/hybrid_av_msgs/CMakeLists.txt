@@ -15,6 +15,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TrafficContext.msg"
   "msg/Track.msg"
   "msg/TrackArray.msg"
+  "msg/PredictedObject.msg"
+  "msg/PredictedObjectArray.msg"
   "msg/RouteInfo.msg"
   "msg/NodeHealth.msg"
   "msg/OddStatus.msg"

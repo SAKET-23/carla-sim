@@ -31,7 +31,8 @@ def test_all_messages_import():
     import hybrid_av_msgs.msg as M
 
     for n in ["FeatureVector", "PolicyAction", "ReferenceTrajectory", "MpcDiagnostics", "VehicleCommand",
-              "TrafficContext", "Track", "TrackArray", "RouteInfo"]:  # fmt: skip
+              "TrafficContext", "Track", "TrackArray", "RouteInfo", "PredictedObject",
+              "PredictedObjectArray"]:  # fmt: skip
         getattr(M, n)()
 
 

@@ -7,3 +7,5 @@ tracker_node: 3
 mpc_node: 10
 policy_node: 50
 localization_node: 50
+prediction_node: 10
+mapping_node: 50

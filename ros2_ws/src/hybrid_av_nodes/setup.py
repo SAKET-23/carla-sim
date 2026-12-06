@@ -29,6 +29,8 @@ setup(
             "segmentation_node = hybrid_av_nodes.segmentation_node:main",
             "detection_node = hybrid_av_nodes.detection_node:main",
             "tracker_node = hybrid_av_nodes.tracker_node:main",
+            "prediction_node = hybrid_av_nodes.prediction_node:main",
+            "mapping_node = hybrid_av_nodes.mapping_node:main",
             "watchdog_node = hybrid_av_nodes.watchdog_node:main",
             "supervisor_node = hybrid_av_nodes.supervisor_node:main",
             "fault_relay_node = hybrid_av_nodes.fault_relay_node:main",
