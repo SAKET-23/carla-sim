@@ -19,6 +19,7 @@ from tf2_ros import TransformBroadcaster
 
 from hybrid_av.eval.driving_score import driving_score
 from hybrid_av.eval.runner import INFRACTION_KEYS
+from hybrid_av.safety.fallback import FallbackConfig, bridge_stop
 from hybrid_av.scenarios import make_scenario
 from hybrid_av.sim.litesim.sim import LiteSim
 from hybrid_av.vehicle.actuation import LongitudinalMap
@@ -39,6 +40,8 @@ class LiteSimNode(Node):
         self.seed = int(p("seed", 0).value)
         self.dt = float(p("dt", 0.05).value)
         self.command_timeout = float(p("command_timeout", 1.0).value)
+        self.late_stop_after = int(p("late_stop_after", 0).value)  # 0 = off (A11)
+        self.stop_decel = float(p("stop_decel_mps2", 2.4).value)  # 0.7 * 0.35 * 9.81, the wet value
         self.max_ticks = int(p("max_ticks", 0).value)
         self.result_path = p("result_path", "").value
         self.strict_peers = bool(p("strict_peers", False).value)  # launch sets it: wait for the whole stack
@@ -157,7 +160,16 @@ class LiteSimNode(Node):
             C.fill_route(route, self.route)
             self.route_pub.publish(route)
             self._wait_for_peers()
-            loop = TickLoop(self.step, self.publish, self.mailbox, self.command_timeout)
+            loop = TickLoop(
+                self.step,
+                self.publish,
+                self.mailbox,
+                self.command_timeout,
+                late_stop_after=self.late_stop_after,
+                stop=lambda last: bridge_stop(
+                    last, self.obs.ego.vx, self.stop_decel, self.dt, FallbackConfig()
+                ),
+            )
             self.stats = loop.run(self.max_ticks or None)
             self._write_result()
         finally:
