@@ -201,6 +201,14 @@ def test_report_table_columns(tmp_path):
     )  # slowest first
 
 
+def test_report_skips_non_dict_json(tmp_path):
+    _write(tmp_path, "geolocation_pairs.json", [{"lat": 0.0}])  # the probe also dumps a list here
+    _write(tmp_path, "lidar.json", {"case": "lidar", "pass": True})
+    out = tmp_path / "t.md"
+    assert report.main(["--in", str(tmp_path), "--out", str(out)]) == 0
+    assert "| lidar | pass" in out.read_text() and "geolocation_pairs" not in out.read_text()
+
+
 def test_report_selects_fallback_dt_001(tmp_path):
     ok = {"case": "imu", "pass": True}
     _write(tmp_path, "imu.json", ok)
