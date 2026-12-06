@@ -43,6 +43,13 @@ def test_route_rejects_lane_change(fake_carla):
         build_route(fake_carla.last_or_new_world().get_map(), [0, 0, 0, 0], [50, 0, 0])
 
 
+def test_route_ignores_leading_lane_change_label(fake_carla):
+    # GlobalRoutePlanner labels waypoint 0 CHANGELANE when the spawn sits beside the lane it routes on (pod: all 9 rig rows)
+    fake_carla.planner_trace = fake_carla.straight_trace(n=50, spacing=1.0, lane_width=3.5, lane_change_at=0)
+    r = build_route(fake_carla.last_or_new_world().get_map(), [0, 0, 0, 0], [50, 0, 0])
+    assert len(r.x) > 10
+
+
 def test_missing_agents_message(monkeypatch, fake_carla):
     monkeypatch.setitem(sys.modules, "agents.navigation.global_route_planner", None)
     with pytest.raises(ImportError, match="PYTHONPATH"):

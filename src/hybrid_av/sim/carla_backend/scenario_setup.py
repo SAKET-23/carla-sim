@@ -61,8 +61,10 @@ def trace_waypoints(world_map, start, goal, resolution: float = ROUTE_RESOLUTION
     planner = planner or GlobalRoutePlanner(world_map, resolution)
     trace = planner.trace_route(carla.Location(*start[:3]), carla.Location(*goal[:3]))
     for i, (_, option) in enumerate(trace):
-        # ECC-13: lane changes make lateral jumps in the route; choose start/goal pairs that need none
-        if option in (RoadOption.CHANGELANELEFT, RoadOption.CHANGELANERIGHT):
+        # ECC-13: lane changes make lateral jumps in the route; choose start/goal pairs that need none.
+        # Waypoint 0 is exempt: the planner labels it a lane change when the start is beside its lane; the
+        # start-snap check below still rejects a real jump
+        if i > 0 and option in (RoadOption.CHANGELANELEFT, RoadOption.CHANGELANERIGHT):
             raise ValueError(
                 f"lane change in the route at waypoint {i}: choose a start/goal pair without one"
             )
