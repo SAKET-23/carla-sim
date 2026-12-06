@@ -266,3 +266,13 @@ def test_legacy_stack_baseline_runs(f):  # E-4 baseline: route planner, constant
             ConstantAction(),
         )
         assert res.duration > 0
+
+
+def test_occluded_pedestrian_standstill_with_a_clear_path_fails():
+    # stopped at 20 m, route not completed, pedestrian off the lane (y 3.75): nothing justifies the stop
+    assert PASS_RULES["occluded_pedestrian"](_trace(5.0, 200, stop_x=20.0, route_completion=0.2)) is False
+
+
+def test_occluded_pedestrian_stop_before_a_pedestrian_in_the_lane_passes():
+    tr = _trace(5.0, 200, stop_x=20.0, route_completion=0.2, ped=(25.0, 0.5))
+    assert PASS_RULES["occluded_pedestrian"](tr) is True

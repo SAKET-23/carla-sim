@@ -41,6 +41,27 @@ def test_flag_off_ignores_occluders_on_removed_flag_on_caps():
     assert np.array_equal(_ref_v(True, []), _ref_v(False, []))  # nothing parked: unchanged
 
 
+def test_cap_ignores_boxes_beyond_the_adjacent_lane_edge():
+    assert np.array_equal(
+        _ref_v(True, [_parked(60.0, 4.6)]), _ref_v(True, [])
+    )  # next lane's far side: no cap
+    assert _ref_v(True, [_parked(60.0, -2.75)]).max() < _ref_v(True, []).max()  # the other side counts
+
+
+def _ped(y, vy, s=60.0):
+    return ObjectState(3, ObjectClass.PEDESTRIAN, s, y, 0.0, 0.0, 0.5, 0.5, 1.7, 0.0, vy)
+
+
+def test_visible_pedestrian_walking_into_the_lane_keeps_the_cap():
+    free = _ref_v(True, []).max()
+    assert _ref_v(True, [_ped(-3.5, 1.4)]).max() < free  # in the lane by the time the ego arrives
+    assert _ref_v(False, [_ped(-3.5, 1.4)]).max() == free  # flag off: unchanged
+    assert _ref_v(True, [_ped(6.0, 0.0)]).max() == free  # standing well off the lane
+    assert _ref_v(True, [_ped(3.5, 0.0)]).max() < free  # standing at the kerb: it may step out, creep past
+    assert _ref_v(True, [_ped(5.0, 1.4)]).max() == free  # walking away
+    assert _ref_v(True, [_ped(-0.2, 0.0, s=80.0)]).max() < free  # standing in the lane
+
+
 def test_previously_failing_seeds_no_longer_collide():
     spec = importlib.util.spec_from_file_location("run_x7_matrix", ROOT / "scripts/run_x7_matrix.py")
     m = importlib.util.module_from_spec(spec)

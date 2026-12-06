@@ -98,11 +98,11 @@ def litesim_episode(
     stack = AutonomyStack(
         params,
         lm,
-        MPCConfig(),
+        MPCConfig(creep_linearize=cfg.get("occlusion_cap", True)),
         ReferenceConfig(),
         planner=cfg["planner"],
         junction_yield=True,
-        occlusion_cap=True,
+        occlusion_cap=cfg.get("occlusion_cap", True),
     )
     source = TorchPolicySource(load_policy(policy)[0]) if policy else ConstantAction()
     r = run_supervised_episode(LiteSim(params, lm), scn, stack, source, sup, driver, odd, faults=faults, log_path=log_path)  # fmt: skip
@@ -147,10 +147,11 @@ def main(argv=None) -> None:
         help="save trace.npz + sup.jsonl of these seeds (for videos)",
     )
     ap.add_argument("--policy", type=Path, help="base-policy checkpoint (default: neutral ConstantAction)")
+    ap.add_argument("--no-occlusion-cap", action="store_true", help="baseline: stack flag off")
     ap.add_argument("--tables-only", action="store_true")
     ap.add_argument("--in", dest="inp", type=Path)
     a = ap.parse_args(argv)
-    cfg = load_config(a.config)
+    cfg = load_config(a.config) | ({"occlusion_cap": False} if a.no_occlusion_cap else {})
     a.out.mkdir(parents=True, exist_ok=True)
     if a.tables_only:
         rows = [json.loads(line) for line in (a.inp / "rows.jsonl").read_text().splitlines()]
