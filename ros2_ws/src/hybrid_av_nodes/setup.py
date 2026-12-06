@@ -26,6 +26,7 @@ setup(
             "policy_node = hybrid_av_nodes.policy_node:main",
             "mpc_node = hybrid_av_nodes.mpc_node:main",
             "localization_node = hybrid_av_nodes.localization_node:main",
+            "fusion_localization_node = hybrid_av_nodes.fusion_localization_node:main",
             "segmentation_node = hybrid_av_nodes.segmentation_node:main",
             "detection_node = hybrid_av_nodes.detection_node:main",
             "tracker_node = hybrid_av_nodes.tracker_node:main",
