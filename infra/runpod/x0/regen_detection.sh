@@ -27,8 +27,8 @@ wanted() { # TOWN: true when REGEN_TOWNS is empty or lists it
   return 1
 }
 
-gen_cmd() { # PORT TOWN SPLIT FRAMES -> CMD; extra args last so they override the defaults (bash 3.2: guard the empty array)
-  CMD=(python "$REPO/scripts/gen_detection_dataset.py" --towns "$2" --frames-per-town "$4" --split "$3"
+gen_cmd() { # PORT TOWN SPLIT FRAMES -> CMD; own traffic-manager port per server (both default to 8000 and clash); extra args last so they override the defaults (bash 3.2: guard the empty array)
+  CMD=(env CARLA_TM_PORT=$(($1 + 6000)) python "$REPO/scripts/gen_detection_dataset.py" --towns "$2" --frames-per-town "$4" --split "$3"
     --out "$PARTS/p$1" --port "$1" --seed 0 --stride 10 --warmup 50 --vehicles 30 --walkers 40
     ${EXTRA[@]+"${EXTRA[@]}"})
 }
