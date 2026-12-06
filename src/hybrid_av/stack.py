@@ -13,6 +13,7 @@ from hybrid_av.mapping.dynamic import points_in_boxes
 from hybrid_av.mapping.voxel_grid import VoxelGrid
 from hybrid_av.mpc.controller import BicycleMPC, MPCConfig, MPCResult, Reference
 from hybrid_av.mpc.corridor import corridor_from_trajectory, reference_from_trajectory
+from hybrid_av.mpc.nmpc import BicycleNMPC, NMPCConfig
 from hybrid_av.planning.behavior import BehaviorConfig, BehaviorPlanner
 from hybrid_av.planning.lane_graph import LaneGraph
 from hybrid_av.planning.lattice import FrenetPlanner, LatticeConfig
@@ -20,7 +21,8 @@ from hybrid_av.planning.reference import ReferenceConfig, ReferenceGenerator
 from hybrid_av.planning.route import Route, RouteBuilder
 from hybrid_av.planning.world_model import WorldModel
 from hybrid_av.prediction.blend import PredictionConfig, predict_objects
-from hybrid_av.safety.fallback import FallbackConfig, controlled_stop
+from hybrid_av.safety.aeb import AebConfig, AebState, aeb, objects_from_ground_truth
+from hybrid_av.safety.fallback import FallbackConfig, FallbackSelector, controlled_stop
 from hybrid_av.safety.supervisor import SupervisorOutput
 from hybrid_av.sim.litesim.lanes import LaneSet
 from hybrid_av.sim.litesim.lidar2d import lidar2d
@@ -40,7 +42,7 @@ from hybrid_av.types import (
     TrafficLightState,
 )
 from hybrid_av.vehicle.actuation import LongitudinalMap, control_to_actuator
-from hybrid_av.vehicle.params import VehicleParams
+from hybrid_av.vehicle.params import TyreParams, VehicleParams
 
 _CORRIDOR_AHEAD = 80.0  # m
 _CORRIDOR_MARGIN = 0.5  # m added to the ego half-width
@@ -88,6 +90,8 @@ class StackOutput:
     trajectory: LocalTrajectory | None = (
         None  # frenet mode: the (possibly 0.05 s old) trajectory the reference reads
     )
+    level: int = 0  # safety=True: fallback level 0..3
+    aeb: bool = False  # safety=True: the AEB overrode the command
 
 
 def _extend(route: Route, length: float) -> Route:
@@ -159,9 +163,17 @@ class AutonomyStack:
         pred_cfg: PredictionConfig | None = None,
         map_cfg: MappingConfig | None = None,
         junction_yield: bool = False,
+        controller: Literal["ltv", "nmpc"] = "ltv",
+        safety: bool = False,
+        nmpc_cfg: NMPCConfig | None = None,
     ):
         """frenet mode only: `tracker` (anything with track_details(), i.e. Tracker with filter imm) replaces the
         constant-velocity predictions; mapping "local" feeds the lattice a costmap from the voxel grid."""
+        if controller not in ("ltv", "nmpc"):
+            raise ValueError(f"controller must be 'ltv' or 'nmpc', got {controller!r}")
+        if controller == "nmpc":
+            nmpc_cfg = nmpc_cfg or NMPCConfig()
+            mpc_cfg = replace(mpc_cfg, N=nmpc_cfg.N, dt=nmpc_cfg.dt)  # the reference grid is the NMPC's
         self.params, self.lm, self.mpc_cfg, self.ref_cfg = params, lm, mpc_cfg, ref_cfg
         if planner not in ("route", "frenet"):
             raise ValueError(f"planner must be 'route' or 'frenet', got {planner!r}")
@@ -176,7 +188,12 @@ class AutonomyStack:
         self.pred_cfg, self.map_cfg = pred_cfg or PredictionConfig(), map_cfg or MappingConfig()
         self.lattice_cfg, self.behavior_cfg = lattice_cfg or LatticeConfig(), behavior_cfg or BehaviorConfig()
         self.ref_gen = ReferenceGenerator(ref_cfg, mpc_cfg)
-        self.mpc = BicycleMPC(params, mpc_cfg)
+        self.mpc = (
+            BicycleNMPC(params, TyreParams(), nmpc_cfg)
+            if controller == "nmpc"
+            else BicycleMPC(params, mpc_cfg)
+        )
+        self.safety, self.selector, self.aeb_cfg, self._aeb = safety, None, AebConfig(), AebState()
         self.last_control = Control(0.0, 0.0)
         self.fb_cfg, self.shoulder_lane = (
             FallbackConfig(),
@@ -204,6 +221,8 @@ class AutonomyStack:
             self.extractor = FeatureExtractor(self.params, route)
         self.mpc.reset()
         self.last_control = Control(0.0, 0.0)
+        if self.safety:
+            self.selector, self._aeb = FallbackSelector(self.params, self.fb_cfg), AebState()
 
     def features(self, obs: Observation) -> FeatureFrame:
         return self.extractor.extract(obs, self.last_control, self.mpc_cfg.dt)
@@ -220,7 +239,7 @@ class AutonomyStack:
         the behaviour headway, and an in-lane stop (variant in_lane_stop: MRM_IMMEDIATE and STOPPED carry it) replaces the command by X6's
         controlled stop at a_stop(min(mu_est, mu_odd))."""
         if sup is None:
-            return self._act(obs, action, features)
+            return self._safe(self._act(obs, action, features), obs, mu_odd)
         if (
             mu_odd is not None
         ):  # the ODD's friction (LiteSim: the true one) caps what the MPC and the planner assume;
@@ -242,13 +261,49 @@ class AutonomyStack:
         prev = self.last_control
         out = self._act(obs, action, features)
         if sup.mrm_variant != "in_lane_stop":  # MRM_IMMEDIATE and STOPPED always carry it
-            return out
+            return self._safe(out, obs, mu_odd)
         ego, mu = obs.ego, min(out.features.mu_est, 1.0 if mu_odd is None else mu_odd)
         route = self._routes[self._frame] if self.planner == "frenet" else self.route  # the lane being driven
         u = controlled_stop(ego, route, prev, mu, self.fb_cfg, self.params)
         cmd = control_to_actuator(u, ego.vx, self.params, self.lm)
         self.last_control = u
         return replace(out, command=cmd, control=u)
+
+    def _solve(self, *args, **kw) -> MPCResult:
+        """safety: a solver exception becomes a failed result for the fallback chain; an engaged AEB is a brake request."""
+        if not self.safety:
+            return self.mpc.solve(*args, **kw)
+        kw["brake_request"] = kw.get("brake_request", False) or self._aeb.engaged
+        try:
+            return self.mpc.solve(*args, **kw)
+        except Exception:  # noqa: BLE001 - any solver failure is a fallback case
+            nan = np.full((self.mpc_cfg.N + 1, 6), np.nan)
+            return MPCResult(Control(np.nan, np.nan), "fallback_shift", 0.0, nan, 0.0, 0.0, 0.0)
+
+    def _safe(self, out: StackOutput, obs: Observation, mu_odd: float | None) -> StackOutput:
+        """controller -> FallbackSelector -> AEB brake override (steering untouched), mu = min(mu_est, mu_odd)."""
+        if not self.safety:
+            return out
+        ego, res, traj = obs.ego, out.mpc, self.traj if self.planner == "frenet" else None
+        mu = min(out.features.mu_est, 1.0 if mu_odd is None else mu_odd)
+        level, u = self.selector.step(
+            result=res, compute_s=res.solve_time, traj_age_s=None if traj is None else ego.t - traj.t0,
+            ego=ego, mu_hat=mu, traj=traj, route=self._routes[self._frame] if traj is not None else self.route,
+        )  # fmt: skip
+        cmd = out.command
+        if (
+            level
+        ):  # the fallback's command is what the plant gets: the controller starts its next solve from it
+            cmd = control_to_actuator(u, ego.vx, self.params, self.lm)
+            self.last_control = u
+            self.mpc.notify_applied(u)
+        objs = objects_from_ground_truth(ego, obs.objects, self.aeb_cfg)
+        eng, brake, self._aeb = aeb(
+            objs, ego.vx, mu, self._aeb, self.aeb_cfg, u.delta, self.params.L, self.params.width, self.lm
+        )  # fmt: skip
+        if eng:
+            cmd = ActuatorCommand(cmd.steer, 0.0, brake)
+        return replace(out, command=cmd, control=u, level=level, aeb=eng)
 
     def _act(self, obs: Observation, action: PolicyAction, features: FeatureFrame | None) -> StackOutput:
         feats = features or self.features(obs)
@@ -266,7 +321,7 @@ class AutonomyStack:
             stop_s -= self.params.a + BUMPER_EXTRA  # line is a bumper position; the reference s is the CG's
         s0 = feats.route_s + ego.vx * dt  # aligns reference point 0 with the delay-compensated MPC state
         ref = self.ref_gen.generate(self.route, ego, s0, action, feats.mu_est, stop_s)
-        res = self.mpc.solve(
+        res = self._solve(
             ego,
             ref,
             feats.mu_est,
@@ -335,7 +390,7 @@ class AutonomyStack:
             obstacles = ()  # the plan's decisions; () means "no conflicts"
         else:  # stop_trajectory carries specs=() whatever is around: decide from the reference, as route mode does
             specs, obstacles = None, self._obstacles(obs, feats.route_s, 0.0)
-        res = self.mpc.solve(
+        res = self._solve(
             ego, ref, feats.mu_est, obstacles=obstacles, brake_request=bool(action.brake >= 0.5),
             corridor=corridor, predictions=preds, specs=specs,
         )  # fmt: skip

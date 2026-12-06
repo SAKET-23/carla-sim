@@ -15,6 +15,9 @@ class MpcCore:
         """`supervisor` off | l3 | l4: anything but off follows /safety/supervisor and stops when it goes silent."""
         self.stack, self.policy_period, self.supervisor = stack, policy_period, supervisor
         self.sup: SupervisorOutput | None = None
+        self.mu_odd: float | None = (
+            None  # /safety/odd's friction once seen; the stack's safety layers read it
+        )
         self.sup_tick = (
             0  # tick of the last message (0 until the first: a supervisor that never speaks counts too)
         )
@@ -25,6 +28,9 @@ class MpcCore:
     def on_supervisor(self, sup: SupervisorOutput, tick: int) -> None:
         self.sup, self.sup_tick = sup, tick
 
+    def on_odd(self, mu_est: float) -> None:
+        self.mu_odd = mu_est
+
     def features(self, obs: Observation) -> FeatureFrame:
         return self.stack.features(obs)
 
@@ -33,6 +39,6 @@ class MpcCore:
 
     def act(self, obs: Observation, action: PolicyAction, frame: FeatureFrame, tick: int = 0) -> StackOutput:
         if self.supervisor == "off":
-            return self.stack.act(obs, action, frame)
+            return self.stack.act(obs, action, frame, mu_odd=self.mu_odd)
         silent = tick - self.sup_tick >= SILENT_TICKS
-        return self.stack.act(obs, action, frame, sup=_SILENT if silent else self.sup)
+        return self.stack.act(obs, action, frame, sup=_SILENT if silent else self.sup, mu_odd=self.mu_odd)
