@@ -1,5 +1,7 @@
 """fault_relay_node: drop during the window, pass outside it (ROS dev container only)."""
 
+import os
+import signal
 import subprocess
 import time
 
@@ -16,7 +18,8 @@ def test_fault_relay_node_dropout_kind():
     proc = subprocess.Popen(
         ["ros2", "run", "hybrid_av_nodes", "fault_relay_node", "--ros-args", "-p", "in_topic:=/test/imu_in",
          "-p", "out_topic:=/test/imu_out", "-p", "msg_type:=imu", "-p", "target:=imu",
-         "-p", "events:=['imu|dropout|1.0|1.0']"]
+         "-p", "events:=['imu|dropout|1.0|1.0']"],
+        start_new_session=True,  # `ros2 run` forks the node: kill the whole group or it leaks
     )  # fmt: skip
     n = rclpy.create_node("relay_probe")
     pub, got = n.create_publisher(Imu, "/test/imu_in", qos_profile_sensor_data), []
@@ -36,7 +39,7 @@ def test_fault_relay_node_dropout_kind():
             got.count(1) == 0 and got.count(0) == 10 and got.count(2) == 10
         )  # [1.0, 2.0) dropped, rest passed
     finally:
-        proc.terminate()
+        os.killpg(proc.pid, signal.SIGINT)
         proc.wait(10)
         n.destroy_node()
         rclpy.shutdown()

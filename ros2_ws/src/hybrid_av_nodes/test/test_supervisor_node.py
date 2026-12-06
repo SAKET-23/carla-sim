@@ -2,6 +2,8 @@
 Each test starts its own node process so the state machine starts from NOMINAL."""
 
 import itertools
+import os
+import signal
 import subprocess
 import time
 
@@ -21,7 +23,8 @@ DT = 0.05
 class Harness:
     def __init__(self, mode):
         self.proc = subprocess.Popen(
-            ["ros2", "run", "hybrid_av_nodes", "supervisor_node", "--ros-args", "-p", f"mode:={mode}"]
+            ["ros2", "run", "hybrid_av_nodes", "supervisor_node", "--ros-args", "-p", f"mode:={mode}"],
+            start_new_session=True,  # `ros2 run` forks the node: kill the whole group or it leaks
         )
         self.node = rclpy.create_node("supervisor_probe")
         n = self.node
@@ -34,7 +37,7 @@ class Harness:
         n.create_subscription(Bool, "/safety/tor", self.tor.append, RELIABLE)
 
     def close(self):
-        self.proc.terminate()
+        os.killpg(self.proc.pid, signal.SIGINT)
         self.proc.wait(10)
         self.node.destroy_node()
 

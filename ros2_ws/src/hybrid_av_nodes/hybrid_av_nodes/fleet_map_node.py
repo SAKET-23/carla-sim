@@ -1,4 +1,4 @@
-"""fleet_map_node (mapping:=local+fleet): /fleet/<i>/lidar/points + /fleet/<i>/odom -> /map/fleet at 1 Hz."""
+"""fleet_map_node (mapping:=local+fleet): /fleet/v<i>/lidar/points + /fleet/v<i>/odom -> /map/fleet at 1 Hz."""
 
 import rclpy
 from nav_msgs.msg import Odometry
@@ -28,11 +28,11 @@ class FleetMapNode(Node):
         self.sync = [StampSync(("cloud", "odom")) for _ in range(n)]
         for i in range(n):
             self.create_subscription(
-                PointCloud2, f"/fleet/{i}/lidar/points", lambda m, i=i: self._add(i, "cloud", m),
+                PointCloud2, f"/fleet/v{i}/lidar/points", lambda m, i=i: self._add(i, "cloud", m),
                 qos_profile_sensor_data,
             )  # fmt: skip
             self.create_subscription(
-                Odometry, f"/fleet/{i}/odom", lambda m, i=i: self._add(i, "odom", m), reliable
+                Odometry, f"/fleet/v{i}/odom", lambda m, i=i: self._add(i, "odom", m), reliable
             )
         self.create_timer(1.0, self._publish)
 
