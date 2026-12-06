@@ -53,3 +53,10 @@ def test_shellcheck_and_hadolint():
     with open("infra/runpod/Dockerfile") as dockerfile:
         cmd = ["docker", "run", "--rm", "-i", "-v", conf, "hadolint/hadolint"]
         assert subprocess.run(cmd, stdin=dockerfile, check=False).returncode == 0
+
+
+def test_start_stop_scripts_use_the_port_variable():
+    s = Path("infra/runpod/start_carla.sh").read_text()
+    assert 'for p in "$PORT" $((PORT + 1))' in s and "ss -ltnH" in s and '-carla-rpc-port="$PORT"' in s
+    t = Path("infra/runpod/stop_carla.sh").read_text()
+    assert "--port) PORT=" in t and "-carla-rpc-port=$PORT" in t
