@@ -15,7 +15,7 @@ case "${1:-}" in
     # shellcheck disable=SC2086
     run python "$REPO/scripts/gen_detection_dataset.py" --towns Town03_Opt --frames-per-town 100 --split train \
       --out "$DATA/det_dryrun" --render-check 20 $FLAGS
-    n=$(grep -h Pedestrian "$DATA"/det_dryrun/labels/*.txt 2> /dev/null | wc -l || true)
+    n=$(cat "$DATA"/det_dryrun/labels/*.txt 2> /dev/null | grep -c Pedestrian || true)
     n=${n// /}
     [ "$DRY" = 1 ] || { echo "Pedestrian boxes in 100 frames: $n"; [ "$n" -ge 60 ] || die "$n < 60 (raise --walkers to 60 or narrow the ring)"; }
     ;;

@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by the X5 pod scripts: paths from the environment and a dry-run switch.
 set -euo pipefail
 # shellcheck disable=SC2034  # the sourcing scripts use these

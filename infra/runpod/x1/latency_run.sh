@@ -17,7 +17,7 @@ LAUNCH=(ros2 launch hybrid_av_bringup stack.launch.py sim:=carla "mode:=$MODE" "
   max_ticks:=2000 foxglove:=false "result_path:=$OUT/$NAME.json" ${EXTRA[@]+"${EXTRA[@]}"})
 BAG=(ros2 bag record -o "$OUT/bag_$NAME" /safety/health /carla/ego/command /clock)
 REC=(python scripts/run_scenario.py --backend carla --family nominal --seed "$SEED" --source "policy:$POLICY"
-  --record "/workspace/runs/videos/x1_latency/${MODE}_$NAME" --record-views chase,bev)
+  --record "/workspace/runs/videos/x1_latency/${MODE}_$NAME" --record-views "chase,bev")
 if [ "${X1_DRY:-0}" = 1 ]; then
   echo "dry: ${BAG[*]}"; echo "dry: ${LAUNCH[*]}"
   [ "${X1_MEDIA:-1}" != 1 ] || echo "dry: CARLA_PORT=$PORT ${REC[*]}"
