@@ -11,7 +11,8 @@ from scipy.linalg import solve_continuous_are
 
 from hybrid_av.mpc.controller import MPCResult
 from hybrid_av.planning.route import Route
-from hybrid_av.types import Control, EgoState, LocalTrajectory
+from hybrid_av.types import ActuatorCommand, Control, EgoState, LocalTrajectory
+from hybrid_av.vehicle.actuation import LongitudinalMap, control_to_actuator
 from hybrid_av.vehicle.params import VehicleParams
 
 G = 9.81
@@ -155,6 +156,19 @@ def controlled_stop(ego, route_or_none: Route | None, last_control: Control, mu_
     # which otherwise leaves a_actual ~2 m/s2 at the stop and a 4 m/s3 spike); the floor keeps a light brake at standstill
     taper = max(float(np.sqrt(cfg.jerk_max * max(ego.vx, 0.0))), _HOLD_A)
     return Control(delta, max(ax, -lim, -taper))
+
+
+def bridge_stop(
+    last: ActuatorCommand, speed: float, decel: float, dt: float, cfg: FallbackConfig
+) -> ActuatorCommand:
+    """Late-command stop (A11): steering slewed to straight at the L3 rate, brake for -decel via the actuation map."""
+    p = VehicleParams()
+    f = float(np.interp(abs(speed), p.steer_curve_v, p.steer_curve_k))
+    step = _DDELTA * dt / DT / (p.max_steer_wheel * f)  # the L3 steering slew in command units
+    steer = float(np.clip(0.0, last.steer - step, last.steer + step))
+    # shortcut: default VehicleParams/LongitudinalMap (the bridge carries no vehicle files), upgrade if they vary
+    brake = control_to_actuator(Control(0.0, -decel), speed, p, LongitudinalMap())
+    return ActuatorCommand(steer, brake.throttle, brake.brake)
 
 
 _stop = controlled_stop  # step's `controlled_stop` argument shadows the function

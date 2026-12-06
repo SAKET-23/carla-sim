@@ -26,6 +26,7 @@ from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import CameraInfo, Image, Imu, NavSatFix, NavSatStatus, PointCloud2, PointField
 from tf2_ros import TransformBroadcaster
 
+from hybrid_av.safety.fallback import DT, FallbackConfig, bridge_stop
 from hybrid_av.scenarios import make_scenario
 from hybrid_av.sensors.depth import decode_carla_depth
 from hybrid_av.sensors.lidar_fields import LIDAR_DTYPE, assemble_sweep
@@ -93,6 +94,8 @@ class CarlaBridge(Node):
         weather = p("weather", "").value  # traffic.WEATHER preset, or a JSON dict of WeatherParameters fields
         self.weather = json.loads(weather) if weather.startswith("{") else weather or None
         self.command_timeout = float(p("command_timeout", 1.0).value)
+        self.late_stop_after = int(p("late_stop_after", 0).value)  # 0 = off (A11)
+        self.stop_decel = float(p("stop_decel_mps2", 2.4).value)  # 0.7 * 0.35 * 9.81, the wet value
         self.warmup_ticks = int(p("warmup_ticks", 20).value)
         self.max_ticks = int(p("max_ticks", 0).value)
         self.result_path = p("result_path", "").value
@@ -402,7 +405,15 @@ class CarlaBridge(Node):
             self.route_pub.publish(route)
             self._wait_for_peers()
             loop = TickLoop(
-                self.driver.step, self.publish, self.mailbox, self.command_timeout, self.warmup_ticks
+                self.driver.step,
+                self.publish,
+                self.mailbox,
+                self.command_timeout,
+                self.warmup_ticks,
+                late_stop_after=self.late_stop_after,
+                stop=lambda last: bridge_stop(
+                    last, self.driver.obs.ego.vx, self.stop_decel, DT, FallbackConfig()
+                ),
             )
             self.stats = loop.run(self.max_ticks or None)
             self._write_result()

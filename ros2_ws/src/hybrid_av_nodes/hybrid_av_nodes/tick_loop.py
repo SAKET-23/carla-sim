@@ -56,12 +56,15 @@ class TickLoop:
         command_timeout: float = 1.0,
         warmup_ticks: int = 20,
         initial_command: ActuatorCommand = _BRAKE,
+        late_stop_after: int = 0,  # 0 = off
+        stop: Callable[[ActuatorCommand], ActuatorCommand] | None = None,
     ) -> None:
         self.step, self.publish, self.mailbox = step, publish, mailbox
         self.command_timeout, self.warmup, self.initial = command_timeout, warmup_ticks, initial_command
+        self.late_stop_after, self.stop = late_stop_after, stop
 
     def run(self, max_ticks: int | None = None) -> TickStats:
-        stats, last = TickStats(), self.initial
+        stats, last, streak = TickStats(), self.initial, 0
         while True:
             t0 = time.perf_counter()
             t, done = self.step(last)
@@ -79,9 +82,14 @@ class TickLoop:
             if cmd is None:
                 if stats.ticks > self.warmup:
                     stats.late_commands += 1
+                    streak += 1
+                    if self.late_stop_after and self.stop and streak >= self.late_stop_after:
+                        last = self.stop(
+                            last
+                        )  # applied next tick; the steering rate limit acts on the applied stop
                 else:
                     stats.warmup_ticks += 1
             else:
-                last = cmd
+                last, streak = cmd, 0
             if done or stats.ticks == max_ticks:
                 return stats
