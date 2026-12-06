@@ -283,16 +283,21 @@ class AutonomyStack:
             stop_s = self._junction_stop(ego, feats, action, stop_s)
         if stop_s is not None:
             stop_s -= self.params.a + BUMPER_EXTRA  # line is a bumper position; the reference s is the CG's
+        v_hard = (
+            np.inf
+        )  # a kerb pedestrian's cap is met at up to the brake limit (the oracle brakes that hard)
         if self.occlusion_cap:
             a_c = self.ref_cfg.a_lon_comfort
             d_ped, d_near = self._pedestrian_distance(obs, feats.route_s)
+            v_near = occlusion_speed_cap(d_near, a_c, OCC_MARGIN_M, OCC_CREEP)
             v_cap = min(
                 occlusion_speed_cap(
                     self._occluder_distance(obs, feats.route_s), a_c, OCC_MARGIN_M, OCC_CREEP
                 ),
                 occlusion_speed_cap(d_ped, a_c, OCC_MARGIN_M, 0.0),
-                occlusion_speed_cap(d_near, a_c, OCC_MARGIN_M, OCC_CREEP),
+                v_near,
             )
+            v_hard = v_near
             if np.isfinite(v_cap):
                 limit = float(self.route.sample(np.array([feats.route_s]))["speed_limit"][0])
                 action = replace(action, alpha_v=min(action.alpha_v, v_cap / limit))
@@ -301,7 +306,7 @@ class AutonomyStack:
                 line = max(feats.route_s + d_ped - OCC_MARGIN_M, feats.route_s + ego.vx * dt + 0.1)
                 stop_s = line if stop_s is None else min(stop_s, line)
         s0 = feats.route_s + ego.vx * dt  # aligns reference point 0 with the delay-compensated MPC state
-        ref = self.ref_gen.generate(self.route, ego, s0, action, feats.mu_est, stop_s)
+        ref = self.ref_gen.generate(self.route, ego, s0, action, feats.mu_est, stop_s, v_hard)
         res = self.mpc.solve(
             ego,
             ref,

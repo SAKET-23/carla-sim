@@ -80,3 +80,9 @@ def test_pedestrian_in_the_lane_inside_the_stop_margin_still_brakes_to_a_stop():
     ped = _ped(-1.2, 1.4, s=43.5)
     assert _ref_v(True, [ped])[-1] < 1.0
     assert _ref_v(False, [ped])[-1] > 5.0
+
+
+def test_cap_beside_a_kerb_pedestrian_is_reached_with_hard_braking_not_comfort():
+    # ego 12 m/s, kerb pedestrian 15 m ahead: the comfort ramp (2 m/s2) only reaches 10 m/s in the horizon
+    assert _ref_v(True, [_ped(3.5, 0.0, s=55.0)])[-1] < 8.5
+    assert _ref_v(False, [_ped(3.5, 0.0, s=55.0)])[-1] > 9.9

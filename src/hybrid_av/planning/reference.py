@@ -32,6 +32,7 @@ class ReferenceGenerator:
         action: PolicyAction,
         mu_est: float,
         stop_s: float | None = None,
+        v_hard: float = np.inf,
     ) -> Reference:
         c, n, dt = self.cfg, self.mpc_cfg.N, self.mpc_cfg.dt
         a_lon = c.a_lon_comfort
@@ -59,7 +60,10 @@ class ReferenceGenerator:
         s[0], vk = s0, ego.vx
         for k in range(n + 1):
             if k:
+                prev = vk
                 vk += np.clip(np.interp(s[k - 1], s0 + g, cap_grid) - vk, -a_lon * dt, a_lon * dt)
+                if v_hard < np.inf:  # a cap that must be met: brake at up to the MPC limit, not at comfort
+                    vk = max(min(vk, v_hard), prev + self.mpc_cfg.ax_min * dt)
                 s[k] = s[k - 1] + v[k - 1] * dt
             if stop is not None:
                 d_stop = max(stop - c.stop_buffer - s[k] - vk * c.actuator_lag, 0.0)
