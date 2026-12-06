@@ -27,6 +27,7 @@ from hybrid_av.types import (
     ObjectState,
     Observation,
     PolicyAction,
+    TrackDetail,
     TrafficContext,
     TrafficLightState,
 )
@@ -47,7 +48,7 @@ F32_FIELDS: dict[str, tuple[str, ...]] = {
         "road_grade",
         "surface_roughness",
     ),
-    "Track": ("yaw", "pos_cov"),
+    "Track": ("yaw", "pos_cov", "yaw_rate", "accel", "model_probs", "cov", "score"),
     "RouteInfo": ("x", "y", "speed_limit", "lane_width"),
 }
 
@@ -148,6 +149,55 @@ def fill_track_array(msg, objects: Sequence[ObjectState], track_factory: Callabl
         t.pos_cov = _f32s(np.zeros(4) if o.pos_cov is None else np.asarray(o.pos_cov).reshape(4))
         tracks.append(t)
     msg.tracks = tracks
+
+
+def fill_track_details(msg, details: Sequence[TrackDetail], track_factory: Callable[[], Any]) -> None:
+    fill_track_array(msg, [d.obj for d in details], track_factory)
+    for t, d in zip(msg.tracks, details):
+        t.yaw_rate, t.accel = _f32(d.x[5]), _f32(d.x[6])
+        t.model_probs, t.cov = _f32s(d.mu), _f32s(np.asarray(d.P).reshape(49))
+        t.score, t.coasting = _f32(d.score), bool(d.coasting)
+
+
+def details_from_track_array(msg) -> list[TrackDetail]:
+    out = []
+    for o, t in zip(objects_from_track_array(msg), msg.tracks):
+        x = np.array([o.x, o.y, o.z, math.hypot(o.vx, o.vy), o.yaw, t.yaw_rate, t.accel])
+        P = np.asarray(t.cov, dtype=np.float64).reshape(7, 7)
+        out.append(
+            TrackDetail(o, x, P, np.asarray(t.model_probs, dtype=np.float64), t.score, bool(t.coasting))
+        )
+    return out
+
+
+def track_markers(msg, marker_factory: Callable[[], Any]) -> list:
+    """DELETEALL, then per track a CUBE, an ARROW (1 s of travel) and a TEXT_VIEW_FACING label."""
+    clear = marker_factory()
+    clear.action = 3
+    out = [clear]
+    for t in msg.tracks:
+        for ns, kind in (("box", 1), ("arrow", 0), ("text", 9)):
+            k = marker_factory()
+            k.header.stamp, k.header.frame_id = copy.copy(msg.header.stamp), msg.header.frame_id
+            k.ns, k.id, k.type, k.action = ns, int(t.id), kind, 0
+            p, v = t.position, t.velocity
+            k.pose.position.x, k.pose.position.y, k.pose.position.z = p.x, p.y, p.z
+            if ns == "box":
+                fill_quat_from_yaw(k.pose.orientation, t.yaw)
+                k.scale.x, k.scale.y, k.scale.z = t.size.x, t.size.y, t.size.z
+                k.color.r, k.color.g, k.color.b, k.color.a = 0.2, 0.8, 0.2, 0.4
+            elif ns == "arrow":
+                Pt = type(k.pose.position)  # Point, or the test namespace
+                k.points = [Pt(x=p.x, y=p.y, z=p.z), Pt(x=p.x + v.x, y=p.y + v.y, z=p.z)]
+                k.scale.x, k.scale.y, k.scale.z = 0.15, 0.3, 0.0
+                k.color.r, k.color.g, k.color.b, k.color.a = 1.0, 0.8, 0.0, 1.0
+            else:
+                k.pose.position.z = p.z + t.size.z / 2 + 0.5
+                k.text = f"{int(t.id)}: {math.hypot(v.x, v.y):.1f} m/s"
+                k.scale.z = 0.6
+                k.color.r = k.color.g = k.color.b = k.color.a = 1.0
+            out.append(k)
+    return out
 
 
 def context_from_msg(msg) -> TrafficContext:
@@ -346,7 +396,15 @@ def ns_odometry():
 
 def ns_track():
     xyz = lambda: NS(x=0.0, y=0.0, z=0.0)
-    return NS(id=0, cls=0, position=xyz(), yaw=0.0, size=xyz(), velocity=xyz(), pos_cov=[0.0] * 4)
+    return NS(id=0, cls=0, position=xyz(), yaw=0.0, size=xyz(), velocity=xyz(), pos_cov=[0.0] * 4,
+              yaw_rate=0.0, accel=0.0, model_probs=[0.0] * 3, cov=[0.0] * 49, score=0.0, coasting=False)  # fmt: skip
+
+
+def ns_marker():
+    xyz = lambda: NS(x=0.0, y=0.0, z=0.0)
+    return NS(header=ns_header(), ns="", id=0, type=0, action=0, text="", points=[],
+              pose=NS(position=xyz(), orientation=NS(x=0.0, y=0.0, z=0.0, w=1.0)),
+              scale=xyz(), color=NS(r=0.0, g=0.0, b=0.0, a=0.0))  # fmt: skip
 
 
 def ns_track_array():
