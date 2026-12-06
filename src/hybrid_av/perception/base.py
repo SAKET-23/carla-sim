@@ -39,8 +39,16 @@ class Segmenter(Protocol):
     def __call__(self, rgb: np.ndarray) -> np.ndarray: ...  # (H,W,3) uint8 RGB -> (H,W) uint8 class ids
 
 
+class ScoringSegmenter(Segmenter, Protocol):
+    def scores(
+        self, rgb: np.ndarray
+    ) -> np.ndarray: ...  # (H,W,8) float16, softmax of logits resized to the image
+
+
 class Detector3D(Protocol):
-    def __call__(self, points: np.ndarray) -> list[Box3D]: ...  # (N,4) float32 x,y,z,intensity in base_link
+    def __call__(
+        self, points: np.ndarray
+    ) -> list[Box3D]: ...  # (N,C) float32, C >= 4: x,y,z,intensity[,paint]
 
 
 class GtSegmenter:
@@ -51,6 +59,11 @@ class GtSegmenter:
     def __call__(self, img: np.ndarray) -> np.ndarray:
         tags = img[..., 0] if img.ndim == 3 else img
         return CARLA_TAG_TO_TRAIN[tags]
+
+    def scores(self, img: np.ndarray) -> np.ndarray:
+        from hybrid_av.perception.painting import one_hot_scores  # painting imports this module
+
+        return one_hot_scores(self(img), len(self.classes))
 
 
 class GtDetector:

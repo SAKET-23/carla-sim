@@ -21,6 +21,11 @@ def postprocess(logits: torch.Tensor, size_hw: tuple[int, int]) -> np.ndarray:
     return F.interpolate(ids, size=size_hw, mode="nearest")[0, 0].to(torch.uint8).cpu().numpy()
 
 
+def postprocess_scores(logits: torch.Tensor, size_hw: tuple[int, int]) -> np.ndarray:
+    p = F.interpolate(logits.float().softmax(dim=1), size=size_hw, mode="bilinear", align_corners=False)
+    return p[0].permute(1, 2, 0).to(torch.float16).cpu().numpy()  # (H, W, K)
+
+
 class TorchSegmenter:
     classes = TRAIN_CLASSES
 
@@ -32,6 +37,11 @@ class TorchSegmenter:
         with torch.no_grad():
             logits = self.model(preprocess(rgb, self.mean, self.std, self.input_hw, self.device))
         return postprocess(logits, rgb.shape[:2])
+
+    def scores(self, rgb: np.ndarray) -> np.ndarray:
+        with torch.no_grad():
+            logits = self.model(preprocess(rgb, self.mean, self.std, self.input_hw, self.device))
+        return postprocess_scores(logits, rgb.shape[:2])
 
 
 def load_segmentation_model(cfg: dict) -> nn.Module:

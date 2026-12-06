@@ -38,6 +38,7 @@ ARGS = {  # name -> default; empty string means "not set"
     "filter": "cv",  # cv | imm: tracker_node filter; imm also loads configs/tracking/imm.yaml and starts prediction_node
     "mapping": "off",  # off | local | local+fleet; local+fleet starts fleet_map_node
     "localization": "ground_truth",  # ground_truth | kiss | fused
+    "paint": "none",  # none | onehot | scores | oracle: PointPainting in detection_node
     "supervisor": "off",  # off | l3 | l4: the ODD supervisor node
 }
 
@@ -131,7 +132,7 @@ def _nodes(context):
         trk_cfg = a["tracker_config"] or _repo_path("configs/tracking/default.yaml")
         actions += [
             node("hybrid_av_nodes", "segmentation_node", backend=a["seg_backend"], config=seg_cfg),
-            node("hybrid_av_nodes", "detection_node", backend=a["det_backend"], rig=rig, config=det_cfg),
+            node("hybrid_av_nodes", "detection_node", backend=a["det_backend"], rig=rig, config=det_cfg, paint=a["paint"], seg_config=seg_cfg),
             node("hybrid_av_nodes", "tracker_node", mode=a["mode"], rig=rig, groups=a["rig_groups"], config=trk_cfg,
                  use_radar=_truthy(a["use_radar"]),
                  **({"filter": "imm", "imm_config": _repo_path("configs/tracking/imm.yaml")} if imm else {})),
