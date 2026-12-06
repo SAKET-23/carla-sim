@@ -50,14 +50,26 @@ run_ladder_row() { # PROFILE RIG GROUPS
   [ -s "$f" ] || err_json "no result file (see ladder/$1.log)" "$f"
 }
 
+WS_SETUP=$REPO/ros2_ws/install/setup.bash # the repo workspace (hybrid_av_bringup); the image only has /opt/ros and /opt/kiss_ws
+
 if [ "$DRY" = 1 ]; then
   for c in "${CASES[@]}"; do
     if [ "$c" = ladder ]; then
       for row in "${LADDER[@]}"; do IFS='|' read -r p r g <<< "$row"; echo "dry: ladder $p rig:=$r rig_groups:=$g ticks=$TICKS"; done
     else echo "dry: case $c -> $OUT_DIR/$c.json"; fi
   done
+  case " ${CASES[*]} " in *" ladder "*) echo "dry: source $WS_SETUP" ;; esac
   exit 0
 fi
+
+case " ${CASES[*]} " in *" ladder "*)
+  [ -f "$WS_SETUP" ] || { echo "rig_check: $WS_SETUP missing; colcon build the repo workspace first (cd $REPO/ros2_ws && colcon build)" >&2; exit 2; }
+  set +u # ROS setup scripts read unset variables
+  # shellcheck disable=SC1090
+  . "$WS_SETUP"
+  set -u
+  ;;
+esac
 
 mkdir -p "$OUT_DIR/ladder"
 probes=()

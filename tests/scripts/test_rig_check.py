@@ -78,6 +78,18 @@ def test_probe_imu_rate_and_stamps(fake_carla, monkeypatch):
     assert r["samples_per_s"] == 200.0 and r["distinct_stamps"] == 200 and r["pass"] is True
 
 
+def test_probe_semantic_sets_no_dropoff_attribute(fake_carla, monkeypatch):
+    # the 0.9.16 semantic lidar blueprint has no dropoff_*: set_attribute raises IndexError like carla does
+    def strict(self, key, value):
+        if self.id == "sensor.lidar.ray_cast_semantic" and key.startswith("dropoff"):
+            raise IndexError(f"attribute '{key}' not found")
+        self.attributes[key] = value
+
+    monkeypatch.setattr(fake_carla.ActorBlueprint, "set_attribute", strict)
+    monkeypatch.setattr(probe, "SETTLE_S", 0)
+    assert "IndexError" not in str(probe.case_semantic(fake_carla.last_world).get("error", ""))
+
+
 def test_probe_height_uses_ground_returns(fake_carla, monkeypatch):
     patch_lidar(monkeypatch, fake_carla, z=-1.85)
     monkeypatch.setattr(probe, "SETTLE_S", 0)
@@ -113,6 +125,16 @@ def test_probe_radar_sign_positive_fails(fake_carla, monkeypatch):
     patch_radar(monkeypatch, fake_carla, clutter(8.0))
     monkeypatch.setattr(probe, "SETTLE_S", 0)
     assert probe.case_radar_sign(fake_carla.last_world, ticks=3)["pass"] is False
+
+
+def test_probe_radar_sign_ignores_off_fov_altitude_returns(fake_carla, monkeypatch):
+    # a return at altitude ~ pi/2 (outside the 10 degree vertical FOV) made v / cos(altitude) read 4460 m/s on the pod
+    bad = [[-8.0, 0.0, 1.5726, 40.0 - 2.0]] * 5
+    patch_radar(monkeypatch, fake_carla, clutter(-8.0) + bad)
+    monkeypatch.setattr(probe, "SETTLE_S", 0)
+    r = probe.case_radar_sign(fake_carla.last_world, ticks=3)
+    assert r["pass"] is True and abs(r["car_velocity"] - -8.0) < 0.1 and r["car_returns"] == 9
+    assert r["car_speed_mps"] == 0.0 and r["car_raw_velocities"] == [-8.0] * 9  # the fake car does not move
 
 
 def test_probe_radar_range_and_car_on_road(fake_carla, monkeypatch):
@@ -202,3 +224,37 @@ def test_rig_check_dry_run(tmp_path):
     )
     assert r.returncode == 0, r.stderr
     assert "lidar" in r.stdout and "ladder" in r.stdout
+
+
+def _ladder_run(tmp_path, ws_built):
+    repo = tmp_path / "repo"
+    (repo / "ros2_ws/install").mkdir(parents=True)
+    if ws_built:
+        (repo / "ros2_ws/install/setup.bash").write_text("export WS_SOURCED=1\n")
+    env = {**os.environ, "OUT_DIR": str(tmp_path / "out"), "RC_REPO": str(repo)}
+    return subprocess.run(
+        ["bash", str(ROOT / "infra/runpod/x0/rig_check.sh"), "ladder"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_ladder_requires_repo_workspace(tmp_path):
+    r = _ladder_run(tmp_path, ws_built=False)
+    assert r.returncode == 2 and "setup.bash missing" in r.stderr and "colcon build" in r.stderr
+
+
+def test_ladder_sources_repo_workspace():
+    sh = (ROOT / "infra/runpod/x0/rig_check.sh").read_text()
+    assert '. "$WS_SETUP"' in sh and sh.index('. "$WS_SETUP"') < sh.index('run_ladder_row "$p"')
+    env = {**os.environ, "RIG_CHECK_DRY": "1", "OUT_DIR": "/nonexistent"}
+    r = subprocess.run(
+        ["bash", str(ROOT / "infra/runpod/x0/rig_check.sh"), "ladder"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "dry: source /workspace/carla-sim/ros2_ws/install/setup.bash" in r.stdout

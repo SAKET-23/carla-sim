@@ -200,16 +200,26 @@ def case_radar_sign(world, ticks=20, speed=8.0, gate_m=5.0):
             n = math.hypot(e.x - c.x, e.y - c.y) or 1.0
             car.set_target_velocity(carla.Vector3D(speed * (e.x - c.x) / n, speed * (e.y - c.y) / n, 0.0))
             world.tick()
+        car_speed = car.get_velocity()
+        car_speed = math.hypot(car_speed.x, car_speed.y)  # was it moving at the end?
         time.sleep(SETTLE_S)
     raw = _detections(msgs)
-    # at rest, ground and building returns (v = 0) swamp the car: keep only moving returns near the car's range and bearing
-    near = raw[(abs(raw[:, 3] - (d - mount_x)) <= gate_m) & (abs(raw[:, 1]) < 0.15) & (abs(raw[:, 0]) > 1.0)]
+    # at rest, ground and building returns (v = 0) swamp the car: keep only moving returns near the car's range and bearing,
+    # within the sensor's vertical FOV (an off-FOV altitude near +-90 deg makes v / cos(altitude) blow up: 4460 m/s on the pod)
+    near = raw[
+        (abs(raw[:, 3] - (d - mount_x)) <= gate_m)
+        & (abs(raw[:, 1]) < 0.15)
+        & (abs(raw[:, 2]) <= math.radians(5.0))
+        & (abs(raw[:, 0]) > 1.0)
+    ]
     ext, ego_at_rest = RadarExtrinsic("rig_check", mount_x, 0.0, 1.0, 0.0), EgoState(0, 0, 0, 0, 0, 0, 0)
     v = [compensated_range_rate(det, ext, ego_at_rest) for det in radar_to_lib(near, "rig_check")]
     car_v = float(np.median(v)) if v else None
     return {
         "car_velocity": car_v,
         "car_returns": len(v),
+        "car_speed_mps": car_speed,
+        "car_raw_velocities": [float(x) for x in near[:, 0]],
         "raw_median_velocity": float(np.median(raw[:, 0])) if len(raw) else None,  # about 0: clutter
         "expects": f"{-speed} +- 2 (negative toward the sensor)",
         "pass": car_v is not None and abs(car_v + speed) <= 2.0,
@@ -256,7 +266,9 @@ def case_geolocation(world):
 def case_semantic(world):
     with Session(world, 0.05) as s:
         ego = s.ego()
-        msgs = s.sensor("sensor.lidar.ray_cast_semantic", ego, z=1.9, **LIDAR, sensor_tick=0.0)
+        # 0.9.16's semantic lidar blueprint has no dropoff_* attributes
+        attrs = {k: v for k, v in LIDAR.items() if not k.startswith("dropoff")}
+        msgs = s.sensor("sensor.lidar.ray_cast_semantic", ego, z=1.9, **attrs, sensor_tick=0.0)
         other = _car(s, ego, 8.0)
         s.tick(5)
     m = msgs[-1]
