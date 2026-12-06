@@ -33,6 +33,7 @@ ARGS = {  # name -> default; empty string means "not set"
     "weather": "",  # carla only; a traffic.WEATHER preset or a JSON dict of WeatherParameters fields; empty: scenario default
     "bg_vehicles": "0",  # carla only; background Traffic Manager vehicles
     "bg_walkers": "0",
+    "localization": "ground_truth",  # ground_truth | kiss | fused
     "supervisor": "off",  # off | l3 | l4: the ODD supervisor node
 }
 
@@ -76,7 +77,10 @@ def _nodes(context):
     if perception and a["sim"] == "litesim":
         raise RuntimeError("perception mode needs sim:=carla (LiteSim has no sensors)")
     rig = _rig_path(a["rig"])
-    kiss = _truthy(a["kiss_icp"]) if a["kiss_icp"] else perception
+    if a["localization"] not in ("ground_truth", "kiss", "fused"):
+        raise RuntimeError(f"localization must be ground_truth, kiss or fused, got {a['localization']!r}")
+    fused = a["localization"] == "fused"
+    kiss = _truthy(a["kiss_icp"]) if a["kiss_icp"] else (perception or a["localization"] != "ground_truth")
 
     sim_time = {"use_sim_time": True}
 
@@ -102,8 +106,11 @@ def _nodes(context):
         node("hybrid_av_bringup", "static_tf", rig=rig),
         node("hybrid_av_nodes", "policy_node", policy=a["policy"]),
         node("hybrid_av_nodes", "mpc_node", mode=a["mode"], peer_wait_s=30.0),
-        node("hybrid_av_nodes", "localization_node", mode=a["mode"], kiss_icp=kiss),
     ]
+    if fused:  # publishes /localization/ego_state and the TF itself
+        actions.append(node("hybrid_av_nodes", "fusion_localization_node"))
+    else:
+        actions.append(node("hybrid_av_nodes", "localization_node", mode=a["mode"], kiss_icp=kiss))
     if a["supervisor"] != "off":
         actions.append(node("hybrid_av_nodes", "supervisor_node", mode=a["supervisor"]))
     if perception:
@@ -127,8 +134,8 @@ def _nodes(context):
                     os.path.join(get_package_share_directory("hybrid_av_bringup"), "config", "kiss_icp.yaml"),
                     sim_time,
                     {
-                        "publish_odom_tf": perception
-                    },  # ground_truth mode: localization_node owns odom -> base_link
+                        "publish_odom_tf": perception and not fused
+                    },  # ground_truth and fused: our node owns odom -> base_link
                 ],
                 remappings=[("pointcloud_topic", "/carla/ego/lidar/points")],
             )
