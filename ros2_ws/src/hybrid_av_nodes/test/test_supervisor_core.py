@@ -6,8 +6,9 @@ from hybrid_av_nodes.supervisor_core import SupervisorCore
 
 from hybrid_av.types import EgoState
 
-SUP = yaml.safe_load(Path("configs/safety/supervisor.yaml").read_text())
-ODD = yaml.safe_load(Path("configs/safety/odd.yaml").read_text())
+ROOT = Path(__file__).resolve().parents[4]
+SUP = yaml.safe_load((ROOT / "configs/safety/supervisor.yaml").read_text())
+ODD = yaml.safe_load((ROOT / "configs/safety/odd.yaml").read_text())
 DT = 0.05
 
 

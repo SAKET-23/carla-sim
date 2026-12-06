@@ -1,5 +1,7 @@
 """mapping_node core: scan -> grid -> costmap/dynamic/voxels, occupancy scaling, fleet crop in odom."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from hybrid_av_nodes import convert as C
@@ -105,4 +107,6 @@ def test_voxels_are_occupied_centres():
 
 
 def test_default_config_file_loads():
-    assert load_dataclass(MappingConfig, "configs/mapping.yaml").res == 0.2
+    assert (
+        load_dataclass(MappingConfig, Path(__file__).resolve().parents[4] / "configs/mapping.yaml").res == 0.2
+    )
