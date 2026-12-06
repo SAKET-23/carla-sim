@@ -33,7 +33,7 @@ ARGS = {  # name -> default; empty string means "not set"
     "weather": "",  # carla only; a traffic.WEATHER preset or a JSON dict of WeatherParameters fields; empty: scenario default
     "bg_vehicles": "0",  # carla only; background Traffic Manager vehicles
     "bg_walkers": "0",
-    "fleet": "0",  # carla only; 0-4 fleet mapper vehicles (bridge publishes /fleet/<i>/...)
+    "fleet": "0",  # carla only; 0-4 fleet mapper vehicles (bridge publishes /fleet/v<i>/...)
     "fleet_spawns": "",  # "x,y,yaw;..." library frame; empty: map spawn points
     "filter": "cv",  # cv | imm: tracker_node filter; imm also loads configs/tracking/imm.yaml and starts prediction_node
     "mapping": "off",  # off | local | local+fleet; local+fleet starts fleet_map_node

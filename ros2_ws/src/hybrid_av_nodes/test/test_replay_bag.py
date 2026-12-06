@@ -24,8 +24,8 @@ OUTPUTS = "/carla/ego/command,/safety/health"
 MPC = "ros2 run hybrid_av_nodes mpc_node --ros-args -p mode:=ground_truth"
 # Replayed mpc_node compute spikes (p99 170-420 ms, live 15 ms): a depth-1 policy_action overwrite makes the action
 # wait time out after 1 s, the blocked input callbacks let the depth-10 input queues overflow, whole sets drop.
-# Live LiteSim/CARLA are lock-step, so this is a replay artefact. 0.2 is reliable.
-RATE = "0.2"
+# Live LiteSim/CARLA are lock-step, so this is a replay artefact. 0.2 dropped sets on a loaded host (load 10), 0.1 is reliable.
+RATE = "0.1"
 # -f on the full command line: comm is cut to 15 chars, so -x never matches localization_node or static_tf
 LEFTOVERS = "ros2 (run|bag|launch)|lib/hybrid_av_nodes/|lib/hybrid_av_bringup/"
 

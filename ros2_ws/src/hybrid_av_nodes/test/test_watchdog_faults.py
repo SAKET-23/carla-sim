@@ -1,5 +1,7 @@
 """WatchdogCore stale/frozen extension (host) and the node-level fault chain (ROS dev container only)."""
 
+import os
+import signal
 import subprocess
 import time
 
@@ -60,11 +62,12 @@ def test_watchdog_reports_stale_and_frozen():
     rel = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=500)
     rclpy.init()
     procs = [
-        subprocess.Popen(["ros2", "run", "hybrid_av_nodes", "watchdog_node"]),
+        subprocess.Popen(["ros2", "run", "hybrid_av_nodes", "watchdog_node"], start_new_session=True),
         subprocess.Popen(
             ["ros2", "run", "hybrid_av_nodes", "fault_relay_node", "--ros-args", "-p", "in_topic:=/test/camera",
              "-p", "out_topic:=/carla/ego/camera/front/image", "-p", "target:=camera", "-p",
-             "events:=['camera|frozen|1.0|inf']"]
+             "events:=['camera|frozen|1.0|inf']"],
+            start_new_session=True,
         ),
     ]  # fmt: skip
     n = rclpy.create_node("faults_probe")
@@ -95,7 +98,7 @@ def test_watchdog_reports_stale_and_frozen():
         assert first and first[0] - 1.0 <= 0.4
     finally:
         for p in procs:
-            p.terminate()
+            os.killpg(p.pid, signal.SIGINT)  # ros2 run forks the node: signal the group
             p.wait(10)
         n.destroy_node()
         rclpy.shutdown()
@@ -112,8 +115,8 @@ def test_supervisor_cause_names_killed_node():
     rel = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=500)
     rclpy.init()
     procs = [
-        subprocess.Popen(["ros2", "run", "hybrid_av_nodes", "watchdog_node"]),
-        subprocess.Popen(["ros2", "run", "hybrid_av_nodes", "supervisor_node"]),
+        subprocess.Popen(["ros2", "run", "hybrid_av_nodes", "watchdog_node"], start_new_session=True),
+        subprocess.Popen(["ros2", "run", "hybrid_av_nodes", "supervisor_node"], start_new_session=True),
     ]
     n = rclpy.create_node("kill_probe")
     clock, ego = (
@@ -146,7 +149,7 @@ def test_supervisor_cause_names_killed_node():
         assert hit and hit[0] - 8.0 <= 0.5
     finally:
         for p in procs:
-            p.terminate()
+            os.killpg(p.pid, signal.SIGINT)  # ros2 run forks the node: signal the group
             p.wait(10)
         n.destroy_node()
         rclpy.shutdown()

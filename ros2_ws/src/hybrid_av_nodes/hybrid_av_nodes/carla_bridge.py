@@ -93,7 +93,7 @@ class CarlaBridge(Node):
         self.routes = p("routes", "").value  # carla_routes.yaml; empty = next to the rig's configs/
         self.bg_vehicles = int(p("bg_vehicles", 0).value)  # background Traffic Manager traffic (X0 A13)
         self.bg_walkers = int(p("bg_walkers", 0).value)
-        self.fleet = int(p("fleet", 0).value)  # mapper vehicles (X3 A22): /fleet/<i>/lidar/points and /odom
+        self.fleet = int(p("fleet", 0).value)  # mapper vehicles (X3 A22): /fleet/v<i>/lidar/points and /odom
         self.fleet_spawns = parse_spawns(p("fleet_spawns", "").value)  # "x,y,yaw;..." library frame
         weather = p("weather", "").value  # traffic.WEATHER preset, or a JSON dict of WeatherParameters fields
         self.weather = json.loads(weather) if weather.startswith("{") else weather or None
@@ -165,8 +165,8 @@ class CarlaBridge(Node):
         )
         self.fleet_pubs = [
             (
-                mk(PointCloud2, f"/fleet/{i}/lidar/points", sensor),
-                mk(Odometry, f"/fleet/{i}/odom", reliable(10)),
+                mk(PointCloud2, f"/fleet/v{i}/lidar/points", sensor),
+                mk(Odometry, f"/fleet/v{i}/odom", reliable(10)),
             )
             for i in range(self.fleet)
         ]

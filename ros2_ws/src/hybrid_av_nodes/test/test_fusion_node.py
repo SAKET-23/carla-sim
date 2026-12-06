@@ -37,6 +37,7 @@ def _stamp(m, t):
     m.header.stamp.sec, m.header.stamp.nanosec = int(t), int((t % 1) * 1e9)
 
 
+@unittest.skipUnless(importlib.util.find_spec("gtsam"), "gtsam has no linux-aarch64 wheel (x86_64 CI only)")
 class TestFusionNode(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -1,6 +1,8 @@
 """planner_node against a synthetic ego and context (ROS dev container only)."""
 
 import math
+import os
+import signal
 import subprocess
 import time
 
@@ -34,7 +36,8 @@ def rig(tmp_path):
             "--ros-args",
             "-p",
             f"lane_graph:={tmp_path / 'g.json'}",
-        ]
+        ],
+        start_new_session=True,  # `ros2 run` forks the node: kill the whole group or it leaks into later tests
     )
     node = rclpy.create_node("planner_probe")
     c = g.segments[0].center
@@ -73,6 +76,8 @@ def rig(tmp_path):
                 rclpy.spin_once(node, timeout_sec=0.05)
             if r.cli.service_is_ready():
                 break
+        if warm:
+            feed(10)  # service discovery precedes topic discovery: let the node receive ego and context
         q = SetGoal.Request()
         q.goal.x, q.goal.y = x, y
         f = r.cli.call_async(q)
@@ -81,7 +86,7 @@ def rig(tmp_path):
 
     r.feed, r.call = feed, call
     yield r
-    proc.terminate()
+    os.killpg(proc.pid, signal.SIGINT)
     proc.wait(10)
     node.destroy_node()
     rclpy.shutdown()
@@ -106,9 +111,7 @@ def test_maneuver_topic_rate_and_fields(rig):
     rig.call(rig.ego0[0] + 150.0, rig.ego0[1])
     rig.man.clear()
     rig.traj.clear()
-    t0 = time.monotonic()
-    rig.feed(60)  # 3 s of 20 Hz ticks
-    dt = time.monotonic() - t0
-    assert len(rig.man) / dt == pytest.approx(10.0, rel=0.05)
+    rig.feed(60)  # 3 s of 20 Hz ticks; rate over sim time (the wall-clock feed loop overshoots 5 ms per tick)
+    assert len(rig.man) / 3.0 == pytest.approx(10.0, rel=0.05)
     assert math.isnan(rig.man[-1].s_stop) and rig.man[-1].state
     assert len(rig.traj[-1].x) == 41
