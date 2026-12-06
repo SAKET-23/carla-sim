@@ -32,6 +32,7 @@ from hybrid_av.types import (
     LaneSegment,
     LocalTrajectory,
     Maneuver,
+    ObjectClass,
     ObjectState,
     Observation,
     OddStatus,
@@ -52,6 +53,9 @@ JUNCTION_STOP_M = (
 )
 JUNCTION_STOP_DECEL = 3.0  # m/s2: a stop needing more than this is not attempted
 _YIELD_ALPHA = 0.3  # speed multiplier below which the policy is stopping
+OCC_MARGIN_M = 2.0  # m kept clear short of the zone a parked car hides
+OCC_CREEP = 4.0  # m/s floor of the occlusion cap while beside the occluder
+_OCC_LAT = (1.0, 5.0)  # m, |lateral| of a static object that can hide a road user next to the lane
 HOLD_BRAKE = 0.5  # brake held at standstill
 _EXTEND_M = 150.0  # straight continuation past the route end so the lattice never plans off the route
 _PRED_RANGE = 100.0  # m, ground-truth objects farther than this get no constant-velocity prediction
@@ -142,6 +146,11 @@ def _lane_frames(route: Route, lanes: tuple[int, int]) -> tuple[dict[int, Route]
     return routes, LaneGraph(segs, g)
 
 
+def occlusion_speed_cap(d: float, a_comfort: float, margin: float, floor: float) -> float:
+    """Speed from which the car stops (at a_comfort) `margin` short of a point `d` ahead; never below `floor`."""
+    return max(float(np.sqrt(2 * a_comfort * max(d - margin, 0.0))), floor) if np.isfinite(d) else np.inf
+
+
 class AutonomyStack:
     plan_every = 2  # frenet mode: planner period in control ticks (2 = 10 Hz at the 20 Hz MPC)
 
@@ -159,6 +168,7 @@ class AutonomyStack:
         pred_cfg: PredictionConfig | None = None,
         map_cfg: MappingConfig | None = None,
         junction_yield: bool = False,
+        occlusion_cap: bool = False,
     ):
         """frenet mode only: `tracker` (anything with track_details(), i.e. Tracker with filter imm) replaces the
         constant-velocity predictions; mapping "local" feeds the lattice a costmap from the voxel grid."""
@@ -172,6 +182,9 @@ class AutonomyStack:
         self.planner, self.mapping, self.tracker = planner, mapping, tracker
         self.junction_yield = (
             junction_yield  # route mode: hold the nose JUNCTION_STOP_M short of a junction it must yield at
+        )
+        self.occlusion_cap = (
+            occlusion_cap  # route mode: cap the speed so the car can stop before a parked car's shadow
         )
         self.pred_cfg, self.map_cfg = pred_cfg or PredictionConfig(), map_cfg or MappingConfig()
         self.lattice_cfg, self.behavior_cfg = lattice_cfg or LatticeConfig(), behavior_cfg or BehaviorConfig()
@@ -264,6 +277,13 @@ class AutonomyStack:
             stop_s = self._junction_stop(ego, feats, action, stop_s)
         if stop_s is not None:
             stop_s -= self.params.a + BUMPER_EXTRA  # line is a bumper position; the reference s is the CG's
+        if self.occlusion_cap:
+            d = self._occluder_distance(obs, feats.route_s)
+            if np.isfinite(d):
+                c = self.ref_cfg
+                v_cap = occlusion_speed_cap(d, c.a_lon_comfort, OCC_MARGIN_M, OCC_CREEP)
+                limit = float(self.route.sample(np.array([feats.route_s]))["speed_limit"][0])
+                action = replace(action, alpha_v=min(action.alpha_v, v_cap / limit))
         s0 = feats.route_s + ego.vx * dt  # aligns reference point 0 with the delay-compensated MPC state
         ref = self.ref_gen.generate(self.route, ego, s0, action, feats.mu_est, stop_s)
         res = self.mpc.solve(
@@ -274,6 +294,20 @@ class AutonomyStack:
             brake_request=bool(action.brake >= 0.5),
         )
         return self._finish(ego, action, feats, res, ref)
+
+    def _occluder_distance(self, obs: Observation, route_s: float) -> float:
+        """Distance along the route from the nose to the rear of the nearest detected static non-pedestrian box beside
+        the lane (0 while alongside it, inf if none ahead): a road user can step out from behind it."""
+        nose, best = route_s + self.params.a + BUMPER_EXTRA, np.inf
+        for o in obs.objects:
+            if o.cls == ObjectClass.PEDESTRIAN or np.hypot(o.vx, o.vy) > 0.3:
+                continue
+            p = self.route.project(o.x, o.y, s_hint=route_s)
+            rel = o.yaw - p.heading
+            half = (abs(np.cos(rel)) * o.length + abs(np.sin(rel)) * o.width) / 2
+            if _OCC_LAT[0] <= abs(p.lateral) <= _OCC_LAT[1] and p.s + half > nose:
+                best = min(best, max(p.s - half - nose, 0.0))
+        return best
 
     def _junction_stop(
         self, ego, feats: FeatureFrame, action: PolicyAction, stop_s: float | None

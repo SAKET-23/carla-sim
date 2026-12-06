@@ -96,7 +96,13 @@ def litesim_episode(
     odd = OddMonitor(yaml.safe_load((ROOT / "configs/safety/odd.yaml").read_text()))
     driver = ScriptedDriver(cfg["l3_reaction_s"] if job["mode"] == "l3" else None)
     stack = AutonomyStack(
-        params, lm, MPCConfig(), ReferenceConfig(), planner=cfg["planner"], junction_yield=True
+        params,
+        lm,
+        MPCConfig(),
+        ReferenceConfig(),
+        planner=cfg["planner"],
+        junction_yield=True,
+        occlusion_cap=True,
     )
     source = TorchPolicySource(load_policy(policy)[0]) if policy else ConstantAction()
     r = run_supervised_episode(LiteSim(params, lm), scn, stack, source, sup, driver, odd, faults=faults, log_path=log_path)  # fmt: skip
