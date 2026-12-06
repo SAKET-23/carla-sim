@@ -22,6 +22,8 @@ from hybrid_av.vehicle.dynamics import rk4_step
 from hybrid_av.vehicle.params import VehicleParams
 
 _log = logging.getLogger(__name__)
+_CREEP_PSI = 0.3  # rad, heading error above which creep_linearize acts (below it a stopped ego is left alone)
+_V_LIN = 0.5  # m/s, floor of the linearisation speed with creep_linearize
 _LOCK_DELTA = 0.01  # rad, steering bound while a yield row is in slack (spec mode)
 _NO_LIMIT = 1e10  # OSQP rejects time_limit <= 0; this is its own default, i.e. disabled
 
@@ -56,6 +58,7 @@ class MPCConfig:
     delta_max: float = 0.70  # rad
     ddelta_max: float = 0.15  # rad per step
     ax_min: float = -4.5
+    creep_linearize: bool = False  # linearise at >= _V_LIN so steering has an effect from rest (else a heading error at v=0 deadlocks)
     ax_max: float = 2.5
     mu_default: float = 1.0
     friction_margin: float = 0.85  # use 85 % of mu*g
@@ -242,7 +245,13 @@ class BicycleMPC:
         shift = unwrap_near(ref.psi[0], x0[5]) - ref.psi[0]
         ref = Reference(ref.x, ref.y, ref.psi + shift, ref.v, ref.kappa, ref.s)
         x_bar, u_bar = self._nominal(x0)
-        A, B, cc = linearize_horizon(x_bar, u_bar, p, c.dt)
+        x_lin = x_bar
+        if (
+            c.creep_linearize and abs(x0[5] - ref.psi[0]) > _CREEP_PSI
+        ):  # steering has no first-order effect at v = 0: linearise as if creeping so it can steer out
+            x_lin = x_bar.copy()
+            x_lin[:, 0] = np.maximum(x_lin[:, 0], _V_LIN)
+        A, B, cc = linearize_horizon(x_lin, u_bar, p, c.dt)
         fric = friction_rows(x_bar, mu, c)
         yield_slots: list[int] = []
         lock_steer = False

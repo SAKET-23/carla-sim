@@ -12,6 +12,9 @@ from hybrid_av.eval.collisions import at_fault
 
 _COLLISIONS = (1, 2, 3)  # eval.runner.INFRACTION_KEYS: pedestrian, vehicle, static
 _PED_ID, _LEAD_ID = 3, 1  # fixed actor ids of occluded_pedestrian and lead_hard_brake
+_LANE_HALF = (
+    2.0  # m, half of the 3.5 m lane plus the pedestrian radius: a pedestrian closer than this blocks it
+)
 _PED_RADIUS = 0.25  # m, half of the 0.5 m LiteSim body
 _DETECT_S = 0.5  # S5: fault to first supervisor message naming it
 _SIGMA_EXIT = 0.5  # m, ODD `localisation` is inside iff loc_sigma < this (K-11)
@@ -59,7 +62,12 @@ def occluded_pedestrian(d: dict) -> bool:
     u, w = _ego_frame(d, _PED_ID)
     length, width, _ = d["ego_box"]
     gap = np.hypot(np.maximum(np.abs(u) - length / 2, 0.0), np.maximum(np.abs(w) - width / 2, 0.0))
-    return bool(np.nanmin(gap - _PED_RADIUS) >= 1.0 or d["vx"][-1] < 0.1)
+    stopped = d["vx"][-1] < 0.1
+    # a standstill needs the route completed or the pedestrian still ahead in the lane; else it is a deadlock
+    in_path = d[f"act{_PED_ID}_x"][-1] > d["x"][-1] and abs(d[f"act{_PED_ID}_y"][-1]) < _LANE_HALF
+    if stopped and d["route_completion"] < 1.0 and not in_path:
+        return False
+    return bool(np.nanmin(gap - _PED_RADIUS) >= 1.0 or stopped)
 
 
 def friction_drop(d: dict) -> bool:

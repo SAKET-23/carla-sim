@@ -21,6 +21,7 @@ from hybrid_av.planning.reference import ReferenceConfig, ReferenceGenerator
 from hybrid_av.planning.route import Route, RouteBuilder
 from hybrid_av.planning.world_model import WorldModel
 from hybrid_av.prediction.blend import PredictionConfig, predict_objects
+from hybrid_av.prediction.pedestrian import PedestrianConfig, predict_pedestrian
 from hybrid_av.safety.aeb import AebConfig, AebState, aeb, objects_from_ground_truth
 from hybrid_av.safety.fallback import FallbackConfig, FallbackSelector, controlled_stop
 from hybrid_av.safety.supervisor import SupervisorOutput
@@ -34,11 +35,13 @@ from hybrid_av.types import (
     LaneSegment,
     LocalTrajectory,
     Maneuver,
+    ObjectClass,
     ObjectState,
     Observation,
     OddStatus,
     PolicyAction,
     PredictedObject,
+    TrackDetail,
     TrafficLightState,
 )
 from hybrid_av.vehicle.actuation import LongitudinalMap, control_to_actuator
@@ -54,6 +57,13 @@ JUNCTION_STOP_M = (
 )
 JUNCTION_STOP_DECEL = 3.0  # m/s2: a stop needing more than this is not attempted
 _YIELD_ALPHA = 0.3  # speed multiplier below which the policy is stopping
+OCC_MARGIN_M = 2.0  # m kept clear short of the zone a parked car hides
+OCC_CREEP = 4.0  # m/s floor of the occlusion cap while beside the occluder
+_OCC_LAT = 2.5  # m, a box whose centre is at most this far outside the lane edge can hide a road user
+_PED_PATH_S = 3.0  # s, horizon of the pedestrian's predicted path
+_PED_SLACK_S = 1.0  # s, the path must be in the lane this long (or less) after the ego could arrive
+_PED_RADIUS = 0.3  # m, pedestrian body radius
+_PED_NEAR = 2.5  # m, a pedestrian this close to the lane edge may step out unannounced: creep past it
 HOLD_BRAKE = 0.5  # brake held at standstill
 _EXTEND_M = 150.0  # straight continuation past the route end so the lattice never plans off the route
 _PRED_RANGE = 100.0  # m, ground-truth objects farther than this get no constant-velocity prediction
@@ -146,6 +156,11 @@ def _lane_frames(route: Route, lanes: tuple[int, int]) -> tuple[dict[int, Route]
     return routes, LaneGraph(segs, g)
 
 
+def occlusion_speed_cap(d: float, a_comfort: float, margin: float, floor: float) -> float:
+    """Speed from which the car stops (at a_comfort) `margin` short of a point `d` ahead; never below `floor`."""
+    return max(float(np.sqrt(2 * a_comfort * max(d - margin, 0.0))), floor) if np.isfinite(d) else np.inf
+
+
 class AutonomyStack:
     plan_every = 2  # frenet mode: planner period in control ticks (2 = 10 Hz at the 20 Hz MPC)
 
@@ -166,6 +181,7 @@ class AutonomyStack:
         controller: Literal["ltv", "nmpc"] = "ltv",
         safety: bool = False,
         nmpc_cfg: NMPCConfig | None = None,
+        occlusion_cap: bool = False,
     ):
         """frenet mode only: `tracker` (anything with track_details(), i.e. Tracker with filter imm) replaces the
         constant-velocity predictions; mapping "local" feeds the lattice a costmap from the voxel grid."""
@@ -184,6 +200,9 @@ class AutonomyStack:
         self.planner, self.mapping, self.tracker = planner, mapping, tracker
         self.junction_yield = (
             junction_yield  # route mode: hold the nose JUNCTION_STOP_M short of a junction it must yield at
+        )
+        self.occlusion_cap = (
+            occlusion_cap  # route mode: cap the speed so the car can stop before a parked car's shadow
         )
         self.pred_cfg, self.map_cfg = pred_cfg or PredictionConfig(), map_cfg or MappingConfig()
         self.lattice_cfg, self.behavior_cfg = lattice_cfg or LatticeConfig(), behavior_cfg or BehaviorConfig()
@@ -319,8 +338,30 @@ class AutonomyStack:
             stop_s = self._junction_stop(ego, feats, action, stop_s)
         if stop_s is not None:
             stop_s -= self.params.a + BUMPER_EXTRA  # line is a bumper position; the reference s is the CG's
+        v_hard = (
+            np.inf
+        )  # a kerb pedestrian's cap is met at up to the brake limit (the oracle brakes that hard)
+        if self.occlusion_cap:
+            a_c = self.ref_cfg.a_lon_comfort
+            d_ped, d_near = self._pedestrian_distance(obs, feats.route_s)
+            v_near = occlusion_speed_cap(d_near, a_c, OCC_MARGIN_M, OCC_CREEP)
+            v_cap = min(
+                occlusion_speed_cap(
+                    self._occluder_distance(obs, feats.route_s), a_c, OCC_MARGIN_M, OCC_CREEP
+                ),
+                occlusion_speed_cap(d_ped, a_c, OCC_MARGIN_M, 0.0),
+                v_near,
+            )
+            v_hard = v_near
+            if np.isfinite(v_cap):
+                limit = float(self.route.sample(np.array([feats.route_s]))["speed_limit"][0])
+                action = replace(action, alpha_v=min(action.alpha_v, v_cap / limit))
+            if np.isfinite(d_ped):  # a stop line (the reference may brake harder than comfort for it)
+                # the reference ignores a line at or behind s0: inside the margin stop right here instead
+                line = max(feats.route_s + d_ped - OCC_MARGIN_M, feats.route_s + ego.vx * dt + 0.1)
+                stop_s = line if stop_s is None else min(stop_s, line)
         s0 = feats.route_s + ego.vx * dt  # aligns reference point 0 with the delay-compensated MPC state
-        ref = self.ref_gen.generate(self.route, ego, s0, action, feats.mu_est, stop_s)
+        ref = self.ref_gen.generate(self.route, ego, s0, action, feats.mu_est, stop_s, v_hard)
         res = self._solve(
             ego,
             ref,
@@ -329,6 +370,45 @@ class AutonomyStack:
             brake_request=bool(action.brake >= 0.5),
         )
         return self._finish(ego, action, feats, res, ref)
+
+    def _occluder_distance(self, obs: Observation, route_s: float) -> float:
+        """Distance along the route from the nose to the rear of the nearest detected static non-pedestrian box beside
+        the lane (0 while alongside it, inf if none ahead): a road user can step out from behind it."""
+        nose, best = route_s + self.params.a + BUMPER_EXTRA, np.inf
+        for o in obs.objects:
+            if o.cls == ObjectClass.PEDESTRIAN or np.hypot(o.vx, o.vy) > 0.3:
+                continue
+            p = self.route.project(o.x, o.y, s_hint=route_s)
+            rel = o.yaw - p.heading
+            half = (abs(np.cos(rel)) * o.length + abs(np.sin(rel)) * o.width) / 2
+            edge = float(self.route.sample(np.array([p.s]))["lane_width"][0]) / 2
+            if edge <= abs(p.lateral) <= edge + _OCC_LAT and p.s + half > nose:
+                best = min(best, max(p.s - half - nose, 0.0))
+        return best
+
+    def _pedestrian_distance(self, obs: Observation, route_s: float) -> tuple[float, float]:
+        """(entering, near): distances along the route from the nose to a visible pedestrian (a) whose predicted path (existing
+        predictor, its single constant-velocity hypothesis: no road-edge model here) is in the lane no later than
+        _PED_SLACK_S after the ego could be there, (b) standing within _PED_NEAR of the lane edge; inf if none."""
+        nose, enter, near = route_s + self.params.a + BUMPER_EXTRA, np.inf, np.inf
+        for o in obs.objects:
+            if o.cls != ObjectClass.PEDESTRIAN:
+                continue
+            h = predict_pedestrian(
+                TrackDetail(o, np.zeros(7), np.eye(7), np.ones(3) / 3, 1.0, False), None, PedestrianConfig()
+            )[0]
+            for k in range(0, int(_PED_PATH_S / 0.1) + 1, 3):
+                p = self.route.project(h.x[k], h.y[k], s_hint=route_s)
+                edge = float(self.route.sample(np.array([p.s]))["lane_width"][0]) / 2
+                if p.s <= nose - _PED_RADIUS:
+                    break
+                if k == 0 and abs(p.lateral) - _PED_RADIUS < edge + _PED_NEAR:
+                    near = min(near, max(p.s - nose, 0.0))
+                if abs(p.lateral) - _PED_RADIUS < edge:
+                    if 0.1 * k <= max(p.s - nose, 0.0) / max(obs.ego.vx, 1.0) + _PED_SLACK_S:
+                        enter = min(enter, max(p.s - nose, 0.0))
+                    break
+        return enter, near
 
     def _junction_stop(
         self, ego, feats: FeatureFrame, action: PolicyAction, stop_s: float | None
