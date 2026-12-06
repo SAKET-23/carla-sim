@@ -1,12 +1,15 @@
 """Host-runnable core of stereo_node and thermal_node (no rclpy)."""
 
+from pathlib import Path
+
 import numpy as np
 from hybrid_av_nodes.sensor_core import STEREO_SIZE, stereo_cloud, thermal_frame
 
 from hybrid_av.config import load_dataclass
 from hybrid_av.sensors.thermal import ThermalConfig
 
-CFG = load_dataclass(ThermalConfig, "configs/sensors/thermal.yaml")
+ROOT = Path(__file__).resolve().parents[4]
+CFG = load_dataclass(ThermalConfig, ROOT / "configs" / "sensors" / "thermal.yaml")
 
 
 def test_stereo_cloud_depth_from_synthetic_pair():
