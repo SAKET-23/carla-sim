@@ -33,6 +33,9 @@ ARGS = {  # name -> default; empty string means "not set"
     "weather": "",  # carla only; a traffic.WEATHER preset or a JSON dict of WeatherParameters fields; empty: scenario default
     "bg_vehicles": "0",  # carla only; background Traffic Manager vehicles
     "bg_walkers": "0",
+    "fleet": "0",  # carla only; 0-4 fleet mapper vehicles (bridge publishes /fleet/<i>/...)
+    "fleet_spawns": "",  # "x,y,yaw;..." library frame; empty: map spawn points
+    "mapping": "off",  # off | local | local+fleet; local+fleet starts fleet_map_node
     "supervisor": "off",  # off | l3 | l4: the ODD supervisor node
 }
 
@@ -72,6 +75,8 @@ def _nodes(context):
         raise RuntimeError(f"mode must be ground_truth or perception, got {a['mode']!r}")
     if a["supervisor"] not in ("off", "l3", "l4"):
         raise RuntimeError(f"supervisor must be off, l3 or l4, got {a['supervisor']!r}")
+    if not 0 <= int(a["fleet"]) <= 4 or (int(a["fleet"]) and a["sim"] != "carla"):
+        raise RuntimeError(f"fleet must be 0-4 and needs sim:=carla, got {a['fleet']!r}")
     perception = a["mode"] == "perception"
     if perception and a["sim"] == "litesim":
         raise RuntimeError("perception mode needs sim:=carla (LiteSim has no sensors)")
@@ -96,7 +101,8 @@ def _nodes(context):
         parameters=[{**owner_params, "strict_peers": True, **({"sensors": rig, "groups": a["rig_groups"], "town": a["town"], "routes": a["routes"],
                                                    "weather": a["weather"],
                                                    "bg_vehicles": int(a["bg_vehicles"]),
-                                                   "bg_walkers": int(a["bg_walkers"])} if a["sim"] == "carla" else {})}],
+                                                   "bg_walkers": int(a["bg_walkers"]),
+                                                   **({"fleet": int(a["fleet"]), "fleet_spawns": a["fleet_spawns"]} if int(a["fleet"]) else {})} if a["sim"] == "carla" else {})}],
     )  # fmt: skip
     actions = [
         node("hybrid_av_bringup", "static_tf", rig=rig),
@@ -116,6 +122,8 @@ def _nodes(context):
             node("hybrid_av_nodes", "tracker_node", mode=a["mode"], rig=rig, groups=a["rig_groups"], config=trk_cfg,
                  use_radar=_truthy(a["use_radar"])),
         ]  # fmt: skip
+    if a["mapping"] == "local+fleet":
+        actions.append(node("hybrid_av_nodes", "fleet_map_node", fleet=int(a["fleet"])))
     if kiss:
         actions.append(
             Node(

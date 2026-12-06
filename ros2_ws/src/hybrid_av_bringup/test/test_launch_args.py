@@ -71,3 +71,20 @@ def test_rig_arg_names_and_path(tmp_path):
     assert mod._rig_path("v2") == str(cfg / "carla_rig_v2.yaml")
     assert mod._rig_path("slam_capture") == str(cfg / "slam_capture.yaml")
     assert mod._rig_path(str(tmp_path / "mine.yaml")) == str(tmp_path / "mine.yaml")
+
+
+def _launch_executables(**args):
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    ctx = type("Ctx", (), {"launch_configurations": {**mod.ARGS, "foxglove": "false", **args}})()
+    return {n.node_executable for n in mod._nodes(ctx) if hasattr(n, "node_executable")}
+
+
+def test_launch_fleet_arg_default_zero():
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.ARGS["fleet"] == "0" and mod.ARGS["mapping"] == "off"
+    assert "fleet_map_node" not in _launch_executables()
+    assert "fleet_map_node" in _launch_executables(mapping="local+fleet", fleet="2")

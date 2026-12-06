@@ -31,10 +31,12 @@ from hybrid_av.sensors.depth import decode_carla_depth
 from hybrid_av.sensors.lidar_fields import LIDAR_DTYPE, assemble_sweep
 from hybrid_av.sim.carla_backend import convert as CC
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig, substeps
+from hybrid_av.sim.carla_backend.fleet import parse_spawns
 from hybrid_av.sim.carla_backend.routes import carla_scenario
 from hybrid_av.sim.carla_backend.sensors import load_rig as load_specs
 from hybrid_av.sim.carla_backend.sensors import rig_world_dt
 from hybrid_av.sim.carla_backend.sim import CarlaSim
+from hybrid_av.types import EgoState
 from hybrid_av_nodes import bridge_core as B
 from hybrid_av_nodes import convert as C
 from hybrid_av_nodes.health import attach_health
@@ -90,6 +92,8 @@ class CarlaBridge(Node):
         self.routes = p("routes", "").value  # carla_routes.yaml; empty = next to the rig's configs/
         self.bg_vehicles = int(p("bg_vehicles", 0).value)  # background Traffic Manager traffic (X0 A13)
         self.bg_walkers = int(p("bg_walkers", 0).value)
+        self.fleet = int(p("fleet", 0).value)  # mapper vehicles (X3 A22): /fleet/<i>/lidar/points and /odom
+        self.fleet_spawns = parse_spawns(p("fleet_spawns", "").value)  # "x,y,yaw;..." library frame
         weather = p("weather", "").value  # traffic.WEATHER preset, or a JSON dict of WeatherParameters fields
         self.weather = json.loads(weather) if weather.startswith("{") else weather or None
         self.command_timeout = float(p("command_timeout", 1.0).value)
@@ -156,6 +160,13 @@ class CarlaBridge(Node):
         self.sem_lidar_pub = (
             mk(PointCloud2, "/carla/ego/lidar_semantic/points", sensor) if "lidar_semantic" in specs else None
         )
+        self.fleet_pubs = [
+            (
+                mk(PointCloud2, f"/fleet/{i}/lidar/points", sensor),
+                mk(Odometry, f"/fleet/{i}/odom", reliable(10)),
+            )
+            for i in range(self.fleet)
+        ]
         self.gnss_pub = mk(NavSatFix, "/carla/ego/gnss", sensor) if "gnss" in specs else None
         self.skipped: dict[str, int] = {}
         self.publish_by_sensor_ms: dict[str, list[float]] = {}  # convert + publish, per sensor per tick
@@ -205,6 +216,24 @@ class CarlaBridge(Node):
         C.fill_quat_from_yaw(tf.transform.rotation, ego.psi)
         self.tf.sendTransform(tf)
         self._publish_sensors(sim.last_sensor_data, stamp.clock, t, sim.last_frame)
+        if self.fleet_pubs:
+            self._publish_fleet(sim.last_fleet, stamp.clock)
+
+    def _publish_fleet(self, fleet: dict, stamp) -> None:
+        for i, (lidar, (x, y, yaw)) in fleet.items():
+            cloud_pub, odom_pub = self.fleet_pubs[i]
+            odom = Odometry()
+            odom.header.stamp = stamp
+            C.fill_odometry(odom, EgoState(0.0, x, y, yaw, 0.0, 0.0, 0.0), "map", f"fleet_{i}_base_link")
+            odom_pub.publish(odom)
+            if lidar is None:
+                self.skipped[f"fleet_{i}"] = self.skipped.get(f"fleet_{i}", 0) + 1
+                continue
+            msg = PointCloud2()
+            msg.header.stamp, msg.header.frame_id = stamp, f"fleet_{i}_lidar"
+            pts = CC.lidar_to_lib(np.frombuffer(lidar.raw_data, np.float32))
+            C.fill_pointcloud2(msg, pts, ("x", "y", "z", "intensity"), PointField)
+            cloud_pub.publish(msg)
 
     @contextmanager
     def _timed(self, sid: str):
@@ -393,6 +422,8 @@ class CarlaBridge(Node):
                     no_rendering=self.no_rendering,
                     n_bg_vehicles=self.bg_vehicles,
                     n_bg_walkers=self.bg_walkers,
+                    n_fleet=self.fleet,
+                    fleet_spawns=tuple(self.fleet_spawns),
                     weather=self.weather,
                 )
             )

@@ -31,6 +31,8 @@ class CarlaSimConfig:
     tire_friction_scale: float | None = None  # calibrated k* (calibration.md §3); None = use zone.mu
     n_bg_vehicles: int = 0  # background Traffic Manager vehicles (X0 A13); appear in Observation.objects
     n_bg_walkers: int = 0
+    n_fleet: int = 0  # fleet mapper vehicles with a LiDAR (X3 A22); results in CarlaSim.last_fleet
+    fleet_spawns: tuple = ()  # library-frame (x, y, yaw) per vehicle; empty = shuffled map spawn points
     weather: str | dict | None = (
         None  # traffic.WEATHER preset or WeatherParameters fields; None = scenario default
     )

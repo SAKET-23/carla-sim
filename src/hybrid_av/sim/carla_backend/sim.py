@@ -14,6 +14,7 @@ from hybrid_av.planning.route import Route
 from hybrid_av.sim.base import Scenario, StepInfo
 from hybrid_av.sim.carla_backend import convert
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig, carla_session, destroy_actors, substeps
+from hybrid_av.sim.carla_backend.fleet import FleetVehicle, collect_fleet, spawn_fleet
 from hybrid_av.sim.carla_backend.scenario_setup import (
     ActorDirector,
     FrictionController,
@@ -70,6 +71,8 @@ class CarlaSim:
         self._stack: ExitStack | None = None
         self._session = None
         self.last_sensor_data: dict[str, Any] = {}
+        self.last_fleet: dict[int, tuple[Any, tuple[float, float, float]]] = {}
+        self._fleet: list[FleetVehicle] = []
         self.last_frame = -1
         self.max_steer = math.nan  # rad, read from the ego's wheels at reset
 
@@ -227,6 +230,9 @@ class CarlaSim:
             multi = _CAPTURE_MULTI if self._n > 1 else ("imu",)
             self._queues = SensorQueues([sp.id for sp in specs], multi=multi, period=period)
             spawn_rig(s, ego, specs, self._queues)
+        self._fleet = (
+            spawn_fleet(s, cfg.n_fleet, cfg.fleet_spawns, random.Random(sc.seed)) if cfg.n_fleet else []
+        )
         self._lights = route_lights(self.world, wps)
         self._set_lights(sc)
 
@@ -296,6 +302,8 @@ class CarlaSim:
         if self._queues is not None:
             # ECC-07/11: data matched on this frame; a late or missing sensor gives None and a counter
             self.last_sensor_data = self._queues.collect(self.last_frame, _SENSOR_TIMEOUT, self._n)
+        if self._fleet:
+            self.last_fleet = collect_fleet(self._fleet, self.last_frame, _SENSOR_TIMEOUT, self._n)
         self._fric.verify()  # a friction change made last step must now read back
 
     def _unwrap(self, psi: float) -> float:
