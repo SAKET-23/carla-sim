@@ -2,7 +2,7 @@
 
 Array formats (ego frame = base_link: x forward, y left, metres), one array per stream per tick:
   ego (len(EGO_COLS),) | lidar (N,4) x y z intensity, stored float16 | radar (M,5) range, azimuth (ego frame), altitude,
-  Doppler (+ = toward the sensor), sensor index | actors (K,11) id, cls, x, y, z, l, w, h, yaw, vx, vy (cls = CLASSES index)
+  Doppler (CARLA semantics: negative = toward the sensor), sensor index | actors (K,11) id, cls, x, y, z, l, w, h, yaw, vx, vy (cls = CLASSES index)
   detections (D,9) x y z l w h yaw score cls | tracks (T,6) id x y vx vy cls | predictions (T,H,3) x y sigma
   costmap / bev_gt (H,W) uint8 class ids, square, row 0 = +x, covering +-manifest["bev_range"] m
   pose (4,) x y psi (world, estimated) cov_trace | mpc (N+1,2) and traj (M,2) world xy | supervisor (3,) level, aeb, tor_s

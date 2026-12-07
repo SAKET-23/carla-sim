@@ -117,7 +117,12 @@ def _all_actor_columns(frames: list[list]) -> dict[str, np.ndarray]:
 
 
 def run_episode(
-    sim: Sim, scenario: Scenario, stack: AutonomyStack, source: ActionSource, record_activations=None
+    sim: Sim,
+    scenario: Scenario,
+    stack: AutonomyStack,
+    source: ActionSource,
+    record_activations=None,
+    on_tick=None,
 ) -> EpisodeResult:
     if record_activations is not None:
         raise NotImplementedError("activation recording needs the Phase 3 CompactPolicy")
@@ -139,6 +144,8 @@ def run_episode(
         if is_policy:
             action = source(feats.z, feats)
         out = stack.act(obs, action, feats)
+        if on_tick is not None:  # evidence recorder: sees the pre-step observation and the stack output
+            on_tick(k, obs_now, truth_now, out)
         cmd, ego = out.command, obs.ego
         row = {
             "t": ego.t, "x": ego.x, "y": ego.y, "psi": ego.psi, "vx": ego.vx, "vy": ego.vy, "r": ego.r,

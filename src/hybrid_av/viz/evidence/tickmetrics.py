@@ -47,14 +47,18 @@ def per_tick_rows(frames, percep, trace, dt, route_length, speed_limit) -> list[
     return rows
 
 
+def _nanmin(a: np.ndarray) -> float:
+    return float(np.min(a[np.isfinite(a)])) if np.isfinite(a).any() else float("nan")
+
+
 def summarize(rows: list[dict], bars: dict) -> dict:
     col = lambda c: np.array([r.get(c, np.nan) for r in rows], float)
     out: dict = {"ticks": len(rows)}
     if np.isfinite(col("cross_track")).any():
         out.update(
             cross_track_rmse=cross_track_rmse(col("cross_track")), heading_rmse_deg=heading_rmse_deg(col("heading_err")),
-            mean_speed=float(np.nanmean(col("speed"))), min_ttc=float(np.nanmin(col("ttc_min"))),
-            min_nearest_obj_m=float(np.nanmin(col("nearest_obj_m"))), route_completion=float(col("route_completion")[-1]),
+            mean_speed=float(np.nanmean(col("speed"))), min_ttc=_nanmin(col("ttc_min")),
+            min_nearest_obj_m=_nanmin(col("nearest_obj_m")), route_completion=float(col("route_completion")[-1]),
             driving_score=float(col("driving_score")[-1]), infraction_ticks=int(np.nansum(col("infraction") > 0)),
             **{f"solve_ms_{k}": v for k, v in solve_time_percentiles(col("solve_ms")).items()},
         )  # fmt: skip
