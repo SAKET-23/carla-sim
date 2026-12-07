@@ -26,8 +26,7 @@ def test_static_objects_are_world_frame_lib_objects_with_negative_ids(fake_carla
     assert [(o.id, o.cls) for o in objs] == [
         (-8, ObjectClass.CAR),
         (-9, ObjectClass.TRUCK),
-        (-10, ObjectClass.CYCLIST),
-    ]
+    ]  # the parked bicycle has no rider: not GT
     o = objs[0]
     assert (o.x, o.y, o.z) == pytest.approx((20.0, -3.0, 0.8))  # CARLA y is flipped
     assert o.yaw == pytest.approx(-np.pi / 2) and (o.length, o.width, o.height) == (4.0, 2.0, 1.6)

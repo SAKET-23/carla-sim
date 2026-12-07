@@ -9,12 +9,10 @@ from hybrid_av.types import ObjectClass, ObjectState
 
 log = logging.getLogger(__name__)
 # Same convention as CARLA_ACTOR_TO_CLASS: trucks and buses are TRUCK (train as Car), two-wheelers are CYCLIST.
-STATIC_LABEL_CLASS = {
+STATIC_LABEL_CLASS = {  # parked two-wheelers have no rider: not Cyclist GT
     "Car": ObjectClass.CAR,
     "Truck": ObjectClass.TRUCK,
     "Bus": ObjectClass.TRUCK,
-    "Motorcycle": ObjectClass.CYCLIST,
-    "Bicycle": ObjectClass.CYCLIST,
 }
 
 
