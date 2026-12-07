@@ -73,3 +73,14 @@ def test_unprotected_left_stops_clear_of_the_cross_lane():
             {"family": "unprotected_left", "mode": "l4", "seed": seed, "fault": None}, cfg, policy=ck
         )
         assert row["at_fault"] == 0, seed
+
+
+def test_evidence_seed_writes_a_pack_with_supervisor_states(tmp_path):
+    from hybrid_av.viz.evidence.pack import Pack
+
+    m.main(["--config", str(CFG), "--backend", "litesim", "--only", "lead_hard_brake", "--seeds", "50000", "1",
+            "--evidence-seeds", "50000", "--out", str(tmp_path)])  # fmt: skip
+    p = Pack(tmp_path / "evidence" / "lead_hard_brake_l4_50000")
+    assert p.manifest["mode"] == "l4" and p.manifest["occlusion_cap"] is True and p.manifest["seed"] == 50000
+    assert {"ego", "actors", "mpc", "supervisor"} <= set(p.manifest["streams"])
+    assert p.get("supervisor", 0)[0] == 0 and p.at("speed", 5) > 0
