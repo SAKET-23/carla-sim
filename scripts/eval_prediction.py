@@ -79,6 +79,7 @@ COLS = (
     "ms/tick",
 )
 TUNE_STB, HOLD_STB = range(30), range(100, 130)  # PRD-01/02/04 (the plan names no seeds; stated here)
+ORACLE = False  # --oracle: feed ground-truth states through the same predictor (tracker association kept)
 TRAIN_CUT, TEST_CUT = range(200), range(200, 300)  # PRD-03 (plan: train 200 / test 100)
 
 
@@ -193,7 +194,8 @@ def run_tracker(t, boxes, radar, ego, gt):
         for d in tr.track_details():
             dist = [np.hypot(d.obj.x - g.x, d.obj.y - g.y) for g in gt[i]]
             if dist and min(dist) < 3.0:
-                out.append((i, int(np.argmin(dist)), d))
+                j = int(np.argmin(dist))
+                out.append((i, j, _oracle(d, gt[i][j]) if ORACLE else d))
     return out
 
 
@@ -2086,11 +2088,15 @@ def main(argv=None) -> dict:
     ap.add_argument(
         "--seeds", default=None, help="lo:hi override (PRD-01: first dev/hold-out seeds; PRD-03: test seeds)"
     )
+    ap.add_argument(
+        "--oracle", action="store_true", help="diagnostic: ground-truth states instead of tracker output"
+    )
     ap.add_argument("--write-config", action="store_true", help="write fitted values into --config")
     a = ap.parse_args(argv)
     if a.source == "bag" and a.exp != "PRD-08":
         raise SystemExit("--source bag runs PRD-08 only")
-    global TUNE_STB, HOLD_STB
+    global TUNE_STB, HOLD_STB, ORACLE
+    ORACLE = a.oracle
     a.train, a.test = TRAIN_CUT, TEST_CUT
     if a.seeds:
         lo, hi = map(int, a.seeds.split(":"))
