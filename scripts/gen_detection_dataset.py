@@ -44,11 +44,11 @@ R_OPT = np.array(
     [[0.0, -1, 0], [0, 0, -1], [1, 0, 0]]
 )  # base_link (x fwd, y left, z up) -> camera optical (x right, y down, z fwd)
 REGEN = Path(__file__).resolve().parents[1] / "configs/perception/dataset_regen.yaml"
-RANGE, MIN_POINTS, BEV_M = (
-    70.0,
-    10,
-    80.0,
-)  # label range (m), LiDAR points inside the box, BEV image extent (m)
+RANGE, BEV_M = 70.0, 80.0  # label range (m), BEV image extent (m)
+MIN_POINTS = {  # LiDAR points inside the box, per class (KITTI-like: small, far classes need fewer)
+    ObjectClass.CAR: 10, ObjectClass.TRUCK: 10, ObjectClass.CYCLIST: 5, ObjectClass.PEDESTRIAN: 5,
+}  # fmt: skip
+POINTS_FLOOR = 3  # no box with fewer points is ever labelled
 
 
 def points_in_box(pts: np.ndarray, b) -> int:
@@ -102,11 +102,23 @@ def frame_extras(data: dict, specs: dict, weather: dict, speeds: dict, rig_hash:
 _ZERO = types.SimpleNamespace(x=0.0, y=0.0, z=0.0)
 
 
-def label_boxes(world, ego, snap, pts: np.ndarray, vis_frac=None, static=(), counts=None) -> list:
+def label_boxes(world, ego, snap, pts: np.ndarray, vis_frac=None, static=(), counts=None, drops=None) -> list:
     """Vehicles and walkers within 70 m with >= 10 LiDAR points inside (or, when `vis_frac(actor)` is given, enough
     visible pixels: `keep_label`), boxed in base_link at snapshot `snap`. `static` is `static_vehicle_boxes(world)`:
     parked cars get the same range and points-in-box rules (no visibility rule: they have no instance id here).
-    `counts`, if given, is a Counter that gets the kept boxes under "static" and "dynamic"."""
+    `counts`, if given, is a Counter that gets the kept boxes under "static" and "dynamic". `drops`, if given, is a
+    Counter keyed "kept|range|points:CLASS" for every candidate box."""
+
+    def keep(b, vis) -> bool:
+        reason = "range" if math.hypot(b.x, b.y) > RANGE else None
+        n = 0 if reason else points_in_box(pts, b)
+        if not reason and not (n >= POINTS_FLOOR and keep_label(n, vis, MIN_POINTS[b.cls])):
+            reason = "points"
+        if drops is not None:
+            drops[f"{reason or 'kept'}:{b.cls.name}"] += 1
+        return reason is None
+
+
     e = snap.find(ego.id)  # ECC-30: poses from the snapshot of the scan's frame, not from a later actor read
     state = convert.ego_from_actor(
         e.get_transform(), e.get_velocity(), e.get_angular_velocity(), e.get_acceleration(), 0.0, lambda p: p
@@ -124,14 +136,12 @@ def label_boxes(world, ego, snap, pts: np.ndarray, vis_frac=None, static=(), cou
             continue
         box = actor.bounding_box
         b = convert.bbox_to_box3d(at.get_transform(), box.extent, box.location, state, cls, ego_z)
-        if math.hypot(b.x, b.y) <= RANGE and keep_label(
-            points_in_box(pts, b), vis_frac(actor) if vis_frac else None, MIN_POINTS
-        ):
+        if keep(b, vis_frac(actor) if vis_frac else None):
             boxes.append(b)
     n_dynamic = len(boxes)
     for _, cls, box in static:  # a world-frame box is its own transform, with no centre offset
         b = convert.bbox_to_box3d(box, box.extent, _ZERO, state, cls, ego_z)
-        if math.hypot(b.x, b.y) <= RANGE and keep_label(points_in_box(pts, b), None, MIN_POINTS):
+        if keep(b, None):
             boxes.append(b)
     if counts is not None:
         counts.update(dynamic=n_dynamic, static=len(boxes) - n_dynamic)
@@ -216,6 +226,7 @@ def main(argv=None) -> None:
             town_ids, respawn = [], False
             labels, label_frames = collections.Counter(), collections.Counter()
             static, gt_kind = static_vehicle_boxes(session.world), collections.Counter()
+            drops = collections.Counter()
             for k in range(a.warmup + a.frames_per_town * a.stride):
                 snap, data = c.tick()
                 ticks += 1
@@ -233,7 +244,7 @@ def main(argv=None) -> None:
                 if saved % ef == 0:
                     session.world.set_weather(weather_params(sched[saved // ef]))
                 pts = lidar_in_base(data["lidar"], specs["lidar"])
-                boxes = label_boxes(session.world, c.ego, snap, pts, static=static, counts=gt_kind)
+                boxes = label_boxes(session.world, c.ego, snap, pts, static=static, counts=gt_kind, drops=drops)
                 idx = idx0 + n
                 extras = None
                 if a.images:
@@ -261,6 +272,10 @@ def main(argv=None) -> None:
         print(
             f"{town} GT boxes: {gt_kind['static']} static (parked, of {len(static)} map meshes), {gt_kind['dynamic']} dynamic"
         )
+        print(f"{town} candidates (kept/range/points): " + ", ".join(
+            f"{c} {drops[f'kept:{c}']}/{drops[f'range:{c}']}/{drops[f'points:{c}']}"
+            for c in sorted({k.split(":")[1] for k in drops})
+        ))  # fmt: skip
         if not labels["PEDESTRIAN"]:
             print(f"{town}: WARNING 0 pedestrian labels", file=sys.stderr)
 
