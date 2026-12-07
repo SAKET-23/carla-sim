@@ -98,3 +98,13 @@ def test_launch_args_controller_and_safety_defaults():
     assert "watchdog_node" not in _launch_executables()
     assert "watchdog_node" in _launch_executables(safety="on")
     assert "watchdog_node" in _launch_executables(supervisor="l3")  # on is implied
+
+
+def test_watchdog_watches_only_launched_nodes():
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod._watched(False, False) == ["localization_node", "mpc_node"]
+    assert mod._watched(True, False) == ["localization_node", "mpc_node", "detection_node", "tracker_node"]
+    assert mod._watched(True, True)[0] == "fusion_localization_node"
+

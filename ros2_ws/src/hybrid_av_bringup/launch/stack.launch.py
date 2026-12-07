@@ -72,6 +72,15 @@ def _truthy(v: str) -> bool:
     return v.lower() in ("1", "true", "yes", "on")
 
 
+def _watched(perception: bool, fused: bool) -> list[str]:
+    """The watchdog.yaml nodes this launch starts (the config keeps their deadlines)."""
+    return [
+        "fusion_localization_node" if fused else "localization_node",
+        "mpc_node",
+        *(["detection_node", "tracker_node"] if perception else []),
+    ]
+
+
 def _nodes(context):
     a = {k: context.launch_configurations[k] for k in ARGS}
     if a["sim"] not in ("litesim", "carla"):
@@ -129,8 +138,10 @@ def _nodes(context):
         node("hybrid_av_nodes", "mpc_node", mode=a["mode"], peer_wait_s=30.0, controller=a["controller"],
              safety="on" if safety else "off"),
     ]  # fmt: skip
-    if safety:
-        actions.append(node("hybrid_av_nodes", "watchdog_node"))
+    if safety:  # watch only what this launch starts: absent nodes would read DEAD (and can trigger an MRM)
+        actions.append(
+            node("hybrid_av_nodes", "watchdog_node", watch=",".join(_watched(perception, fused)))
+        )
     if fused:  # publishes /localization/ego_state and the TF itself
         actions.append(node("hybrid_av_nodes", "fusion_localization_node"))
     else:
