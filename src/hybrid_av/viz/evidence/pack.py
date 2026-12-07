@@ -166,7 +166,7 @@ class Pack:
         self._cols = {
             c: np.array([float(r[c]) if r[c] != "" else np.nan for r in rows]) for c in self.columns
         }
-        self._shards: dict[tuple[str, int], dict] = {}
+        self._shards: dict[tuple[str, str, int], dict] = {}
         self._frame = {r["tick"]: r for r in self.frames}
 
     def has(self, stream: str) -> bool:
@@ -193,11 +193,15 @@ class Pack:
         return float(self._cols[name][tick]) if name in self._cols else float("nan")
 
     def get(self, stream: str, tick: int):
-        for kind in ("raw", "outputs"):
-            sh = self._shards.get((kind, tick // SHARD))
+        for kind, stem in (
+            ("raw", "shard"),
+            ("outputs", "shard"),
+            ("outputs", "bev"),
+        ):  # bev: offline evidence_seg.py
+            sh = self._shards.get((stem, kind, tick // SHARD))
             if sh is None:
-                p = self.root / kind / f"shard_{tick // SHARD:04d}.npz"
-                sh = self._shards[(kind, tick // SHARD)] = dict(np.load(p)) if p.is_file() else {}
+                p = self.root / kind / f"{stem}_{tick // SHARD:04d}.npz"
+                sh = self._shards[(stem, kind, tick // SHARD)] = dict(np.load(p)) if p.is_file() else {}
             if f"{stream}@{tick}" in sh:
                 return sh[f"{stream}@{tick}"]
         return None

@@ -3,6 +3,7 @@
 import numpy as np
 
 CLASSES = ("Car", "Truck", "Cyclist", "Pedestrian")
+SURROUND_CAMS = ("cam_F", "cam_FL", "cam_FR", "cam_R", "cam_RL", "cam_RR")
 MATCH_M = 2.0  # BEV centre distance for a detection to hit a GT box of the same class
 
 
