@@ -220,3 +220,246 @@ def test_seg_raises_when_cameras_never_fire(fake_carla, tmp_path, monkeypatch):
             ["--towns", "Town01", "--frames-per-town", "1", "--split", "train", "--out", str(tmp_path / "seg"),
              "--quality", "Low", "--quality-dir", str(q), "--stride", "2", "--warmup", "0", "--vehicles", "1", "--walkers", "0"]
         )  # fmt: skip
+
+
+def _far_then_near_navigation(monkeypatch, fake_carla, n_far):
+    """The first `n_far` navmesh queries (initial spawns and targets) land 100 m away; later ones (ring candidates) are near."""
+    world_cls = type(fake_carla.FakeWorld())
+    orig, calls = world_cls.get_random_location_from_navigation, []
+
+    def nav(self):
+        calls.append(1)
+        loc = orig(self)
+        return fake_carla.Location(100.0 + loc.x, 0.0, 0.0) if len(calls) <= n_far else loc
+
+    monkeypatch.setattr(world_cls, "get_random_location_from_navigation", nav)
+
+
+def test_detection_script_respawns_walkers(fake_carla, tmp_path, monkeypatch):
+    gen = _load("gen_detection_dataset")
+    _far_then_near_navigation(monkeypatch, fake_carla, 10)  # 5 walkers: 5 spawns + 5 targets
+    monkeypatch.setattr(
+        type(fake_carla.FakeWorld().get_map()), "get_spawn_points", lambda self: [fake_carla.Transform()] * 3
+    )  # the ego starts at the origin
+    from hybrid_av.sim.carla_backend.traffic import Collector
+
+    after, orig = [], Collector.refresh_walkers
+
+    def spy(self, *args, **kw):
+        before = list(self.walker_pairs)
+        r = orig(self, *args, **kw)
+        gone = {
+            a.id for w, c in before for a in (w, c) if a.destroyed
+        }  # flags now: the session destroys all on exit
+        after.append(
+            (
+                before,
+                list(self.walker_pairs),
+                list(self.session.actors),
+                gone,
+                [a.id for a in self.session.actors if a.destroyed],
+                [c.running for _, c in self.walker_pairs],
+            )
+        )
+        return r
+
+    monkeypatch.setattr(Collector, "refresh_walkers", spy)
+    gen.main(["--towns", "Town03_Opt", "--frames-per-town", "3", "--split", "train", "--out", str(tmp_path),
+              "--stride", "2", "--warmup", "0", "--vehicles", "0", "--walkers", "5", "--cyclists", "0"])  # fmt: skip
+    world = fake_carla.last_world
+    spawned = world.try_spawn_poses
+    assert len(spawned) == 10  # 5 initial, then the 5 replacements after the first saved frame
+    for t in spawned[5:]:
+        assert 8 <= np.hypot(t.location.x, t.location.y) <= 45  # ego stays at the origin
+    before, now, actors, gone, destroyed_in_session, running = after[
+        0
+    ]  # the first refresh moved all five far walkers
+    assert gone == {a.id for w, c in before for a in (w, c)} and not destroyed_in_session
+    assert len(now) == 5 and all(running) and all(c.attach_to is w for w, c in now)
+    assert all(w in actors and c in actors for w, c in now) and not set(before) & set(now)
+    assert all(w.transform.location.x < 100 for w, _ in now)
+    assert after[1][0] == after[1][1]  # nothing far the second time
+
+
+def test_detection_script_flags_default():
+    a = (
+        _load("gen_detection_dataset")
+        .parser()
+        .parse_args(["--towns", "Town01", "--frames-per-town", "1", "--split", "train", "--out", "x"])
+    )
+    assert (a.walkers, a.cyclists, a.walker_radius, a.images, a.vis_rule) == (50, 6, "8,45", False, False)
+
+
+def test_images_flag_turns_rendering_on(fake_carla, tmp_path, monkeypatch):
+    gen = _load("gen_detection_dataset")
+    seen, orig = [], gen.carla_session
+    monkeypatch.setattr(gen, "carla_session", lambda cfg: seen.append(cfg.no_rendering) or orig(cfg))
+    _run_det(gen, tmp_path / "a", "Town01", "train")
+    _run_det(gen, tmp_path / "b", "Town01", "train", ["--images"])
+    assert seen == [True, False]
+
+
+def test_vis_rule_refused_until_instance_ids(fake_carla, tmp_path):
+    with pytest.raises(SystemExit) as e:
+        _run_det(_load("gen_detection_dataset"), tmp_path, "Town01", "train", ["--vis-rule"])
+    assert e.value.code == 2
+
+
+def test_seg_script_uses_weather_schedule(fake_carla, tmp_path, monkeypatch):
+    import yaml
+
+    from hybrid_av.sim.carla_backend.weather import weather_schedule
+
+    cfg = yaml.safe_load((_SCRIPTS.parent / "configs/perception/dataset_regen.yaml").read_text())
+    cfg["episode_frames"] = 2
+    (tmp_path / "regen.yaml").write_text(yaml.safe_dump(cfg))
+    seen = []
+    monkeypatch.setattr(type(fake_carla.FakeWorld()), "set_weather", lambda self, w: seen.append(vars(w)))
+    q = tmp_path / "logs"
+    q.mkdir()
+    (q / "carla-2000.quality").write_text("Low\n")
+    _load("gen_seg_dataset").main(
+        ["--towns", "Town01", "--frames-per-town", "5", "--split", "train", "--out", str(tmp_path / "seg"),
+         "--quality", "Low", "--quality-dir", str(q), "--stride", "2", "--warmup", "0", "--vehicles", "0",
+         "--walkers", "1", "--regen-config", str(tmp_path / "regen.yaml")]
+    )  # fmt: skip
+    assert seen == weather_schedule(3, 0, cfg["weather"])  # 5 frames in 2-frame episodes: 3 episodes
+
+
+def test_saved_frame_labels_use_snapshot_walkers(fake_carla):
+    gen = _load("gen_detection_dataset")
+    world = fake_carla.last_world
+    ego = world.spawn_actor(fake_carla.ActorBlueprint("vehicle.tesla.model3"), fake_carla.Transform())
+    snap_before = world.get_snapshot()
+    walker = world.spawn_actor(
+        fake_carla.ActorBlueprint("walker.pedestrian.0001"),
+        fake_carla.Transform(fake_carla.Location(10.0, 0.0, 0.0)),
+    )
+    walker.bounding_box = fake_carla.BoundingBox(
+        fake_carla.Location(0, 0, 0), fake_carla.Vector3D(0.3, 0.3, 0.9)
+    )
+    pts = np.tile([10.0, 0.0, 0.0, 1.0], (12, 1)).astype(np.float32)
+    assert gen.label_boxes(world, ego, snap_before, pts) == []
+    world.tick()
+    assert len(gen.label_boxes(world, ego, world.get_snapshot(), pts)) == 1
+
+
+def test_detection_script_images_writes_channels(fake_carla, tmp_path):
+    import json
+
+    _run_det(_load("gen_detection_dataset"), tmp_path, "Town03_Opt", "train", ["--images"])
+    for d, ext in (("images/left", "png"), ("images/right", "jpg"), ("depth", "npy"), ("instance", "png"),
+                   ("semantic", "png"), ("calib", "json")):  # fmt: skip
+        assert len(list((tmp_path / d).glob(f"*.{ext}"))) == 2, d
+    calib = json.loads((tmp_path / "calib/000000.json").read_text())
+    assert calib["K"][0][0] == pytest.approx(640.0) and calib["baseline"] == pytest.approx(0.54)
+    assert set(calib["weather"]) >= {"sun_altitude_angle", "fog_density"} and "speeds" in calib
+    T = np.array(calib["T_cam_base"])
+    np.testing.assert_allclose(
+        T @ [11.5, 0.0, 1.6, 1.0], [0.0, 0.0, 10.0, 1.0], atol=1e-9
+    )  # 10 m ahead of the camera
+
+
+def test_detection_summary_reports_pedestrian_labels(fake_carla, tmp_path, capsys):
+    _run_det(_load("gen_detection_dataset"), tmp_path, "Town01", "train")
+    cap = capsys.readouterr()
+    assert "Town01 labels (boxes/frames):" in cap.out
+    assert "0 pedestrian labels" in cap.err  # the fake LiDAR has no points on walkers
+
+
+def test_label_boxes_include_parked_cars_with_the_same_rules(fake_carla):
+    from collections import Counter
+
+    gen = _load("gen_detection_dataset")
+    world = fake_carla.last_world
+    ego = world.spawn_actor(fake_carla.ActorBlueprint("vehicle.tesla.model3"), fake_carla.Transform())
+    near = world.spawn_actor(
+        fake_carla.ActorBlueprint("vehicle.audi.tt"),
+        fake_carla.Transform(fake_carla.Location(10.0, 0.0, 0.0)),
+    )
+    near.bounding_box = fake_carla.BoundingBox(
+        fake_carla.Location(0, 0, 0.75), fake_carla.Vector3D(2.0, 1.0, 0.75)
+    )
+    box = lambda x, y: fake_carla.BoundingBox(
+        fake_carla.Location(x, y, 0.75), fake_carla.Vector3D(2.0, 1.0, 0.75), fake_carla.Rotation(yaw=90.0)
+    )
+    world.env_objects += [("Car", 5, box(20.0, 3.0)), ("Car", 6, box(30.0, 3.0))]  # the second has no points
+    pts = np.array([[10.0, 0.0, 0.75, 1.0]] * 12 + [[20.0, -3.0, 0.75, 1.0]] * 12, np.float32)
+    counts = Counter()
+    from hybrid_av.sim.carla_backend.static_gt import static_vehicle_boxes
+
+    boxes = gen.label_boxes(
+        world, ego, world.get_snapshot(), pts, static=static_vehicle_boxes(world), counts=counts
+    )
+    assert [b.cls for b in boxes] == [ObjectClass.CAR, ObjectClass.CAR]
+    assert (boxes[1].x, boxes[1].y, boxes[1].z) == pytest.approx((20.0, -3.0, 0.75))  # base_link, y flipped
+    assert boxes[1].yaw == pytest.approx(-np.pi / 2) and boxes[1].length == pytest.approx(4.0)
+    assert counts == {"dynamic": 1, "static": 1}
+
+
+@pytest.mark.parametrize(
+    "actor, n_pts, kept",
+    [
+        ("walker.pedestrian.0001", 6, True),
+        ("walker.pedestrian.0001", 4, False),
+        ("vehicle.audi.tt", 6, False),
+    ],
+)
+def test_min_points_is_per_class_and_reported(fake_carla, actor, n_pts, kept):
+    from collections import Counter
+
+    gen = _load("gen_detection_dataset")
+    world = fake_carla.last_world
+    ego = world.spawn_actor(fake_carla.ActorBlueprint("vehicle.tesla.model3"), fake_carla.Transform())
+    a = world.spawn_actor(
+        fake_carla.ActorBlueprint(actor), fake_carla.Transform(fake_carla.Location(10.0, 0.0, 0.0))
+    )
+    a.bounding_box = fake_carla.BoundingBox(
+        fake_carla.Location(0, 0, 0.75), fake_carla.Vector3D(0.5, 0.5, 0.75)
+    )
+    world.spawn_actor(
+        fake_carla.ActorBlueprint(actor), fake_carla.Transform(fake_carla.Location(90.0, 0.0, 0.0))
+    )
+    pts = np.tile([10.0, 0.0, 0.75, 1.0], (n_pts, 1)).astype(np.float32)
+    drops = Counter()
+    boxes = gen.label_boxes(world, ego, world.get_snapshot(), pts, drops=drops)
+    cls = "PEDESTRIAN" if actor.startswith("walker") else "CAR"
+    assert len(boxes) == kept
+    assert drops == {(f"kept:{cls}" if kept else f"points:{cls}"): 1, f"range:{cls}": 1}
+
+
+def test_points_floor_beats_a_lower_class_minimum(fake_carla, monkeypatch):
+    gen = _load("gen_detection_dataset")
+    monkeypatch.setitem(gen.MIN_POINTS, ObjectClass.PEDESTRIAN, 1)
+    world = fake_carla.last_world
+    ego = world.spawn_actor(fake_carla.ActorBlueprint("vehicle.tesla.model3"), fake_carla.Transform())
+    w = world.spawn_actor(
+        fake_carla.ActorBlueprint("walker.pedestrian.0001"),
+        fake_carla.Transform(fake_carla.Location(10.0, 0.0, 0.0)),
+    )
+    w.bounding_box = fake_carla.BoundingBox(
+        fake_carla.Location(0, 0, 0.75), fake_carla.Vector3D(0.5, 0.5, 0.75)
+    )
+    pts = np.tile([10.0, 0.0, 0.75, 1.0], (2, 1)).astype(np.float32)
+    assert gen.label_boxes(world, ego, world.get_snapshot(), pts) == []
+
+
+def test_walker_with_body_points_counts_them(fake_carla):
+    """The count logic is not what drops pedestrians: a walker (box centre 0.9 m up) with LiDAR points on its body keeps 5+."""
+    gen = _load("gen_detection_dataset")
+    world = fake_carla.last_world
+    ego = world.spawn_actor(fake_carla.ActorBlueprint("vehicle.tesla.model3"), fake_carla.Transform())
+    walker = world.spawn_actor(
+        fake_carla.ActorBlueprint("walker.pedestrian.0001"),
+        fake_carla.Transform(fake_carla.Location(20.0, 5.0, 0.0)),
+    )
+    walker.bounding_box = fake_carla.BoundingBox(
+        fake_carla.Location(0, 0, 0.9), fake_carla.Vector3D(0.2, 0.2, 0.9)
+    )
+    world.tick()
+    pts = np.array(
+        [[20.0, -5.0, z, 1.0] for z in (0.2, 0.6, 1.0, 1.4, 1.7)], np.float32
+    )  # lib y is left-positive
+    drops = __import__("collections").Counter()
+    boxes = gen.label_boxes(world, ego, world.get_snapshot(), pts, drops=drops)
+    assert [b.cls for b in boxes] == [ObjectClass.PEDESTRIAN] and drops["kept:PEDESTRIAN"] == 1

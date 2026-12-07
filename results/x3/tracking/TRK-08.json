@@ -1,0 +1,25 @@
+{
+ "n_seeds": 200,
+ "checks": [
+  {
+   "name": "vehicle speed RMSE within 50 m (m/s; pooled over seeds: sqrt of mean per-seed MSE; worst seed in note)",
+   "value": "0.443",
+   "bar": "< 0.5",
+   "outcome": "PASSED",
+   "note": "worst seed 0.743"
+  },
+  {
+   "name": "pedestrian confirmed after first box (s; max over seeds)",
+   "value": "0.15 (mean 0.10, never confirmed: 0)",
+   "bar": "<= 0.3",
+   "outcome": "PASSED",
+   "note": ""
+  }
+ ],
+ "data": "(b) LiteSim ActorManager (lead brake, 2 IDM cars, pedestrian_crossing), ground-truth boxes + 0.3 m noise, no real detector; not a full LiteSim episode (kinematic ego), so no MP4",
+ "exp": "TRK-08",
+ "title": "LiteSim traffic and pedestrian",
+ "bar": "speed RMSE < 0.5 m/s within 50 m; pedestrian confirmed within 0.3 s",
+ "decision": "Per-vehicle breakdown is in the plot; the lead-brake and the IDM car in the right lane while the ego overtakes it carry most of the error.",
+ "verdict": "pass"
+}

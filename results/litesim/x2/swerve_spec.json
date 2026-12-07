@@ -1,0 +1,513 @@
+{
+ "family": "cross_red",
+ "mpc_config": "configs/mpc/spec.yaml",
+ "summary": {
+  "n": 50,
+  "max_lateral_deviation": 2.3174475526724414e-20,
+  "collisions": 0,
+  "driving_score_mean": 23.004420224732748,
+  "cross_track_rmse_mean": 1.6189505086115155e-21
+ },
+ "rows": [
+  {
+   "seed": 0,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 7.495382307007738,
+   "collisions": 0,
+   "slack_obstacle_max": 2.7514445777313393e-05,
+   "driving_score": 20.791321321737247,
+   "cross_track_rmse": 1.790772949193964e-21,
+   "route_completion": 0.29107849850432144
+  },
+  {
+   "seed": 1,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 6.881395770087661,
+   "collisions": 0,
+   "slack_obstacle_max": 2.4495870205314098e-08,
+   "driving_score": 27.301625181661745,
+   "cross_track_rmse": 2.6926775961478615e-21,
+   "route_completion": 0.38222275254326443
+  },
+  {
+   "seed": 2,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 6.454632698356433,
+   "collisions": 0,
+   "slack_obstacle_max": 1.9533150191202334e-05,
+   "driving_score": 21.07150459527723,
+   "cross_track_rmse": 1.7907736837583554e-21,
+   "route_completion": 0.2950010643338812
+  },
+  {
+   "seed": 3,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 5.9595868886251955,
+   "collisions": 0,
+   "slack_obstacle_max": 2.302496424378895e-05,
+   "driving_score": 20.48557628513423,
+   "cross_track_rmse": 1.7907706551305713e-21,
+   "route_completion": 0.2867980679918792
+  },
+  {
+   "seed": 4,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 8.49828188307586,
+   "collisions": 0,
+   "slack_obstacle_max": 3.6164364201052036e-05,
+   "driving_score": 23.09328279577383,
+   "cross_track_rmse": 1.79078134861058e-21,
+   "route_completion": 0.3233059591408336
+  },
+  {
+   "seed": 5,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 8.436076782396878,
+   "collisions": 0,
+   "slack_obstacle_max": 7.842537675061268e-05,
+   "driving_score": 25.92504689955307,
+   "cross_track_rmse": 1.7907821420723235e-21,
+   "route_completion": 0.3629506565937429
+  },
+  {
+   "seed": 6,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 6.938626722425478,
+   "collisions": 0,
+   "slack_obstacle_max": 7.421748277776125e-05,
+   "driving_score": 21.499621308220433,
+   "cross_track_rmse": 2.692677374546661e-21,
+   "route_completion": 0.3009946983150861
+  },
+  {
+   "seed": 7,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 7.450130361331799,
+   "collisions": 0,
+   "slack_obstacle_max": 5.325154775417648e-05,
+   "driving_score": 26.774866548348434,
+   "cross_track_rmse": 1.790782400192331e-21,
+   "route_completion": 0.374848131676878
+  },
+  {
+   "seed": 8,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 6.381203158760969,
+   "collisions": 0,
+   "slack_obstacle_max": 1.7274336334627274e-05,
+   "driving_score": 27.651837486649878,
+   "cross_track_rmse": 1.790782468881567e-21,
+   "route_completion": 0.38712572481309826
+  },
+  {
+   "seed": 9,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 8.441126125397787,
+   "collisions": 0,
+   "slack_obstacle_max": 2.1049555386782104e-05,
+   "driving_score": 20.96372238917005,
+   "cross_track_rmse": 2.692677244359308e-21,
+   "route_completion": 0.2934921134483807
+  },
+  {
+   "seed": 10,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 8.432852380580503,
+   "collisions": 0,
+   "slack_obstacle_max": 7.188042664885182e-05,
+   "driving_score": 20.20896226645031,
+   "cross_track_rmse": 1.7907823602655483e-21,
+   "route_completion": 0.2829254717303043
+  },
+  {
+   "seed": 11,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 5.866774384940421,
+   "collisions": 0,
+   "slack_obstacle_max": 4.404666634509093e-05,
+   "driving_score": 23.007444824789758,
+   "cross_track_rmse": 2.1078686533108774e-22,
+   "route_completion": 0.3221042275470566
+  },
+  {
+   "seed": 12,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 6.972407047711466,
+   "collisions": 0,
+   "slack_obstacle_max": 0.00011065991493116085,
+   "driving_score": 27.235668326079605,
+   "cross_track_rmse": 2.6926775956878226e-21,
+   "route_completion": 0.38129935656511443
+  },
+  {
+   "seed": 13,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 8.454483168838916,
+   "collisions": 0,
+   "slack_obstacle_max": 1.4709720413445705e-05,
+   "driving_score": 26.374087004726697,
+   "cross_track_rmse": 1.790782297594218e-21,
+   "route_completion": 0.3692372180661737
+  },
+  {
+   "seed": 14,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 8.435675187537585,
+   "collisions": 0,
+   "slack_obstacle_max": 2.235368004664475e-05,
+   "driving_score": 21.672531728246142,
+   "cross_track_rmse": 2.1078686533109305e-22,
+   "route_completion": 0.30341544419544597
+  },
+  {
+   "seed": 15,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 9.546898687947042,
+   "collisions": 0,
+   "slack_obstacle_max": 3.482731948412834e-05,
+   "driving_score": 25.49944868823743,
+   "cross_track_rmse": 1.790781982675374e-21,
+   "route_completion": 0.356992281635324
+  },
+  {
+   "seed": 16,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 6.940037461052483,
+   "collisions": 0,
+   "slack_obstacle_max": 3.538447380503851e-05,
+   "driving_score": 22.331814750670134,
+   "cross_track_rmse": 2.692677510619829e-21,
+   "route_completion": 0.31264540650938183
+  },
+  {
+   "seed": 17,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 10.571573283598413,
+   "collisions": 0,
+   "slack_obstacle_max": 3.0411155270545787e-05,
+   "driving_score": 19.257263245507136,
+   "cross_track_rmse": 1.7907686722941434e-21,
+   "route_completion": 0.2696016854370999
+  },
+  {
+   "seed": 18,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 6.446209539198558,
+   "collisions": 0,
+   "slack_obstacle_max": 1.9427951589163345e-05,
+   "driving_score": 25.064649500037632,
+   "cross_track_rmse": 1.7907820876452077e-21,
+   "route_completion": 0.3509050930005268
+  },
+  {
+   "seed": 19,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 6.946781315218662,
+   "collisions": 0,
+   "slack_obstacle_max": 7.676273623054713e-05,
+   "driving_score": 27.046448527879086,
+   "cross_track_rmse": 2.692677595621463e-21,
+   "route_completion": 0.37865027939030715
+  },
+  {
+   "seed": 20,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 8.534492099937832,
+   "collisions": 0,
+   "slack_obstacle_max": 5.360528241854985e-05,
+   "driving_score": 22.123119533817317,
+   "cross_track_rmse": 1.7907812431584353e-21,
+   "route_completion": 0.3097236734734424
+  },
+  {
+   "seed": 21,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 7.46066959049329,
+   "collisions": 0,
+   "slack_obstacle_max": 2.46092659001697e-08,
+   "driving_score": 24.001254510968693,
+   "cross_track_rmse": 2.1078686533108807e-22,
+   "route_completion": 0.3360175631535617
+  },
+  {
+   "seed": 22,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 6.430216519983688,
+   "collisions": 0,
+   "slack_obstacle_max": 2.4493521776904254e-08,
+   "driving_score": 20.13115635793877,
+   "cross_track_rmse": 1.7907693165719883e-21,
+   "route_completion": 0.28183618901114277
+  },
+  {
+   "seed": 23,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 7.377468924412815,
+   "collisions": 0,
+   "slack_obstacle_max": 3.211630456295389e-05,
+   "driving_score": 24.36008596850096,
+   "cross_track_rmse": 2.1078686533108807e-22,
+   "route_completion": 0.34104120355901346
+  },
+  {
+   "seed": 24,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 6.440995647293831,
+   "collisions": 0,
+   "slack_obstacle_max": 2.031854407014507e-05,
+   "driving_score": 22.09199811264666,
+   "cross_track_rmse": 2.692677487077166e-21,
+   "route_completion": 0.30928797357705323
+  },
+  {
+   "seed": 25,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 5.888929979212926,
+   "collisions": 0,
+   "slack_obstacle_max": 2.0974774453829797e-05,
+   "driving_score": 18.250082745537153,
+   "cross_track_rmse": 2.69267758540373e-21,
+   "route_completion": 0.25550115843752014
+  },
+  {
+   "seed": 26,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 6.952823913444385,
+   "collisions": 0,
+   "slack_obstacle_max": 2.821680765390316e-05,
+   "driving_score": 20.460470395922968,
+   "cross_track_rmse": 1.7907705564382465e-21,
+   "route_completion": 0.2864465855429215
+  },
+  {
+   "seed": 27,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 7.434185429846599,
+   "collisions": 0,
+   "slack_obstacle_max": 4.724068468249243e-05,
+   "driving_score": 21.22055452398843,
+   "cross_track_rmse": 2.1078686533108807e-22,
+   "route_completion": 0.297087763335838
+  },
+  {
+   "seed": 28,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 10.574804265077274,
+   "collisions": 0,
+   "slack_obstacle_max": 3.546690582174148e-05,
+   "driving_score": 26.64651822700881,
+   "cross_track_rmse": 2.6926775954418776e-21,
+   "route_completion": 0.37305125517812326
+  },
+  {
+   "seed": 29,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 8.064455424902622,
+   "collisions": 0,
+   "slack_obstacle_max": 3.811017282863125e-05,
+   "driving_score": 23.040954507561473,
+   "cross_track_rmse": 1.790781342228235e-21,
+   "route_completion": 0.3225733631058606
+  },
+  {
+   "seed": 30,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 6.4428072979854765,
+   "collisions": 0,
+   "slack_obstacle_max": 2.4376581073779726e-08,
+   "driving_score": 22.32165939229863,
+   "cross_track_rmse": 2.1078686533108807e-22,
+   "route_completion": 0.3125032314921808
+  },
+  {
+   "seed": 31,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 8.445546504044357,
+   "collisions": 0,
+   "slack_obstacle_max": 2.171980922028855e-05,
+   "driving_score": 18.873247134709388,
+   "cross_track_rmse": 2.6926775910193865e-21,
+   "route_completion": 0.2642254598859314
+  },
+  {
+   "seed": 32,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 5.958997424606305,
+   "collisions": 0,
+   "slack_obstacle_max": 3.461385480354593e-05,
+   "driving_score": 23.68052989676052,
+   "cross_track_rmse": 1.7907820376686576e-21,
+   "route_completion": 0.33152741855464724
+  },
+  {
+   "seed": 33,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 6.937025732438203,
+   "collisions": 0,
+   "slack_obstacle_max": 7.205289733255302e-05,
+   "driving_score": 23.644614042174496,
+   "cross_track_rmse": 1.790782038987504e-21,
+   "route_completion": 0.3310245965904429
+  },
+  {
+   "seed": 34,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 6.088841293228499,
+   "collisions": 0,
+   "slack_obstacle_max": 2.7776113398218715e-05,
+   "driving_score": 26.50564457933947,
+   "cross_track_rmse": 2.1078686533108807e-22,
+   "route_completion": 0.3710790241107526
+  },
+  {
+   "seed": 35,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 6.510421035218296,
+   "collisions": 0,
+   "slack_obstacle_max": 3.917466347550375e-05,
+   "driving_score": 22.58595071789407,
+   "cross_track_rmse": 2.1078686533108743e-22,
+   "route_completion": 0.316203310050517
+  },
+  {
+   "seed": 36,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 5.881015276427871,
+   "collisions": 0,
+   "slack_obstacle_max": 2.4355720228022053e-08,
+   "driving_score": 22.042278537152402,
+   "cross_track_rmse": 2.6926775960363313e-21,
+   "route_completion": 0.3085918995201336
+  },
+  {
+   "seed": 37,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 9.611629711513508,
+   "collisions": 0,
+   "slack_obstacle_max": 5.924927859436366e-05,
+   "driving_score": 24.01510170462593,
+   "cross_track_rmse": 2.1078686533108804e-22,
+   "route_completion": 0.336211423864763
+  },
+  {
+   "seed": 38,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 6.940716963151774,
+   "collisions": 0,
+   "slack_obstacle_max": 2.862084427182835e-05,
+   "driving_score": 20.6109247536059,
+   "cross_track_rmse": 2.1078686533106898e-22,
+   "route_completion": 0.2885529465504826
+  },
+  {
+   "seed": 39,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 6.948661571123023,
+   "collisions": 0,
+   "slack_obstacle_max": 5.4777558117299346e-05,
+   "driving_score": 23.364312184036784,
+   "cross_track_rmse": 1.790782020790003e-21,
+   "route_completion": 0.327100370576515
+  },
+  {
+   "seed": 40,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 7.443739799057595,
+   "collisions": 0,
+   "slack_obstacle_max": 2.3476123079697472e-05,
+   "driving_score": 24.83403784225959,
+   "cross_track_rmse": 2.6926775880987803e-21,
+   "route_completion": 0.3476765297916342
+  },
+  {
+   "seed": 41,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 8.514038871151296,
+   "collisions": 0,
+   "slack_obstacle_max": 3.4943349567407065e-05,
+   "driving_score": 25.532408124946244,
+   "cross_track_rmse": 2.6926775944947233e-21,
+   "route_completion": 0.35745371374924734
+  },
+  {
+   "seed": 42,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 7.457080617522802,
+   "collisions": 0,
+   "slack_obstacle_max": 4.019782319176267e-05,
+   "driving_score": 22.412467855090043,
+   "cross_track_rmse": 2.107868653310881e-22,
+   "route_completion": 0.3137745499712606
+  },
+  {
+   "seed": 43,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 7.443198017252658,
+   "collisions": 0,
+   "slack_obstacle_max": 2.7609636439423277e-05,
+   "driving_score": 18.64705087053793,
+   "cross_track_rmse": 2.692677558562855e-21,
+   "route_completion": 0.261058712187531
+  },
+  {
+   "seed": 44,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 5.950139228443899,
+   "collisions": 0,
+   "slack_obstacle_max": 2.3704868472844403e-05,
+   "driving_score": 20.685144497398912,
+   "cross_track_rmse": 1.7907726041260805e-21,
+   "route_completion": 0.2895920229635847
+  },
+  {
+   "seed": 45,
+   "max_lateral_deviation": 1.4130080438251152e-20,
+   "min_distance_to_object": 9.048090733504942,
+   "collisions": 0,
+   "slack_obstacle_max": 5.888139992680447e-05,
+   "driving_score": 22.760809028747506,
+   "cross_track_rmse": 1.7907820246706354e-21,
+   "route_completion": 0.3186513264024651
+  },
+  {
+   "seed": 46,
+   "max_lateral_deviation": 2.3174475526724414e-20,
+   "min_distance_to_object": 8.571173571125733,
+   "collisions": 0,
+   "slack_obstacle_max": 3.952478785280663e-05,
+   "driving_score": 18.940777372579117,
+   "cross_track_rmse": 2.6926775698688073e-21,
+   "route_completion": 0.2651708832161076
+  },
+  {
+   "seed": 47,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 7.4440764217042865,
+   "collisions": 0,
+   "slack_obstacle_max": 7.410947257698786e-05,
+   "driving_score": 25.40644174804702,
+   "cross_track_rmse": 2.1078686533108807e-22,
+   "route_completion": 0.35569018447265827
+  },
+  {
+   "seed": 48,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 6.447044579373571,
+   "collisions": 0,
+   "slack_obstacle_max": 3.98163855910637e-05,
+   "driving_score": 23.90577242978113,
+   "cross_track_rmse": 2.1078686533108816e-22,
+   "route_completion": 0.33468081401693583
+  },
+  {
+   "seed": 49,
+   "max_lateral_deviation": 1.9519167117882926e-21,
+   "min_distance_to_object": 8.589238478625452,
+   "collisions": 0,
+   "slack_obstacle_max": 2.1860406460958103e-05,
+   "driving_score": 23.868919966611223,
+   "cross_track_rmse": 2.1078686533108814e-22,
+   "route_completion": 0.33416487953255714
+  }
+ ]
+}

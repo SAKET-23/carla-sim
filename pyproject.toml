@@ -11,24 +11,30 @@ requires-python = "==3.10.*"
 dependencies = [
     "numpy>=1.26,<2",
     "scipy",
-    "osqp>=1.0",
+    "osqp>=1.1.3",
     "torch==2.14.1",
     "pyyaml",
     "gymnasium",
     "pydantic>=2",
     "matplotlib",
     "pillow",
+    "networkx",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-benchmark", "ruff", "onnx"]
+dev = ["pytest", "pytest-benchmark", "ruff", "onnx", "rosbags==0.11.11", "opencv-python-headless>=4.10,<4.11"]
 llm = ["anthropic"]
+eval = ["trackeval @ git+https://github.com/JonathonLuiten/TrackEval@12c8791b303e0a0b50f753af204249e622d0281a"]
+slam = ["kiss-icp==1.3.0", "kiss-slam==0.0.2", "map-closures==2.0.2", "gtsam==4.2 ; sys_platform == 'darwin' or platform_machine == 'x86_64'"]
+o3d = ["open3d==0.19.0"]
+nmpc = ["casadi==3.8.2"]
 gpu = [
     "carla==0.9.16",
     "tensorrt-cu12",
     "onnx",
     "onnxruntime-gpu==1.23.2",
     "kiss-icp",
+    "opencv-python-headless>=4.10,<4.11",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -47,5 +53,10 @@ markers = [
     "gpu: needs CUDA/TensorRT (pod only)",
     "carla: needs a running CARLA server (pod only)",
     "ros: runs inside the ROS 2 dev image",
+    "integration: needs an external tool (evo venv); skipped when absent",
+    "vdbfusion: needs vdbfusion (linux/amd64 container only)",
 ]
-addopts = "-m 'not slow and not gpu and not carla and not ros'"
+addopts = "-m 'not slow and not gpu and not carla and not ros and not vdbfusion'"
+
+[tool.hatch.metadata]
+allow-direct-references = true

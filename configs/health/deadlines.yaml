@@ -1,0 +1,13 @@
+# Per-node compute deadlines in ms (02-architecture.md section 7); policy_node and localization_node: the 50 ms tick.
+carla_bridge: 5
+litesim_node: 5
+segmentation_node: 8
+detection_node: 15
+tracker_node: 3
+mpc_node: 10
+policy_node: 50
+localization_node: 50
+prediction_node: 10
+mapping_node: 50
+stereo_node: 100
+thermal_node: 50

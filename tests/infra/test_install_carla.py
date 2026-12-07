@@ -58,5 +58,5 @@ def test_entrypoint_env_file_passes_g1_vars(tmp_path):
 
 def test_smoke_vram_floor_overridable():
     text = (ROOT / "infra" / "runpod" / "smoke" / "01_gpu.sh").read_text()
-    assert "${SMOKE_MIN_VRAM_MIB:-23552}" in text
+    assert "${SMOKE_MIN_VRAM_MIB:-20000}" in text
     assert '-ge "$min"' in text

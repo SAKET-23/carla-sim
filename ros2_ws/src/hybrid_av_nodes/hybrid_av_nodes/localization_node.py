@@ -1,4 +1,4 @@
-"""localization_node: map -> odom (and odom -> base_link in ground_truth mode); /localization/ego_state in perception mode."""
+"""localization_node: map -> odom (and odom -> base_link in ground_truth mode); /localization/ego_state (GT pose unless KISS-ICP runs)."""
 
 import rclpy
 from geometry_msgs.msg import TransformStamped
@@ -9,6 +9,7 @@ from sensor_msgs.msg import Imu
 from tf2_ros import TransformBroadcaster
 
 from hybrid_av_nodes import convert as C
+from hybrid_av_nodes.health import attach_health
 from hybrid_av_nodes.localization_core import LocalizationCore
 
 
@@ -28,13 +29,15 @@ class LocalizationNode(Node):
             raise ValueError(f"mode must be ground_truth or perception, got {self.mode!r}")
         self.core = LocalizationCore(float(self.declare_parameter("divergence_m", 2.0).value))
         self.tf = TransformBroadcaster(self)
+        self.health = attach_health(self)
         reliable = lambda depth: QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=depth)
         self.create_subscription(Odometry, "/carla/ego/ground_truth/odom", self._on_gt, reliable(10))
         kiss = self.declare_parameter(
             "kiss_icp", self.mode == "perception"
         ).value  # GT mode + KISS: evaluate it
+        self.pub = self.create_publisher(Odometry, "/localization/ego_state", reliable(10))
+        self.kiss = kiss
         if kiss:
-            self.pub = self.create_publisher(Odometry, "/localization/ego_state", reliable(10))
             self.create_subscription(Odometry, "/kiss/odometry", self._on_kiss, 10)
         if self.mode == "perception":
             self.create_subscription(
@@ -43,8 +46,17 @@ class LocalizationNode(Node):
             self.create_subscription(Imu, "/carla/ego/imu", self._on_imu, qos_profile_sensor_data)
 
     def _on_gt(self, m: Odometry) -> None:
+        with self.health.measure(m.header.stamp):
+            self._gt(m)
+
+    def _gt(self, m: Odometry) -> None:
         ego = C.ego_from_odometry(m, C.HeadingUnwrapper())
         self.core.on_ground_truth(ego.t, ego)
+        if not self.kiss:  # no KISS-ICP: the supervisor/watchdog still need an ego state
+            out = Odometry()
+            out.header.stamp = m.header.stamp
+            C.fill_odometry(out, ego, "map", "base_link")
+            self.pub.publish(out)
         if self.mode == "ground_truth":  # KISS-ICP is not launched: the GT pose is odom -> base_link (IC-31)
             s = m.header.stamp
             self.tf.sendTransform(

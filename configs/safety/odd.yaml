@@ -1,0 +1,12 @@
+# ODD monitor (X7 A5, topic §4.1). debounce = consecutive violating samples at monitor_hz before a dimension is violated.
+monitor_hz: 10.0
+hysteresis_s: 1.0      # a dimension returns to inside only after this long continuously inside
+road: {speed_limit_max: 25.0, debounce: 2}
+friction: {mu_min: 0.3, debounce: 3}
+visibility: {debounce: 2}
+localisation: {sigma_max: 0.5, gnss_stale_s: 1.0, debounce: 2}   # gnss_stale_s only names the cause (K-11)
+sensors: {debounce: 1}
+compute: {misses_max: 5, debounce: 0}        # inside iff deadline_misses_100 < misses_max
+planner: {no_solution_max: 3, debounce: 0}   # inside iff planner_no_solution_2s < no_solution_max
+cam_conf_min: null     # calibrated in B2 (K-6 rule 6); null with a camera input is an error
+sat_max: null

@@ -12,10 +12,11 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-      - run: uv sync --locked --extra dev
+      - run: uv sync --locked --extra dev --extra nmpc
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
+      - run: uv run python scripts/check_repro.py hygiene
       - run: uv run pytest ros2_ws/src/hybrid_av_nodes/test -m "not ros"
         env:
           PYTHONPATH: ros2_ws/src/hybrid_av_nodes

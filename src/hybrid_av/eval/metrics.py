@@ -26,6 +26,11 @@ def max_lat_accel_ratio(vx: np.ndarray, r: np.ndarray, mu_true: np.ndarray) -> f
     return float(np.max(np.abs(vx * r) / (mu_true * G)))
 
 
+def saturation_fraction(z: np.ndarray, idx: int) -> float:
+    """Share of steps where feature `idx` of the clipped normalised vector sits at its range limit."""
+    return float(np.mean(np.abs(z[:, idx]) >= 1.0 - 1e-6)) if len(z) else 0.0
+
+
 def ood_failed(result, family: str) -> bool:
     """Failure criteria of Plan/02-system-design/scenarios.md sections 2-3 (nominal: any infraction or incomplete)."""
     inf = result.infractions

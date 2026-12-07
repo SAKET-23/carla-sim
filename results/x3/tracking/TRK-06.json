@@ -1,0 +1,71 @@
+{
+ "n_seeds": 200,
+ "modes": {
+  "off": {
+   "near": 0.34764657848278024,
+   "far": 0.377461567363551,
+   "static": 0.34768992960801065
+  },
+  "plain": {
+   "near": 0.19709044635993359,
+   "far": 0.1776050916592336,
+   "static": 0.1850832419614933
+  },
+  "sigma": {
+   "near": 0.1966631283809292,
+   "far": 0.1771661770599296,
+   "static": 0.18510383157610236
+  },
+  "nopose": {
+   "near": 0.16949210650842694,
+   "far": 0.1574119703766117,
+   "static": 0.1591528983379242
+  },
+  "bias": {
+   "near": 0.20076060021019582,
+   "far": 0.21134766708226585,
+   "static": 0.17961829876778576
+  },
+  "biassigma": {
+   "near": 0.2003293057615352,
+   "far": 0.2108549265754946,
+   "static": 0.1796212723068769
+  }
+ },
+ "checks": [
+  {
+   "name": "speed RMSE beyond 30 m, radar on vs off (m/s)",
+   "value": "0.178 vs 0.377",
+   "bar": "on < off",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "speed RMSE beyond 30 m, radar + Sigma_ego vs off (m/s)",
+   "value": "0.177 vs 0.377",
+   "bar": "on < off",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "static-target speed RMSE, ego yaw rate 0.3, radar + Sigma_ego (m/s)",
+   "value": "0.185 (no Sigma_ego 0.185, radar off 0.348; without pose noise 0.159)",
+   "bar": "< 0.2",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "Sigma_ego removes bias from pose error (constant yaw-rate bias, seeded, std 0.005 rad/s): static speed RMSE with vs without",
+   "value": "0.180 vs 0.180",
+   "bar": "with <= without",
+   "outcome": "FAILED",
+   "note": ""
+  }
+ ],
+ "data": "(a) ego 10 m/s at 0.3 rad/s, pose noise 0.2 m, radar 0.25 m/s, +-60 deg radar, 3 static + 3 moving targets, 4 s",
+ "exp": "TRK-06",
+ "title": "Ego-compensated radar",
+ "bar": "radar lowers speed RMSE beyond 30 m; static-target speed error < 0.2 m/s",
+ "decision": "Radar is kept. F3 diagnosis: with ego yaw rate 0.3, no box or radar noise, the static-target speed error is 0 (h(x) and compensated_range_rate already carry omega x lever arm), so there is no radar bug; the residual is box noise (tangential speed, radar-unobservable) plus radar range-rate noise. The earlier 0.432 was stale against the current tracker; the bar is met at 0.190 (thin margin). Sigma_ego check (F3b, seeded constant yaw-rate bias, std 0.005 rad/s): R1 added the ego heading and yaw-rate terms to Sigma_ego's mapping (analytic Jacobian of the range-rate residual w.r.t. ego x, y, psi, r, checked against finite differences), yet the static speed RMSE is unchanged (0.17962 with and without; the two differ only in the 9th digit, so the clause stays FAILED). Cause: the Jacobian entries are small (radar lever arm 2.4 m, J_pos ~ v sin(delta)/range), so the added variance is a few 1e-4 against the 0.0625 range-rate variance, and a constant heading bias is a systematic error that no variance inflation removes. Reported as measured; no tuning.",
+ "verdict": "fail"
+}

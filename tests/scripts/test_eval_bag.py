@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -32,6 +33,19 @@ def test_ate_first_m_and_full(tmp_path):
     out = tmp_path / "o.json"
     r = eb.main(["ate", "--bag", "x", "--est", "/est", "--gt", "/gt", "--out", str(out)], reader=fake(msgs))
     assert r["ate_first_m"] == 0.0 and abs(r["ate_full"] - 0.1 * np.sqrt(149 / 300)) < 1e-9 and out.exists()
+
+
+def test_eval_bag_sections_flag(tmp_path):
+    msgs = []
+    for k in range(200):  # 1 m/step; the estimate is offset 0.5 m in y after 100 m
+        msgs.append(("/gt", 0, odom(k, float(k), 0.0)))
+        msgs.append(("/est", 0, odom(k, float(k), 0.0 if k < 100 else 0.5)))
+    argv = ["ate", "--bag", "x", "--est", "/est", "--gt", "/gt", "--out", str(tmp_path / "o.json")]
+    r = eb.main([*argv, "--sections", "a:0:100,b:100:200"], reader=fake(msgs))
+    assert set(r["sections"]) == {"a", "b"}
+    assert r["sections"]["a"]["ate"] == 0.0 and r["sections"]["b"]["ate"] == pytest.approx(0.5)
+    assert r["sections"]["b"]["ate_aligned"] < 1e-9
+    assert json.loads((tmp_path / "o.json").read_text())["sections"]["b"]["n"] == 100
 
 
 def test_latency_joins_by_stamp(tmp_path):

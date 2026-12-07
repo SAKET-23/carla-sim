@@ -1,0 +1,1 @@
+{"config": "A", "variant": "", "family": "wet_curve", "seed": 100009, "backend": "carla", "obs_mode": "ground_truth", "success": true, "at_fault": 0, "unavoidable": 0, "driving_score": 99.0, "route_completion": 1.0, "km": 1.0, "min_ttc": 3.0, "duration_s": 60.0, "crashed": false, "git_tag": "bench-fixture"}

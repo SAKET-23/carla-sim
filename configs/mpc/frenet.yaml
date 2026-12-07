@@ -1,0 +1,39 @@
+N: 20
+dt: 0.05
+Q: [1.0, 0.5, 0.5, 0.0, 0.0, 0.0]
+w_lat: 20.0
+w_lon: 2.0
+w_psi: 40.0  # A10: sweep winner (results/litesim/x2/tracking.json)
+R: [1.0, 0.5]
+R_delta: [100.0, 1.0]  # A10
+P_scale: 5.0
+delta_max: 0.70
+ddelta_max: 0.15
+ax_min: -4.5
+ax_max: 2.5
+mu_default: 1.0
+friction_margin: 0.85
+w_slack_friction: 10000.0
+w_slack_obstacle: 100000.0
+max_obstacles: 8
+obstacle_margin: 1.0
+max_iter: 4000
+eps_abs: 0.00001  # F16: at 1e-4 OSQP leaves a 0.16 m lateral offset after an overtake (the ~0.01 rad correction is below its tolerance)
+eps_rel: 0.00001
+time_limit: 0.0
+cold_start_time_factor: 4.0
+obstacle_rows: spec
+w_slack_corridor: 10000.0
+use_corridor: true
+# A9b/D10 decisions (results/litesim/x2/c1_0{3,4}.json, d10_terminal_stop.json). terminal_stop ON: with a reference that ignores a
+# parked car 60 m ahead it stops the ego at mu 1.0 (1.70 m gap) where plain rows collide; nominal and cross_red seeds 0-19 are
+# unchanged (route completion differs by 1e-7). mu 0.35 collides either way (stopping distance 64.7 m > 60 m). C1-04's bar is met by
+# keep and replace only because every variant saturates ax_min on the first step, and the CBF variants cost 3x-6x more OSQP
+# fallbacks at TTC 1.5, so cbf stays off.
+cbf_gamma: 0.0
+cbf_mode: keep
+terminal_stop: true
+a_comfort: 3.0
+spec_prob_min: 0.15
+yield_slack_brake: 0.3
+dual_warm_start: false

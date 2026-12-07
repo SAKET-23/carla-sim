@@ -1,0 +1,76 @@
+# Painted variant of custom_dataset.yaml (X5 A11): 4 raw columns + 8 class scores + painted flag = 13 per point, read from
+# the separate root written by scripts/paint_dataset.py. Infos and gt database: prepare_pcdet.py --num-features 13.
+# Values must agree with configs/perception/detection3d.yaml `pillars` (tests/perception/test_openpcdet_configs.py).
+DATASET: 'CustomDataset'
+DATA_PATH: '/workspace/datasets/det_scores'
+
+POINT_CLOUD_RANGE: [-51.2, -51.2, -1.0, 51.2, 51.2, 5.0]
+
+MAP_CLASS_TO_KITTI: {
+    'Car': 'Car',
+    'Pedestrian': 'Pedestrian',
+    'Cyclist': 'Cyclist',
+}
+
+DATA_SPLIT: {
+    'train': train,
+    'test': val
+}
+
+INFO_PATH: {
+    'train': [custom_infos_train.pkl],
+    'test': [custom_infos_val.pkl],
+}
+
+POINT_FEATURE_ENCODING: {
+    encoding_type: absolute_coordinates_encoding,
+    used_feature_list: ['x', 'y', 'z', 'intensity', 's0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 'painted'],
+    src_feature_list: ['x', 'y', 'z', 'intensity', 's0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 'painted'],
+}
+
+DATA_AUGMENTOR:
+    DISABLE_AUG_LIST: ['placeholder']
+    AUG_CONFIG_LIST:
+        - NAME: gt_sampling
+          USE_ROAD_PLANE: False
+          DB_INFO_PATH:
+              - custom_dbinfos_train.pkl
+          PREPARE: {
+             filter_by_min_points: ['Car:5', 'Pedestrian:5', 'Cyclist:5'],
+          }
+          SAMPLE_GROUPS: ['Car:15', 'Pedestrian:15', 'Cyclist:15']
+          NUM_POINT_FEATURES: 13  # the database sampler reshapes each .bin by this: 4 would scramble every pasted object
+          DATABASE_WITH_FAKELIDAR: False
+          REMOVE_EXTRA_WIDTH: [0.0, 0.0, 0.0]
+          LIMIT_WHOLE_SCENE: False
+
+        - NAME: paint_dropout  # after gt_sampling, so pasted objects are dropped too (scripts/train_pcdet.py --paint-dropout)
+          PROB: 0.2
+          PAINT_COLUMNS: [4, 12]
+
+        - NAME: random_world_flip
+          ALONG_AXIS_LIST: ['x']
+
+        - NAME: random_world_rotation
+          WORLD_ROT_ANGLE: [-0.78539816, 0.78539816]
+
+        - NAME: random_world_scaling
+          WORLD_SCALE_RANGE: [0.95, 1.05]
+
+DATA_PROCESSOR:
+    - NAME: mask_points_and_boxes_outside_range
+      REMOVE_OUTSIDE_BOXES: True
+
+    - NAME: shuffle_points
+      SHUFFLE_ENABLED: {
+        'train': True,
+        'test': False
+      }
+
+    - NAME: transform_points_to_voxels
+      VOXEL_SIZE: [0.16, 0.16, 6.0]
+      MAX_POINTS_PER_VOXEL: 32
+      MAX_NUMBER_OF_VOXELS: {
+        'train': 16000,
+        'test': 16000
+      }

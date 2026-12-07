@@ -22,7 +22,7 @@ from hybrid_av.weightspace.apply import apply_edit_plan
 from hybrid_av.weightspace.bundle import Bundle, classify_failure
 from hybrid_av.weightspace.editors.base import Attempt
 from hybrid_av.weightspace.schema import TENSOR_SHAPES, EditPlan, WeightSpaceConfig
-from hybrid_av.weightspace.validate import default_stack_factory, static_gates
+from hybrid_av.weightspace.validate import carla_episode, default_stack_factory, static_gates
 
 SYSTEM_PROMPT = """You edit the weights of a small driving-policy network (24-64-64-3 MLP) by hand to fix a \
 specific out-of-distribution failure. You may not train it. The user message holds the task description \
@@ -164,16 +164,26 @@ def _summ(x, k: int = 16) -> dict:
 
 
 def _default_rollout_fn(cfg: WeightSpaceConfig) -> Callable[[CompactPolicy, str, int], dict]:
-    if cfg.backend != "litesim":
-        raise NotImplementedError(
-            f"backend {cfg.backend!r}: only litesim is implemented (CARLA arrives in G5)"
-        )
+    if cfg.backend not in ("litesim", "carla"):
+        raise ValueError(f"unknown backend {cfg.backend!r}")
+    if cfg.remote:
+        from hybrid_av.weightspace.ws_remote import remote_rollout_fn
+
+        return remote_rollout_fn(cfg)
+    if cfg.backend == "carla" and not cfg.servers:
+        raise ValueError("backend carla needs WeightSpaceConfig.servers (CARLA RPC ports)")
 
     def rollout(policy: CompactPolicy, scenario: str, seed: int) -> dict:
-        stack = default_stack_factory()
-        r = run_episode(
-            LiteSim(stack.params, stack.lm), make_scenario(scenario, seed), stack, TorchPolicySource(policy)
-        )
+        if cfg.backend == "carla":
+            r = carla_episode(policy, scenario, seed, cfg.servers[0])
+        else:
+            stack = default_stack_factory()
+            r = run_episode(
+                LiteSim(stack.params, stack.lm),
+                make_scenario(scenario, seed),
+                stack,
+                TorchPolicySource(policy),
+            )
         if scenario == "nominal":
             failed, reason = ood_failed(r, "nominal"), ""
         else:

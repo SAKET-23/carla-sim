@@ -1,0 +1,16 @@
+# The 13 targets of 05-evaluation.md section 3, row for row; never edited to fit results.
+# source: <results path>#<json key>. shortcut: all point at results/final/measured.json until each earlier phase's committed
+# summary key is wired (X8 orchestrator step); a missing file or key reads "not measured", never "met".
+- {area: Safety, metric: "at-fault collisions, all suites", target: 0, comparator: "==", source: "results/final/measured.json#at_fault_total"}
+- {area: Control, metric: solve time p99 (ms), target: 10, comparator: "<", source: "results/final/measured.json#solve_ms_p99"}
+- {area: System, metric: sensor to command p99 (ms), target: 80, comparator: "<", source: "results/final/measured.json#sensor_to_command_ms_p99"}
+- {area: Localisation, metric: unaligned ATE with map matching (m), target: 0.15, comparator: "<", source: "results/final/measured.json#ate_map_matching_m"}
+- {area: Localisation, metric: ATE over 1 km GNSS-denied (m), target: 0.5, comparator: "<", source: "results/final/measured.json#ate_gnss_denied_m"}
+- {area: Tracking (control), metric: cross-track RMSE steady (m), target: 0.25, comparator: "<", source: "results/final/measured.json#cross_track_rmse_steady_m"}
+- {area: Comfort, metric: peak jerk in nominal driving (m/s3), target: 2.5, comparator: "<", source: "results/final/measured.json#peak_jerk_nominal"}
+- {area: Detection, metric: Car AP_3D IoU 0.5 up to 50 m held-out town, target: 0.8, comparator: ">=", source: "results/final/measured.json#car_ap3d_iou05_50m"}
+- {area: Mapping, metric: static occupancy IoU up to 30 m, target: 0.7, comparator: ">=", source: "results/final/measured.json#occupancy_iou_30m"}
+- {area: Mapping, metric: update rate (Hz), target: 10, comparator: ">=", source: "results/final/measured.json#mapping_update_hz"}
+- {area: Prediction, metric: vehicle FDE at 3 s (m), target: 2.5, comparator: "<", source: "results/final/measured.json#vehicle_fde_3s_m"}
+- {area: Scenarios, metric: success per family development seeds, target: 0.9, comparator: ">=", source: "results/final/measured.json#scenario_success_min"}
+- {area: Supervisor, metric: fault detection delay (s), target: 0.5, comparator: "<", source: "results/final/measured.json#fault_detection_delay_s"}

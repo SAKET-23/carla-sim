@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from hybrid_av.eval.ate import associate, ate_first_m, ate_rmse, rpe_percent
+from hybrid_av.eval.ate import associate, ate_first_m, ate_rmse, ate_section, rpe_percent, section_masks
 from hybrid_av.eval.metrics import perception_latency, track_velocity_rmse
 from hybrid_av.types import ObjectClass, ObjectState
 
@@ -44,7 +44,7 @@ def _objects(m) -> list[ObjectState]:
     ]  # fmt: skip
 
 
-def ate(reader, est_topic: str, gt_topic: str, first_m: float) -> dict:
+def ate(reader, est_topic: str, gt_topic: str, first_m: float, sections: dict | None = None) -> dict:
     est, gt = {}, {}
     for topic, _, m in reader({est_topic, gt_topic}):
         (est if topic == est_topic else gt)[_ns(m)] = (m.pose.pose.position.x, m.pose.pose.position.y)
@@ -55,7 +55,7 @@ def ate(reader, est_topic: str, gt_topic: str, first_m: float) -> dict:
     e, g = np.array([est[ek[k]] for k in i]), ge[j]
     if not len(e):
         raise SystemExit("no estimate/ground-truth pair shares a stamp")
-    return {
+    res = {
         "n": len(e),
         "ate_first_m": ate_first_m(e, g, first_m, align=False),  # primary: the map frame is already anchored
         "ate_first_m_aligned": ate_first_m(e, g, first_m, align=True),  # xy only: SE(2) alignment
@@ -63,6 +63,16 @@ def ate(reader, est_topic: str, gt_topic: str, first_m: float) -> dict:
         "rpe_percent": rpe_percent(e, g),
         "first_m": first_m,
     }
+    if sections:
+        res["sections"] = {
+            k: {
+                "n": int(m.sum()),
+                "ate": ate_section(e, g, m, align=False),
+                "ate_aligned": ate_section(e, g, m, align=True),
+            }
+            for k, m in section_masks(g, sections).items()
+        }
+    return res
 
 
 def tracks(reader) -> dict:
@@ -94,11 +104,17 @@ def main(argv=None, reader=None) -> dict:
     ap.add_argument("--est", default="/localization/ego_state")
     ap.add_argument("--gt", default="/carla/ego/ground_truth/odom")
     ap.add_argument("--first-m", type=float, default=100.0)
+    ap.add_argument("--sections", help="name:start_m:end_m,... ATE per GT arc-length span")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
     rd = reader or (lambda topics: read_bag(a.bag, topics))
+    secs = (
+        {n: (float(b), float(c)) for n, b, c in (x.split(":") for x in a.sections.split(","))}
+        if a.sections
+        else None
+    )
     res = {
-        "ate": lambda: ate(rd, a.est, a.gt, a.first_m),
+        "ate": lambda: ate(rd, a.est, a.gt, a.first_m, secs),
         "tracks": lambda: tracks(rd),
         "latency": lambda: latency(rd),
     }[a.cmd]()

@@ -29,3 +29,25 @@ def test_openpcdet_configs_match_pillar_config():
         assert np.allclose(a["anchor_rotations"], pc.rotations)
         assert abs(a["anchor_bottom_heights"][0] + h / 2 - zc) < 1e-6
     assert 4 <= model["OPTIMIZATION"]["BATCH_SIZE_PER_GPU"] <= 8
+
+
+def test_painted_config_matches_pillar_config():
+    ds, model = _load("openpcdet/custom_dataset_painted.yaml"), _load("openpcdet/pointpillar_painted.yaml")
+    base_ds, base_model = _load("openpcdet/custom_dataset.yaml"), _load("openpcdet/pointpillar_carla.yaml")
+    names = ["x", "y", "z", "intensity", *[f"s{i}" for i in range(8)], "painted"]
+    enc = ds["POINT_FEATURE_ENCODING"]
+    assert enc["used_feature_list"] == names and enc["src_feature_list"] == names
+    aug = [a["NAME"] for a in ds["DATA_AUGMENTOR"]["AUG_CONFIG_LIST"]]
+    assert aug.index("paint_dropout") > aug.index("gt_sampling")
+    gt = next(a for a in ds["DATA_AUGMENTOR"]["AUG_CONFIG_LIST"] if a["NAME"] == "gt_sampling")
+    assert gt["NUM_POINT_FEATURES"] == 13
+    drop = next(a for a in ds["DATA_AUGMENTOR"]["AUG_CONFIG_LIST"] if a["NAME"] == "paint_dropout")
+    assert drop["PROB"] == 0.2 and drop["PAINT_COLUMNS"] == [4, 12]
+    pc = PillarConfig()
+    assert tuple(ds["POINT_CLOUD_RANGE"]) == pc.pc_range == tuple(base_ds["POINT_CLOUD_RANGE"])
+    assert ds["DATA_PROCESSOR"] == base_ds["DATA_PROCESSOR"]
+    assert ds["DATA_PATH"] != base_ds["DATA_PATH"]
+    for key in ("VFE", "MAP_TO_BEV", "BACKBONE_2D", "DENSE_HEAD", "POST_PROCESSING"):
+        assert model["MODEL"][key] == base_model["MODEL"][key]
+    assert model["DATA_CONFIG"]["_BASE_CONFIG_"] == "configs/perception/openpcdet/custom_dataset_painted.yaml"
+    assert model["OPTIMIZATION"]["NUM_EPOCHS"] == 20

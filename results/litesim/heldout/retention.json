@@ -1,0 +1,10 @@
+{
+  "edited": "edited_wet",
+  "base": "base_policy",
+  "n": 50,
+  "retention": 1.0,
+  "ci95": [
+    1.0,
+    1.0
+  ]
+}

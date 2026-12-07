@@ -1,0 +1,68 @@
+{
+  "bench": {
+    "backend": "litesim",
+    "methods": [
+      {
+        "name": "base_policy",
+        "source": "policy",
+        "path": "results/litesim/phase3/actor_final.pt"
+      },
+      {
+        "name": "edited_wet",
+        "source": "policy",
+        "path": "results/litesim/phase4/wet_curve_scripted/policy_edited.pt"
+      },
+      {
+        "name": "expert",
+        "source": "expert"
+      },
+      {
+        "name": "mpc_only",
+        "source": "constant"
+      },
+      {
+        "name": "m6a_wet",
+        "source": "policy",
+        "path": "results/litesim/m6/wet_curve_m6a.pt"
+      },
+      {
+        "name": "m6b_wet",
+        "source": "policy",
+        "path": "results/litesim/m6/wet_curve_m6b.pt"
+      },
+      {
+        "name": "m6a_merge",
+        "source": "policy",
+        "path": "results/litesim/m6/merge_deadlock_m6a.pt"
+      },
+      {
+        "name": "m6b_merge",
+        "source": "policy",
+        "path": "results/litesim/m6/merge_deadlock_m6b.pt"
+      }
+    ],
+    "scenarios": [
+      {
+        "family": "nominal",
+        "seeds": [
+          100000,
+          50
+        ]
+      },
+      {
+        "family": "wet_curve",
+        "seeds": [
+          100000,
+          50
+        ]
+      },
+      {
+        "family": "merge_deadlock",
+        "seeds": [
+          100000,
+          50
+        ]
+      }
+    ]
+  }
+}

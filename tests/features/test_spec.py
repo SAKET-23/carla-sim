@@ -51,3 +51,8 @@ def test_normalize_endpoints():
     np.testing.assert_allclose(normalize(hi + 100), 1)
     assert normalize(np.tile(lo, (5, 1))).shape == (5, 24)
     np.testing.assert_allclose(denormalize(normalize((lo + hi) / 3)), (lo + hi) / 3)
+
+
+def test_target_curvature_range_unchanged():  # the trained policy depends on it (G2 issue 3)
+    row = next(r for r in FEATURES if r.name == "target_curvature")
+    assert (row.lo, row.hi) == (-0.1, 0.1)

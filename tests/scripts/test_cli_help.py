@@ -14,6 +14,8 @@ SCRIPTS = [
     "scripts/find_map_features.py",
     "scripts/export_bundle.py",
     "scripts/run_edit_loop.py",
+    "scripts/eval_stereo.py",
+    "scripts/stereo_benchmark.py",
 ]
 
 
@@ -49,3 +51,14 @@ def test_identify_drive_stops_at_a_collision():
 
     seg = iv.drive(Sim(), {}, 10.0, 5.0, lambda t: 0.0, 10.0, iv.VehicleParams(), iv.LongitudinalMap())
     assert seg.collided and len(seg.t) == 7
+
+
+def test_m6_budgets_from_summaries():
+    import json
+
+    out = subprocess.run(
+        ["bash", "scripts/run_litesim_m6.sh", "--budgets"], check=True, capture_output=True, text=True
+    ).stdout
+    b = json.loads(out)
+    assert abs(b["wet_curve"]["m6a"] - 198056) <= 1 and abs(b["merge_deadlock"]["m6a"] - 403599) <= 1
+    assert all(b[f]["m6b"] == min(20 * b[f]["m6a"], 2_000_000) for f in b)

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import shutil
 from dataclasses import replace
 from pathlib import Path
 
@@ -23,6 +24,9 @@ def main() -> None:
     )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--draws", type=int, default=1, help="random_sparse only: independent one-proposal loops")
+    ap.add_argument(
+        "--select", choices=["best"], help="random_sparse: also write the best draw to <out>/best"
+    )
     a = ap.parse_args()
     cfg = load_dataclass(WeightSpaceConfig, a.config)
 
@@ -43,6 +47,16 @@ def main() -> None:
         n = sum(r.accepted for r in results)
         a.out.mkdir(parents=True, exist_ok=True)
         (a.out / "draws_summary.json").write_text(json.dumps({"draws": a.draws, "accepted": n}, indent=1))
+        if a.select:
+            # accepted draws first, then gate OOD success, ties by retention (nominal mean score)
+            def rank(k: int):
+                r = results[k]
+                s = r.attempts[-1].eval_summary if r.attempts else {}
+                return (r.accepted, s.get("ood_success_rate", -1), s.get("nominal_mean_score", -1))
+
+            k = max(range(a.draws), key=lambda k: (rank(k), -k))
+            shutil.copytree(a.out / f"draw_{k}", a.out / "best")
+            (a.out / "best/draw.txt").write_text(f"{k}\n")
         print(f"{n}/{a.draws} draws accepted -> {a.out}")
         return
 

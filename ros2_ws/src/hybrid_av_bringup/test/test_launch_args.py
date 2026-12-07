@@ -1,13 +1,16 @@
 """stack.launch.py arguments and the LiteSim closed loop through it (ROS dev container only)."""
 
+import importlib.util
 import json
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.ros
 LAUNCH = ["ros2", "launch", "hybrid_av_bringup", "stack.launch.py"]
+STACK = Path(__file__).parents[1] / "launch/stack.launch.py"
 NODES = {"litesim_node", "mpc_node", "policy_node", "localization_node", "static_tf"}
 
 
@@ -56,3 +59,77 @@ def test_litesim_ground_truth_runs_and_exits(tmp_path):
         stats,
         out[-2000:],
     )
+
+
+def test_rig_arg_names_and_path(tmp_path):
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    cfg = Path(mod._repo_path("configs/sensors"))
+    assert mod.ARGS["rig"] == "" and mod.ARGS["rig_groups"] == ""
+    assert mod._rig_path("") == mod._rig_path("v1") == str(cfg / "carla_rig.yaml")
+    assert mod._rig_path("v2") == str(cfg / "carla_rig_v2.yaml")
+    assert mod._rig_path("slam_capture") == str(cfg / "slam_capture.yaml")
+    assert mod._rig_path(str(tmp_path / "mine.yaml")) == str(tmp_path / "mine.yaml")
+
+
+def _launch_executables(**args):
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    ctx = type("Ctx", (), {"launch_configurations": {**mod.ARGS, "foxglove": "false", **args}})()
+    return {n.node_executable for n in mod._nodes(ctx) if hasattr(n, "node_executable")}
+
+
+def test_launch_fleet_arg_default_zero():
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.ARGS["fleet"] == "0" and mod.ARGS["mapping"] == "off"
+    assert "fleet_map_node" not in _launch_executables()
+    assert "fleet_map_node" in _launch_executables(mapping="local+fleet", fleet="2")
+
+
+def test_launch_args_controller_and_safety_defaults():
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.ARGS["controller"] == "ltv" and mod.ARGS["safety"] == "off"
+    assert "watchdog_node" not in _launch_executables()
+    assert "watchdog_node" in _launch_executables(safety="on")
+    assert "watchdog_node" in _launch_executables(supervisor="l3")  # on is implied
+
+
+def test_watchdog_watches_only_launched_nodes():
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod._watched(False, False) == ["localization_node", "mpc_node"]
+    assert mod._watched(True, False) == ["localization_node", "mpc_node", "detection_node", "tracker_node"]
+    assert mod._watched(True, True)[0] == "fusion_localization_node"
+
+
+def test_launch_planner_args_default_route_and_frenet_starts_planner_node():
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.ARGS["planner"] == "route" and mod.ARGS["goal"] == "route"
+    assert "planner_node" not in _launch_executables()
+    assert "planner_node" in _launch_executables(planner="frenet", goal="10,2", lane_graph="g.json")
+    assert mod._watched(False, False, True)[-1] == "planner_node"
+    with pytest.raises(RuntimeError):
+        _launch_executables(planner="lattice")
+
+
+def test_every_watched_node_has_a_watchdog_row_fused_matches_localization():
+    from hybrid_av.safety.watchdog import load_specs
+
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rows = {s.node: s for s in load_specs(Path(STACK).parents[4] / "configs/safety/watchdog.yaml")}
+    assert set(mod._watched(True, True, True)) <= set(rows)
+    fused, loc = rows["fusion_localization_node"], rows["localization_node"]
+    assert (fused.topic, fused.period_ticks, fused.deadline_ms, fused.critical) == (
+        loc.topic, loc.period_ticks, loc.deadline_ms, loc.critical,
+    )  # fmt: skip

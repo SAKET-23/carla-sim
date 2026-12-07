@@ -1,0 +1,10 @@
+{
+  "n": 200,
+  "margin_ok_frac": 1.0,
+  "minimal_changes_frac": 1.0,
+  "routes_by_changes_needed": {
+    "0": 67,
+    "2": 48,
+    "1": 85
+  }
+}

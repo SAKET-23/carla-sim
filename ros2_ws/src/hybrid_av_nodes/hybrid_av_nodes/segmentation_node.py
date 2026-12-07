@@ -13,6 +13,7 @@ from std_msgs.msg import Float32
 
 from hybrid_av.perception.base import make_segmenter
 from hybrid_av.perception.classes import drivable_ratio
+from hybrid_av_nodes.health import attach_health
 
 
 class SegmentationNode(Node):
@@ -29,9 +30,14 @@ class SegmentationNode(Node):
         self.ratio_pub = self.create_publisher(
             Float32, "/perception/drivable_ratio", QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=1)
         )
+        self.health = attach_health(self)
         self.create_subscription(Image, topic, self._on_image, qos_profile_sensor_data)
 
     def _on_image(self, m: Image) -> None:
+        with self.health.measure(m.header.stamp):
+            self._segment(m)
+
+    def _segment(self, m: Image) -> None:
         img = np.frombuffer(m.data, np.uint8).reshape(m.height, m.width, -1)
         img = img[..., 0] if m.encoding == "mono8" else img  # mono8 arrives as (H, W, 1)
         ids = np.ascontiguousarray(self.segmenter(img), dtype=np.uint8)

@@ -1,0 +1,13 @@
+# G2 swerve family: red light for the ego at the junction entry, a cross stream running through it (ranges are [lo, hi])
+route_length: 300.0
+speed_limits: [8.33, 11.11, 13.89]
+lane_width: 3.5
+roughness: [0.0, 0.3]
+start_speed_frac: 0.5
+junction_s: [80.0, 120.0]  # junction entry = stop line, drawn per seed
+junction_length: 10.0
+cross_path_offsets: [2.5, 3.0, 3.5, 4.0, 5.0]  # m ahead of the stop line, one per seed
+cross_speed: [8.0, 11.0]
+cross_gap_mean: 6.0
+cross_gap_min: 2.5
+time_limit: 40.0  # s; the light never turns green, so the episode ends by timeout

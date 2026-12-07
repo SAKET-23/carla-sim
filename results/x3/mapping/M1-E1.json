@@ -1,0 +1,64 @@
+{
+ "data": "(a) 130000 points per cloud, 200 frames; (c) KITTI skipped",
+ "checks": [
+  {
+   "name": "update p99 with 0.2 m downsampling, 130 k points (ms, Mac)",
+   "value": "29.5 (p50 28.7, 17267 points after downsampling)",
+   "bar": "< 50",
+   "outcome": "PASSED",
+   "note": "load avg before [54.13, 53.82, 42.64], after [38.19, 50.08, 41.61]"
+  },
+  {
+   "name": "update p99 on the raw cloud (ms)",
+   "value": "36.6 (p50 35.7)",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": "load avg before [54.13, 53.82, 42.64], after [38.19, 50.08, 41.61]"
+  },
+  {
+   "name": "whole chain p99: ground + downsample + update + costmap (ms)",
+   "value": "43.7 (p50 42.4)",
+   "bar": "reported, no bar",
+   "outcome": "REPORTED",
+   "note": "load avg before [54.13, 53.82, 42.64], after [38.19, 50.08, 41.61]"
+  }
+ ],
+ "timing": {
+  "raw_ms": {
+   "p50": 35.67335446132347,
+   "p99": 36.63238899549469,
+   "max": 38.28512504696846,
+   "n": 200
+  },
+  "downsampled_ms": {
+   "p50": 28.6893539596349,
+   "p99": 29.50125213363207,
+   "max": 31.219708966091275,
+   "n": 200
+  },
+  "chain_ms": {
+   "p50": 42.397458513733,
+   "p99": 43.72223675251007,
+   "max": 44.21379102859646,
+   "n": 200
+  }
+ },
+ "load_avg": [
+  38.19,
+  50.08,
+  41.61
+ ],
+ "load_avg_before": [
+  54.13,
+  53.82,
+  42.64
+ ],
+ "skipped": [
+  "skipped: (c) KITTI and SemanticKITTI: no velodyne scans or labels on this Mac (~/data has poses only)"
+ ],
+ "a26_triggered": false,
+ "exp": "M1-E1",
+ "title": "Voxel grid update time",
+ "bar": "p99 update < 50 ms on the Mac with 0.2 m downsampling",
+ "verdict": "pass"
+}

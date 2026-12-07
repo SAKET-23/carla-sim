@@ -1,0 +1,44 @@
+# X8 A2 final benchmark matrix (Plan X8 A2; 05-evaluation.md section 4). Switch names follow 02-architecture.md section 6.
+families: [nominal, wet_curve, merge_deadlock, occluded_pedestrian, cut_in, construction_bypass, friction_drop,
+  sensor_failure, gnss_denied_tunnel, lead_hard_brake, stopped_vehicle, unprotected_left, highway_merge, night_fog]
+configs:
+  A: {planner: route, controller: ltv, filter: cv, localization: ground_truth, supervisor: "off", objects: ground_truth, policy: neutral}
+  B: {planner: frenet, controller: ltv, filter: cv, localization: ground_truth, supervisor: "off", objects: ground_truth, policy: neutral}
+  C: {planner: frenet, controller: nmpc, filter: cv, localization: ground_truth, supervisor: "off", objects: ground_truth, policy: neutral}
+  D: {planner: frenet, controller: ltv, filter: imm, localization: ground_truth, supervisor: "off", objects: perception, policy: neutral}
+  E: {planner: frenet, controller: ltv, filter: imm, localization: fused, supervisor: "off", objects: perception, policy: neutral}
+  F: {planner: frenet, controller: ltv, filter: imm, localization: fused, supervisor: l4, objects: perception, policy: neutral}
+  G: {planner: frenet, controller: ltv, filter: imm, localization: fused, supervisor: l4, objects: perception, policy: neutral}
+  H: {planner: frenet, controller: ltv, filter: imm, localization: fused, supervisor: l4, objects: perception, policy: base}
+  I: {planner: frenet, controller: ltv, filter: imm, localization: fused, supervisor: l4, objects: perception, policy: edited_wet}
+variants:  # overlaid on the config's switches; no_lidar uses stereo depth; gt_inputs is LiteSim's logic-only F*, H*, I*
+  no_radar: {radar: "off"}
+  no_camera: {camera: "off"}
+  no_lidar: {lidar: "off", stereo_depth: "on"}
+  gt_inputs: {objects: ground_truth, localization: ground_truth}
+cells: [A, B, C, D, E, F, G/no_radar, G/no_camera, G/no_lidar, H, I, F/gt_inputs, H/gt_inputs, I/gt_inputs]
+pairs:
+  carla:
+    - [A, B]
+    - [B, C]
+    - [B, D]
+    - [D, E]
+    - [E, F]
+    - [F, G/no_radar]
+    - [F, G/no_camera]
+    - [F, G/no_lidar]
+    - [F, H]
+    - [H, I]
+  litesim:
+    - [A, B]
+    - [B, C]
+    - [B, F/gt_inputs]
+    - [F/gt_inputs, H/gt_inputs]
+    - [H/gt_inputs, I/gt_inputs]
+plan:  # blocks of cells x families x seeds [start, count]; carla is the reduced matrix, fixed before the run
+  litesim:
+    - {cells: [A, B, C, F/gt_inputs, H/gt_inputs, I/gt_inputs], families: all, seeds: [100000, 50]}
+  carla:
+    - {cells: [A, B, F, H], families: all, seeds: [100000, 20]}
+    - {cells: [C, D, E, G/no_radar, G/no_camera, G/no_lidar], families: [nominal, occluded_pedestrian, sensor_failure], seeds: [100000, 20]}
+    - {cells: [I], families: [wet_curve, nominal], seeds: [100000, 20]}

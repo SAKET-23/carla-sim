@@ -1,0 +1,37 @@
+{
+ "experiment": "P3-E6",
+ "note": "LiteSim nominal seeds 0-19, ExpertPolicy; cross-track = lateral distance of the ego to the MPC reference (line through its first two nodes); steady = eval.metrics.steady_state_mask. Lane change and S-curve cases not run (no lane-change scenario before A12; arcs of the nominal routes are the curves).",
+ "modes": {
+  "route": {
+   "track_rmse_mean": 0.013578587678203607,
+   "track_rmse_ss_mean": 0.012309507864483062,
+   "heading_rmse_deg_mean": 0.9484333527555133,
+   "steer_jerk_rms_mean": 84.83436132977418,
+   "driving_score_mean": 100.0,
+   "route_completion_mean": 1.0,
+   "steady_rmse_lt_0p25": true,
+   "steady_rmse_not_worse_than_route": true
+  },
+  "frenet 10 Hz planner": {
+   "track_rmse_mean": 0.01928338543877125,
+   "track_rmse_ss_mean": 0.02122823569367791,
+   "heading_rmse_deg_mean": 0.9220388626299926,
+   "steer_jerk_rms_mean": 16.63337241932382,
+   "driving_score_mean": 93.07572372896192,
+   "route_completion_mean": 0.9630601322054668,
+   "steady_rmse_lt_0p25": true,
+   "steady_rmse_not_worse_than_route": false
+  },
+  "frenet 20 Hz planner": {
+   "track_rmse_mean": 0.01473302714925033,
+   "track_rmse_ss_mean": 0.016326859936864672,
+   "heading_rmse_deg_mean": 1.0252339386361142,
+   "steer_jerk_rms_mean": 55.08564025887957,
+   "driving_score_mean": 94.56960993167714,
+   "route_completion_mean": 0.9639745390434798,
+   "steady_rmse_lt_0p25": true,
+   "steady_rmse_not_worse_than_route": false
+  }
+ },
+ "outcome": "PASSED clause 1 (RMSE < 0.25 m); FAILED clause 2 (not worse than route: 0.0212 vs 0.0123 m)"
+}

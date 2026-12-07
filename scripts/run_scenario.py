@@ -6,8 +6,10 @@ import json
 import math
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
+from typing import get_args, get_type_hints
 
 import numpy as np
 
@@ -17,18 +19,25 @@ from hybrid_av.eval.plots import plot_episode
 from hybrid_av.eval.recorder import Recorder, write_rig
 from hybrid_av.eval.runner import run_episode
 from hybrid_av.mpc.controller import MPCConfig
+from hybrid_av.planning.lattice import LatticeConfig
 from hybrid_av.planning.reference import ReferenceConfig
+from hybrid_av.policy.io import load_policy, policy_hash
+from hybrid_av.policy.network import TorchPolicySource
 from hybrid_av.rl.expert import ConstantAction, ExpertPolicy
 from hybrid_av.scenarios import make_scenario
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig
+from hybrid_av.sim.carla_backend.evidence import estimate_bytes_per_tick, write_evidence_rig
 from hybrid_av.sim.carla_backend.routes import carla_scenario as _carla_scenario
+from hybrid_av.sim.carla_backend.sensors import load_rig
 from hybrid_av.sim.carla_backend.sim import CarlaSim
 from hybrid_av.sim.litesim.sim import LiteSim
 from hybrid_av.stack import AutonomyStack
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
+from hybrid_av.viz.evidence.record import EvidenceRecorder, check_disk, file_hashes
 
 _ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # render_evidence, make_video
 ROUTES = _ROOT / "configs/scenarios/carla_routes.yaml"
 RIG = _ROOT / "configs/sensors/carla_rig.yaml"
 
@@ -84,7 +93,7 @@ class Measured:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--family", default="nominal", choices=["nominal", "wet_curve", "merge_deadlock"])
+    ap.add_argument("--family", default="nominal", choices=get_args(get_type_hints(make_scenario)["family"]))
     ap.add_argument("--seed", type=int, default=100000)
     ap.add_argument("--source", default="constant", help="constant | expert | policy:<path>")
     ap.add_argument("--out", type=Path, default=Path("runs"))
@@ -93,6 +102,18 @@ def main() -> None:
     ap.add_argument("--longitudinal-map", type=Path, help="LongitudinalMap YAML (default: the built-in map)")
     ap.add_argument(
         "--reference-config", type=Path, help="ReferenceConfig YAML (default: the built-in defaults)"
+    )
+    ap.add_argument("--mpc-config", type=Path, help="MPCConfig YAML (default: the built-in defaults)")
+    ap.add_argument(
+        "--planner",
+        choices=["route", "frenet"],
+        default="route",
+        help="route: reference from the route; frenet: lattice",
+    )
+    ap.add_argument(
+        "--lattice-config",
+        type=Path,
+        help="LatticeConfig YAML for --planner frenet (default: configs/planning/frenet.yaml)",
     )
     ap.add_argument("--town", help="CARLA town (overrides the scenario's)")
     ap.add_argument("--route-set", help="carla_routes.yaml set, e.g. town10hd (key <family>_<set>)")
@@ -116,28 +137,60 @@ def main() -> None:
     ap.add_argument(
         "--record-every", type=int, default=2, help="save every k-th tick (2 = 10 fps at dt 0.05)"
     )
+    ap.add_argument(
+        "--evidence", type=Path, metavar="DIR",
+        help="record an evidence pack to DIR (Plan/10-extension-l3l4/evidence-recording.md); CARLA: rig groups + GT actors "
+        "+ stack outputs, LiteSim: ego, actors, route, MPC plan, supervisor. Refuses if < 20 GB would stay free",
+    )  # fmt: skip
+    ap.add_argument(
+        "--rig", type=Path, default=_ROOT / "configs/sensors/carla_rig_v2.yaml", help="--evidence, CARLA"
+    )
+    ap.add_argument(
+        "--rig-groups", default="base,nav", help="--evidence, CARLA: rig groups, e.g. base,nav,surround"
+    )
+    ap.add_argument(
+        "--safety", action="store_true", help="stack with the fallback chain and AEB (records the supervisor)"
+    )
+    ap.add_argument(
+        "--layouts", default="", help="--evidence: render these layouts after the run, e.g. L1,L5,L6"
+    )
     a = ap.parse_args()
     views = a.record_views.split(",")
     if a.record and a.backend != "carla":
         ap.error("--record needs --backend carla")
+    if a.record and a.evidence:
+        ap.error("--record and --evidence are exclusive")
     if a.record and not set(views) <= {"chase", "bev"}:
         ap.error("--record-views: chase and/or bev")
+    phash = None
     if a.source == "constant":
         source = ConstantAction()
     elif a.source == "expert":
         source = ExpertPolicy()
     elif a.source.startswith("policy:"):
-        raise SystemExit("policy sources arrive in Phase 3")
+        path = Path(a.source[7:])
+        if not path.is_file():
+            raise SystemExit(f"policy checkpoint not found: {path}")
+        policy = load_policy(path)[0]
+        source, phash = TorchPolicySource(policy), policy_hash(policy)
     else:
         ap.error(f"unknown source {a.source!r}")
     params = VehicleParams.from_yaml(a.vehicle) if a.vehicle else VehicleParams()
     lm = LongitudinalMap.from_yaml(a.longitudinal_map) if a.longitudinal_map else LongitudinalMap()
-    mpc = MPCConfig()
+    mpc = load_dataclass(MPCConfig, a.mpc_config) if a.mpc_config else MPCConfig()
     ref = load_dataclass(ReferenceConfig, a.reference_config) if a.reference_config else ReferenceConfig()
+    lattice = load_dataclass(LatticeConfig, a.lattice_config or _ROOT / "configs/planning/frenet.yaml")
     sc = make_scenario(a.family, a.seed)
+    specs = []
     if a.backend == "carla":
         sc = carla_scenario(sc, a.family, a.seed, a.town, a.route_set, a.route_index)
-        if a.record:  # --record overrides --mode: cameras need rendering
+        if a.evidence:  # chase view + the rig groups; rendering on
+            a.evidence.mkdir(parents=True, exist_ok=True)
+            sensors = write_evidence_rig(
+                a.rig, set(a.rig_groups.split(",")), ["chase"], a.evidence / "rig.yaml"
+            )
+            specs, no_rendering = load_rig(sensors), False
+        elif a.record:  # --record overrides --mode: cameras need rendering
             a.record.mkdir(parents=True, exist_ok=True)
             sensors, no_rendering = write_rig(a.record / "rig.yaml", views), False
         else:
@@ -152,8 +205,14 @@ def main() -> None:
     else:
         sim = LiteSim(params, lm)
     sim = Measured(sim, a.ticks)
+    rec = None
+    if a.evidence:
+        ticks = a.ticks or int(sc.time_limit / sim.dt)
+        check_disk(a.evidence, ticks * estimate_bytes_per_tick(specs, a.record_every, sim.dt))
+        rec = EvidenceRecorder(a.evidence, sim, sim.dt, a.record_every, specs, a.safety)
     try:
-        res = run_episode(sim, sc, AutonomyStack(params, lm, mpc, ref), source)
+        stack = AutonomyStack(params, lm, mpc, ref, a.planner, lattice, safety=a.safety)
+        res = run_episode(sim, sc, stack, source, on_tick=rec.on_tick if rec else None)
         route = sim.route()
     finally:
         sim.close()
@@ -171,7 +230,14 @@ def main() -> None:
             "params": params,
             "mpc": mpc,
             "ref": ref,
-            "args": {"family": a.family, "seed": a.seed, "source": a.source, "backend": a.backend},
+            "args": {
+                "family": a.family,
+                "seed": a.seed,
+                "source": a.source,
+                "backend": a.backend,
+                "policy_hash": phash,
+                "planner": a.planner,
+            },
         },
         root=a.out,
     )
@@ -180,8 +246,27 @@ def main() -> None:
     if a.backend == "carla":  # sc.junction_s describes the LiteSim route, not the CARLA one driven
         sc = dataclasses.replace(sc, junction_s=tuple(sim.junction_intervals()))
     meta.update(steady_state_metrics(res.trace, sc, sim.dt))
+    if phash:
+        meta["policy_hash"] = phash
     (d / "metrics.json").write_text(json.dumps(meta, indent=2))
     plot_episode(res, route, d / "episode.png")
+    if rec:
+        rec.finish(
+            res, route,
+            {
+                "scenario": a.family, "seed": a.seed, "backend": a.backend, "source": a.source, "planner": a.planner,
+                "town": sc.carla_route["town"] if sc.carla_route else None, "weather": sc.weather,
+                "carla_version": "0.9.16" if a.backend == "carla" else None, "gpu_mib_peak": sim.peak,
+                "rig": str(a.rig) if specs else None, "rig_groups": a.rig_groups.split(",") if specs else [],
+                "config_hashes": file_hashes({"rig": a.rig if specs else None, "mpc": a.mpc_config, "reference": a.reference_config, "vehicle": a.vehicle}),
+            },
+            extra={"episode": meta},
+        )  # fmt: skip
+        print(f"evidence pack -> {a.evidence}")
+        for layout in filter(None, a.layouts.split(",")):
+            from render_evidence import render  # scripts/ is on sys.path when run as a script
+
+            render(a.evidence, layout, a.evidence / "video" / f"{layout}.mp4")
     if a.record:  # make the record dir self-contained for make_video.py
         for name in ("trace.npz", "metrics.json"):
             shutil.copy(d / name, a.record / name)

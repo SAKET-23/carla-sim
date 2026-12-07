@@ -1,3 +1,5 @@
+import dataclasses
+
 import numpy as np
 
 from hybrid_av.mpc.constraints import friction_rows, obstacle_halfplanes
@@ -128,3 +130,40 @@ def test_dynamics_rows_hold_on_rollout():
     n_eq = 6 + 6 * 20
     np.testing.assert_allclose((Acon @ z)[:n_eq], lo[:n_eq], atol=1e-9)
     np.testing.assert_array_equal(lo[:n_eq], up[:n_eq])
+
+
+def _flag_cfgs():
+    for corr in (False, True):
+        for term in (False, True):
+            for gamma in (0.0, 0.3):
+                yield dataclasses.replace(
+                    CFG, max_obstacles=8, use_corridor=corr, terminal_stop=term, cbf_gamma=gamma
+                )
+
+
+def _inputs_for(cfg, v, r, seed):
+    A, B, c, x0, ref, u0, fric, _ = _inputs(v, r, seed)
+    xb = np.vstack([x0, np.zeros((20, 6))])  # only the shape of H matters here
+    return A, B, c, x0, ref, u0, fric, obstacle_halfplanes(xb, [], 4.7, 1.9, cfg, 0.05)
+
+
+def test_sparsity_constant_every_flag_combination():
+    for cfg in _flag_cfgs():
+        qb = QPBuilder(P, cfg)
+        P1, _, A1, *_ = qb.build(*_inputs_for(cfg, 10.0, 0.0, 0), brake_request=False)
+        P2, _, A2, *_ = qb.build(*_inputs_for(cfg, 3.0, 0.2, 1), brake_request=True)
+        assert A1.shape == (qb.n_con, qb.n_var)
+        for M1, M2 in ((P1, P2), (A1, A2)):
+            np.testing.assert_array_equal(M1.indptr, M2.indptr)
+            np.testing.assert_array_equal(M1.indices, M2.indices)
+
+
+def test_row_counts_646_386():
+    base = dataclasses.replace(CFG, max_obstacles=8, use_corridor=True)
+    qb = QPBuilder(P, base)
+    assert (qb.n_var, qb.n_con) == (386, 646)
+    qt = QPBuilder(P, dataclasses.replace(base, terminal_stop=True))
+    assert (qt.n_var, qt.n_con) == (387, 648)
+    # cbf_rows gives (N-1)*J = 152 rows (not N*J = 160): the k = 0 row is not added
+    qc = QPBuilder(P, dataclasses.replace(base, cbf_gamma=0.3))
+    assert (qc.n_var, qc.n_con) == (386, 646 + 19 * 8)

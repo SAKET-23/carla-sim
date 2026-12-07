@@ -1,0 +1,12 @@
+# S1: a pedestrian steps out from behind a parked car; the walk starts when the ego's TTC to the crossing drops below ttc_trig (ranges are [lo, hi])
+route_length: 200.0
+lane_width: 3.5
+crossing_s: 100.0  # m along the route
+ego_speed_kmh: [20.0, 50.0]
+ttc_trig: [1.0, 3.0]  # s, ego_ttc trigger
+walk_speed: [1.0, 3.0]
+ped_height: [1.2, 1.7]  # child, adult (LiteSim body is 0.5 x 0.5 either way)
+parked_before: [6.0, 12.0]  # m before the crossing, one car on each side of the road
+roughness: [0.0, 0.3]
+time_limit: 60.0
+fleet_spawns: []  # [x, y, yaw] spawn points of X3 B3's mapper vehicles (ignored when fleet is 0; X3 A22 fills it)

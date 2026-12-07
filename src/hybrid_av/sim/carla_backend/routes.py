@@ -35,9 +35,9 @@ def carla_scenario(
         return dataclasses.replace(
             sc, route=None, carla_route={"town": town or "Town03_Opt", "spawn_fallback": True}
         )
-    route = {k: entry[k] for k in ("town", "start", "goal")} | (
-        {"cache": entry["cache"]} if "cache" in entry else {}
-    )
+    route = {k: entry[k] for k in ("town", "start", "goal")} | {
+        k: entry[k] for k in ("cache", "via") if k in entry
+    }
     route["town"] = town or route["town"]
     # the LiteSim time limit was computed for LiteSim's route; CarlaSim redoes it for the planned CARLA route
     route["time_from_route"] = True

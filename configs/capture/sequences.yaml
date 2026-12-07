@@ -1,0 +1,281 @@
+# Named capture sequences for infra/runpod/x0/capture.sh (X0 A13). `capture.sh <name>` records by name only.
+# rig: v1 | v2 | slam_capture (stack.launch.py `rig:`); rig_groups: comma list passed as `rig_groups:`; world_dt: the physics
+# step the rig runs at (slam_capture 0.005, otherwise the 0.05 stack step); weather: a traffic.WEATHER preset or a dict of
+# carla.WeatherParameters fields; bg: background Traffic Manager vehicles and walkers; route: {town, start, goal} or null
+# (null = the simulator's spawn-point route on `town`; the long routes are filled in by B3 step 2); max_ticks: stack ticks of 0.05 s.
+# topics: `*` is a glob (`/autonomy/*`), recorded when present. Groups cannot drop single sensors, so coverage_* spawns the
+# cameras of group base although only LiDAR topics are recorded. Training seeds only.
+sequences:
+  - name: slam_urban_loop
+    town: Town10HD_Opt
+    rig: slam_capture
+    rig_groups: ["base", "nav"]
+    world_dt: 0.005
+    scenario: nominal
+    seed: 0
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 3000
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/imu", "/carla/ego/wheel_odom", "/carla/ego/gnss"]
+  - name: slam_suburb_long
+    town: Town03_Opt
+    rig: slam_capture
+    rig_groups: ["base", "nav"]
+    world_dt: 0.005
+    scenario: nominal
+    seed: 1
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 5500
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/imu", "/carla/ego/wheel_odom", "/carla/ego/gnss"]
+  - name: slam_highway
+    town: Town04_Opt
+    rig: slam_capture
+    rig_groups: ["base", "nav"]
+    world_dt: 0.005
+    scenario: nominal
+    seed: 2
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 4000
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/imu", "/carla/ego/wheel_odom", "/carla/ego/gnss"]
+  - name: slam_night_rain
+    town: Town10HD_Opt
+    rig: slam_capture
+    rig_groups: ["base", "nav"]
+    world_dt: 0.005
+    scenario: nominal
+    seed: 3
+    weather: {"sun_altitude_angle": -30.0, "precipitation": 80.0, "precipitation_deposits": 70.0, "wetness": 80.0, "cloudiness": 80.0}
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 3000
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/imu", "/carla/ego/wheel_odom", "/carla/ego/gnss"]
+  - name: slam_dynamic_heavy
+    town: Town10HD_Opt
+    rig: slam_capture
+    rig_groups: ["base", "nav", "labels"]
+    world_dt: 0.005
+    scenario: nominal
+    seed: 4
+    weather: ClearNoon
+    bg: {"vehicles": 100, "walkers": 0}
+    route: null
+    max_ticks: 3000
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/imu", "/carla/ego/wheel_odom", "/carla/ego/gnss", "/carla/ego/lidar_semantic/points"]
+  - name: coverage_town10hd
+    town: Town10HD_Opt
+    rig: v2
+    rig_groups: ["base", "labels", "nav"]
+    world_dt: 0.05
+    scenario: nominal
+    seed: 10
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 12000
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/lidar/points", "/carla/ego/lidar_semantic/points", "/carla/ego/imu", "/carla/ego/wheel_odom", "/carla/ego/gnss"]
+  - name: coverage_town03
+    town: Town03_Opt
+    rig: v2
+    rig_groups: ["base", "labels", "nav"]
+    world_dt: 0.05
+    scenario: nominal
+    seed: 11
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 18000
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/lidar/points", "/carla/ego/lidar_semantic/points", "/carla/ego/imu", "/carla/ego/wheel_odom", "/carla/ego/gnss"]
+  - name: traffic_10min
+    town: Town03_Opt
+    rig: v2
+    rig_groups: ["base", "stereo", "labels", "radars"]
+    world_dt: 0.05
+    scenario: nominal
+    seed: 20
+    weather: ClearNoon
+    bg: {"vehicles": 20, "walkers": 20}
+    route: null
+    max_ticks: 12000
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/camera/front_semantic/image", "/carla/ego/radar/front", "/carla/ego/camera/front_right/image", "/carla/ego/camera/front_right/camera_info", "/carla/ego/camera/front_depth/image", "/carla/ego/lidar_semantic/points", "/carla/ego/camera/front_instance/image", "/carla/ego/camera/front_instance/camera_info", "/carla/ego/radar/front_left", "/carla/ego/radar/front_right", "/carla/ego/radar/rear_left", "/carla/ego/radar/rear_right"]
+  - name: cam_Town03_Opt_ClearNoon
+    town: Town03_Opt
+    rig: v2
+    rig_groups: ["base", "stereo", "labels"]
+    world_dt: 0.05
+    scenario: nominal
+    seed: 30
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 600
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/camera/front_semantic/image", "/carla/ego/radar/front", "/carla/ego/camera/front_right/image", "/carla/ego/camera/front_right/camera_info", "/carla/ego/camera/front_depth/image", "/carla/ego/lidar_semantic/points", "/carla/ego/camera/front_instance/image", "/carla/ego/camera/front_instance/camera_info"]
+  - name: cam_Town03_Opt_ClearNight
+    town: Town03_Opt
+    rig: v2
+    rig_groups: ["base", "stereo", "labels"]
+    world_dt: 0.05
+    scenario: nominal
+    seed: 31
+    weather: ClearNight
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 600
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/camera/front_semantic/image", "/carla/ego/radar/front", "/carla/ego/camera/front_right/image", "/carla/ego/camera/front_right/camera_info", "/carla/ego/camera/front_depth/image", "/carla/ego/lidar_semantic/points", "/carla/ego/camera/front_instance/image", "/carla/ego/camera/front_instance/camera_info"]
+  - name: cam_Town03_Opt_HardRainNoon
+    town: Town03_Opt
+    rig: v2
+    rig_groups: ["base", "stereo", "labels"]
+    world_dt: 0.05
+    scenario: nominal
+    seed: 32
+    weather: HardRainNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 600
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/camera/front_semantic/image", "/carla/ego/radar/front", "/carla/ego/camera/front_right/image", "/carla/ego/camera/front_right/camera_info", "/carla/ego/camera/front_depth/image", "/carla/ego/lidar_semantic/points", "/carla/ego/camera/front_instance/image", "/carla/ego/camera/front_instance/camera_info"]
+  - name: cam_Town10HD_Opt_ClearNoon
+    town: Town10HD_Opt
+    rig: v2
+    rig_groups: ["base", "stereo", "labels"]
+    world_dt: 0.05
+    scenario: nominal
+    seed: 33
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 600
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/camera/front_semantic/image", "/carla/ego/radar/front", "/carla/ego/camera/front_right/image", "/carla/ego/camera/front_right/camera_info", "/carla/ego/camera/front_depth/image", "/carla/ego/lidar_semantic/points", "/carla/ego/camera/front_instance/image", "/carla/ego/camera/front_instance/camera_info"]
+  - name: cam_Town10HD_Opt_ClearNight
+    town: Town10HD_Opt
+    rig: v2
+    rig_groups: ["base", "stereo", "labels"]
+    world_dt: 0.05
+    scenario: nominal
+    seed: 34
+    weather: ClearNight
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 600
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/camera/front_semantic/image", "/carla/ego/radar/front", "/carla/ego/camera/front_right/image", "/carla/ego/camera/front_right/camera_info", "/carla/ego/camera/front_depth/image", "/carla/ego/lidar_semantic/points", "/carla/ego/camera/front_instance/image", "/carla/ego/camera/front_instance/camera_info"]
+  - name: cam_Town10HD_Opt_HardRainNoon
+    town: Town10HD_Opt
+    rig: v2
+    rig_groups: ["base", "stereo", "labels"]
+    world_dt: 0.05
+    scenario: nominal
+    seed: 35
+    weather: HardRainNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 600
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/camera/front_semantic/image", "/carla/ego/radar/front", "/carla/ego/camera/front_right/image", "/carla/ego/camera/front_right/camera_info", "/carla/ego/camera/front_depth/image", "/carla/ego/lidar_semantic/points", "/carla/ego/camera/front_instance/image", "/carla/ego/camera/front_instance/camera_info"]
+  - name: scn_nominal_0
+    town: Town01
+    rig: v1
+    rig_groups: []
+    world_dt: 0.05
+    scenario: nominal
+    seed: 0
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: {"town": "Town01", "start": [248.4, 129.75, 0.3, 180.0], "goal": [88.62, 101.83, 0.3]}
+    max_ticks: 1200
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/camera/front_semantic/image", "/carla/ego/lidar/points", "/carla/ego/radar/front", "/carla/ego/imu", "/carla/ego/wheel_odom"]
+  - name: scn_nominal_1
+    town: Town01
+    rig: v1
+    rig_groups: []
+    world_dt: 0.05
+    scenario: nominal
+    seed: 1
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: {"town": "Town01", "start": [232.2, 326.97, 0.3, 180.0], "goal": [378.18, 2.02, 0.3]}
+    max_ticks: 1200
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/camera/front_semantic/image", "/carla/ego/lidar/points", "/carla/ego/radar/front", "/carla/ego/imu", "/carla/ego/wheel_odom"]
+  - name: scn_wet_curve_0
+    town: Town03_Opt
+    rig: v1
+    rig_groups: []
+    world_dt: 0.05
+    scenario: wet_curve
+    seed: 0
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: {"town": "Town03_Opt", "start": [-11.97, -204.81, 0.0, -178.6], "goal": [-84.97, -151.12, 0.0]}
+    max_ticks: 1200
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/camera/front_semantic/image", "/carla/ego/lidar/points", "/carla/ego/radar/front", "/carla/ego/imu", "/carla/ego/wheel_odom"]
+  - name: scn_wet_curve_1
+    town: Town03_Opt
+    rig: v1
+    rig_groups: []
+    world_dt: 0.05
+    scenario: wet_curve
+    seed: 1
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: {"town": "Town03_Opt", "start": [-11.97, -204.81, 0.0, -178.6], "goal": [-84.97, -151.12, 0.0]}
+    max_ticks: 1200
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/camera/front_semantic/image", "/carla/ego/lidar/points", "/carla/ego/radar/front", "/carla/ego/imu", "/carla/ego/wheel_odom"]
+  - name: scn_merge_deadlock_0
+    town: Town03_Opt
+    rig: v1
+    rig_groups: []
+    world_dt: 0.05
+    scenario: merge_deadlock
+    seed: 0
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: {"town": "Town03_Opt", "start": [-85.1, 156.96, 0.0, 89.8], "goal": [-3.15, 204.04, 0.0]}
+    max_ticks: 1200
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/camera/front_semantic/image", "/carla/ego/lidar/points", "/carla/ego/radar/front", "/carla/ego/imu", "/carla/ego/wheel_odom"]
+  - name: scn_merge_deadlock_1
+    town: Town03_Opt
+    rig: v1
+    rig_groups: []
+    world_dt: 0.05
+    scenario: merge_deadlock
+    seed: 1
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: {"town": "Town03_Opt", "start": [-85.1, 156.96, 0.0, 89.8], "goal": [-3.15, 204.04, 0.0]}
+    max_ticks: 1200
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/camera/front_semantic/image", "/carla/ego/lidar/points", "/carla/ego/radar/front", "/carla/ego/imu", "/carla/ego/wheel_odom"]
+  - name: x4_depth_street
+    town: Town10HD_Opt
+    rig: v2
+    rig_groups: ["base", "stereo"]
+    world_dt: 0.05
+    scenario: nominal
+    seed: 41
+    weather: ClearNoon
+    bg: {"vehicles": 0, "walkers": 0}
+    route: null
+    max_ticks: 300
+    planning: false
+    topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/camera/front_semantic/image", "/carla/ego/radar/front", "/carla/ego/camera/front_right/image", "/carla/ego/camera/front_right/camera_info", "/carla/ego/camera/front_depth/image", "/carla/ego/lidar_semantic/points", "/carla/ego/camera/front_instance/image", "/carla/ego/camera/front_instance/camera_info"]

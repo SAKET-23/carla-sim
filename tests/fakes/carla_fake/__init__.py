@@ -62,8 +62,13 @@ class BoundingBox(_Attrs):
     location = None
     extent = None
 
-    def __init__(self, location=None, extent=None):
+    def __init__(self, location=None, extent=None, rotation=None):
         self.location, self.extent = location or Location(), extent or Vector3D(2.4, 1.0, 0.75)
+        self.rotation = rotation or Rotation()
+
+
+class CityObjectLabel:  # test hook: `del CityObjectLabel.Bus` makes a label name missing, as on an older server
+    Car, Truck, Bus, Motorcycle, Bicycle = "Car", "Truck", "Bus", "Motorcycle", "Bicycle"
 
 
 class WorldSettings(_Attrs):
@@ -78,9 +83,10 @@ class WorldSnapshot(_Attrs):
     frame = 0
     timestamp = None
     world = None
+    ids = None  # actors that existed when the snapshot was taken
 
     def find(self, actor_id):  # the actor stands in for its ActorSnapshot (same get_* methods)
-        return self.world.actors.get(actor_id)
+        return self.world.actors.get(actor_id) if self.ids is None or actor_id in self.ids else None
 
 
 class VehicleControl(_Attrs):
@@ -161,7 +167,8 @@ class LidarMeasurement(_Attrs):
     channels = 64
 
     def get_point_count(self, channel=0):
-        return len(self.raw_data) // 16
+        n, rem = divmod(len(self.raw_data) // 16, self.channels)  # even split, remainder to low channels
+        return n + (channel < rem)
 
 
 class RadarMeasurement(_Attrs):
@@ -215,7 +222,15 @@ class Actor:
     def set_target_velocity(self, velocity):
         self.target_velocity = velocity
 
+    def set_transform(self, transform):
+        self.transform = transform
+
+    @property
+    def is_alive(self):
+        return not self.destroyed
+
     def destroy(self):
+        self.world.destroy_calls.append((self.id, self.is_alive))  # (id, alive when destroyed)
         self.destroyed = True
         self.world.actors.pop(self.id, None)
         return True
@@ -353,8 +368,12 @@ class Waypoint:
     def __init__(self, transform=None, lane_width=3.5):
         self.transform, self.lane_width = transform or Transform(), lane_width
 
-    def next(self, distance):
-        return []
+    def next(self, distance):  # one waypoint `distance` ahead along the heading
+        t, a = self.transform, math.radians(self.transform.rotation.yaw)
+        loc = Location(
+            t.location.x + distance * math.cos(a), t.location.y + distance * math.sin(a), t.location.z
+        )
+        return [Waypoint(Transform(loc, t.rotation), self.lane_width)]
 
     def get_junction(self):
         return None
@@ -372,6 +391,9 @@ class Map:
         if not project_to_road and not self.drivable:
             return None
         return Waypoint(Transform(Location(location.x, location.y, location.z)))
+
+    def transform_to_geolocation(self, location):  # flat-earth stand-in: 1 deg = 111320 m
+        return _Attrs(latitude=location.y / 111320.0, longitude=location.x / 111320.0, altitude=location.z)
 
     def get_spawn_points(self):
         return [Transform(Location(10.0 * i, 20.0, 0.0)) for i in range(60)]
@@ -399,6 +421,8 @@ _CATALOG = (
     "vehicle.diamondback.century",
     "walker.pedestrian.0001",
     "walker.pedestrian.0002",
+    "static.prop.constructioncone",
+    "static.prop.streetbarrier",
 )
 
 
@@ -444,6 +468,7 @@ def _default_datum(type_id):
         "sensor.camera": lambda: Image(raw_data=bytes(4 * 2 * 4), width=4, height=2),
         "sensor.lidar": LidarMeasurement,
         "sensor.other.radar": RadarMeasurement,
+        "sensor.other.gnss": lambda: _Attrs(latitude=0.0, longitude=0.0, altitude=0.0),
         "sensor.other.imu": lambda: IMUMeasurement(accelerometer=Vector3D(), gyroscope=Vector3D()),
     }  # the collision sensor only fires through collide()
     make = next((m for k, m in kinds.items() if type_id.startswith(k)), None)
@@ -462,6 +487,8 @@ class FakeWorld:
         self._map = Map(_current_map)
         self._pending: dict[int, object] = {}
         self._dropped: set[tuple[int, int]] = set()
+        self.env_objects: list = []  # test hook: (label, id, BoundingBox) static map meshes
+        self.destroy_calls: list[tuple[int, bool]] = []
 
     def get_settings(self):
         return copy.copy(self.settings)
@@ -499,10 +526,18 @@ class FakeWorld:
         ) == 0
 
     def get_snapshot(self):
-        return WorldSnapshot(frame=self.frame, timestamp=_Attrs(elapsed_seconds=self.elapsed), world=self)
+        return WorldSnapshot(
+            frame=self.frame,
+            timestamp=_Attrs(elapsed_seconds=self.elapsed),
+            world=self,
+            ids=frozenset(self.actors),
+        )
 
     def get_random_location_from_navigation(self):
         return Location(next(_ids) % 50, 3.0, 0.0)
+
+    def cast_ray(self, initial, final):
+        return []  # test hook: monkeypatch to return hits (an occluder between the two points)
 
     def get_map(self):
         return self._map
@@ -552,6 +587,9 @@ class FakeWorld:
 
     def get_actors(self):
         return ActorList(self.actors.values())
+
+    def get_environment_objects(self, label):
+        return [_Attrs(id=i, bounding_box=b) for lab, i, b in self.env_objects if lab == label]
 
     def get_traffic_lights_in_junction(self, junction_id):
         return []

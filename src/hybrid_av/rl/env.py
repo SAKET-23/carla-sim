@@ -1,9 +1,11 @@
 """Gymnasium environment over the autonomy stack (Plan/02-system-design/interfaces.md section 10)."""
 
 from collections.abc import Callable
+from pathlib import Path
 
 import gymnasium as gym
 import numpy as np
+import yaml
 
 from hybrid_av.features.extractor import FeatureFrame
 from hybrid_av.policy.network import scale_action
@@ -20,8 +22,63 @@ class _InfoFrame(FeatureFrame):
         return np.array_equal(self.raw, other.raw) and self.route_s == other.route_s
 
 
+_ROUTES = Path(__file__).resolve().parents[3] / "configs/scenarios/carla_routes.yaml"
+
+
 def nominal_sampler(rng: np.random.Generator) -> Scenario:
     return make_scenario("nominal", int(rng.integers(0, 10000)))
+
+
+def _carla_route(sc: Scenario, family: str, seed: int) -> Scenario:
+    from hybrid_av.sim.carla_backend.routes import carla_scenario
+
+    return carla_scenario(sc, family, seed, None, _ROUTES, True)
+
+
+def _nominal_towns(only_town: str | None = None) -> list[list[int]]:
+    """Route indices (seed % 10) of the nominal CARLA routes, grouped by town in first-appearance order."""
+    table = yaml.safe_load((_ROUTES).read_text())["nominal"]
+    towns: dict[str, list[int]] = {}
+    for j, r in enumerate(table):
+        if only_town in (None, r["town"]):
+            towns.setdefault(r["town"], []).append(j)
+    return list(towns.values())
+
+
+def scenario_sampler(
+    mix: str, backend: str, worker: int = 0, block: int = 25
+) -> Callable[[np.random.Generator], Scenario]:
+    """Training scenarios: `mix` family 50 % and nominal 50 % (all nominal for mix="nominal").
+
+    Seeds are training seeds only: 0-9,999 on LiteSim, 0-9,899 on CARLA (9,900-9,999 are kept for evaluation).
+    On CARLA the route is seed % 10, so the sampler stays in one town for `block` episodes (a map load takes
+    minutes) and starts at an rng-drawn block offset by `worker`, so envs and DAgger rounds begin in different towns; over a run it still draws
+    every seed of the range uniformly within each town.
+    """
+    if backend != "carla":
+
+        def sample(rng: np.random.Generator) -> Scenario:
+            seed = int(rng.integers(0, 10000))
+            family = mix if mix != "nominal" and rng.random() < 0.5 else "nominal"
+            return make_scenario(family, seed)
+
+        return sample
+
+    # An OOD family has one route in one town: keep the nominal half in that town, or every episode reloads maps.
+    town = None if mix == "nominal" else yaml.safe_load(_ROUTES.read_text())[mix]["town"]
+    groups = [g for g in _nominal_towns(town) for _ in g]  # one block per route: each route keeps weight 1/10
+    n = []  # n[0] is the episode count; the first call draws the starting block from rng
+
+    def sample(rng: np.random.Generator) -> Scenario:
+        if not n:
+            n.append(int(rng.integers(0, len(groups))) * block)
+        routes = groups[(worker + n[0] // block) % len(groups)]
+        n[0] += 1
+        seed = 10 * int(rng.integers(0, 990)) + routes[int(rng.integers(0, len(routes)))]
+        family = mix if mix != "nominal" and rng.random() < 0.5 else "nominal"
+        return _carla_route(make_scenario(family, seed), family, seed)
+
+    return sample
 
 
 class DrivingEnv(gym.Env):
@@ -37,6 +94,9 @@ class DrivingEnv(gym.Env):
         self.cfg, self.period = reward_cfg, policy_period
         self.observation_space = gym.spaces.Box(-1.0, 1.0, (24,), np.float32)
         self.action_space = gym.spaces.Box(-1.0, 1.0, (3,), np.float32)
+
+    def close(self):
+        self.sim.close()
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)

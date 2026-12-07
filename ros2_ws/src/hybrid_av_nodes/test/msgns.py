@@ -11,3 +11,4 @@ route_info = _c.ns_route_info
 track = _c.ns_track
 track_array = _c.ns_track_array
 traffic_context = _c.ns_traffic_context
+predicted_array = _c.ns_predicted_array

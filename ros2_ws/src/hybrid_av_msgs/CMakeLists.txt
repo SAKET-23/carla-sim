@@ -15,8 +15,18 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TrafficContext.msg"
   "msg/Track.msg"
   "msg/TrackArray.msg"
+  "msg/PredictedObject.msg"
+  "msg/PredictedObjectArray.msg"
   "msg/RouteInfo.msg"
+  "msg/NodeHealth.msg"
+  "msg/OddStatus.msg"
+  "msg/SupervisorState.msg"
+  "msg/ConstraintSpec.msg"
+  "msg/LocalTrajectory.msg"
+  "msg/Maneuver.msg"
+  "msg/LanePlan.msg"
   "srv/LoadPolicy.srv"
+  "srv/SetGoal.srv"
   DEPENDENCIES std_msgs geometry_msgs
 )
 

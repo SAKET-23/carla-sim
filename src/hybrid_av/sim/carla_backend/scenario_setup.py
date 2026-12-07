@@ -3,6 +3,7 @@
 `carla` is imported lazily; the CARLA `agents` package comes from `$CARLA_ROOT/PythonAPI/carla` on PYTHONPATH.
 """
 
+import itertools
 import math
 import warnings
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from hybrid_av.types import EgoState, ObjectClass
 
 _DEFAULT_SPEED_LIMIT = 30.0 / 3.6  # m/s, town default when the route cache has no limits
 _STOP_MATCH = 1.5  # m, a light's stop waypoint must lie this close to a route waypoint of the same lane
-_START_SNAP = 5.0  # m, the planner's first waypoint must lie this close to the start pose
+_START_SNAP = 5.0  # m, the planner's first waypoint must lie this close to the start pose (plus one lane width: see snap_start)
 _CROSS_ID = 1000  # ActorManager numbers cross-stream vehicles 1000 * actor_id + n
 _GROUND_CLEARANCE = 0.5  # m, spawn height above the road so a vehicle does not clip into it
 _BLUEPRINT = {
@@ -26,6 +27,7 @@ _BLUEPRINT = {
     ObjectClass.CYCLIST: "vehicle.diamondback.century",
     ObjectClass.PEDESTRIAN: "walker.pedestrian.0001",
 }
+_CONE = "static.prop.constructioncone"  # unverified in 0.9.16 (X7 B1 step 2 checks the real library)
 _WHEEL_FIELDS = (
     "tire_friction", "damping_rate", "max_steer_angle", "radius", "max_brake_torque", "max_handbrake_torque",
     "lat_stiff_max_load", "lat_stiff_value", "long_stiff_value", "position",
@@ -41,13 +43,17 @@ class FrictionNotApplied(RuntimeError):
 # --- route ----------------------------------------------------------------------------------------------------
 
 
+LC_HALF_WINDOW_M = 10.0  # m dropped on each side of a lane-change label (ECC-13)
 ROUTE_RESOLUTION = (
     1.0  # planner sampling (m) the simulator uses; scripts/pick_routes.py must validate with the same
 )
 
 
-def trace_waypoints(world_map, start, goal, resolution: float = ROUTE_RESOLUTION, planner=None) -> list:
-    """GlobalRoutePlanner waypoints from start [x, y, z, yaw] to goal [x, y, z] (CARLA coordinates)."""
+def trace_waypoints(
+    world_map, start, goal, resolution: float = ROUTE_RESOLUTION, planner=None, via=()
+) -> list:
+    """GlobalRoutePlanner waypoints from start [x, y, z, yaw] to goal [x, y, z] (CARLA coordinates), through the
+    optional `via` [x, y, z] points in order (each leg planned separately, then smoothed as one route)."""
     import carla
 
     try:
@@ -58,34 +64,54 @@ def trace_waypoints(world_map, start, goal, resolution: float = ROUTE_RESOLUTION
             "CARLA PythonAPI agents not on PYTHONPATH: set PYTHONPATH=$CARLA_ROOT/PythonAPI/carla"
         ) from e
     planner = planner or GlobalRoutePlanner(world_map, resolution)
-    trace = planner.trace_route(carla.Location(*start[:3]), carla.Location(*goal[:3]))
-    for i, (_, option) in enumerate(trace):
-        # ECC-13: lane changes make lateral jumps in the route; choose start/goal pairs that need none
-        if option in (RoadOption.CHANGELANELEFT, RoadOption.CHANGELANERIGHT):
-            raise ValueError(
-                f"lane change in the route at waypoint {i}: choose a start/goal pair without one"
-            )
-    wps = []
-    for wp, _ in trace:
+    stops = [start, *via, goal]
+    # the joint waypoint repeats (leg end = next leg start); the IC-17 forward test below drops the repeat
+    trace = [
+        t
+        for a, b in itertools.pairwise(stops)
+        for t in planner.trace_route(carla.Location(*a[:3]), carla.Location(*b[:3]))
+    ]
+    kept = []  # (waypoint, is_lane_change_label)
+    for wp, option in trace:
         loc, fwd = wp.transform.location, math.radians(wp.transform.rotation.yaw)
-        if wps:
+        if kept:
             # IC-17: drop waypoints the planner emits behind the last kept one (waypoint-forward test); they would
             # make the polyline double back and the heading jump by pi
-            prev = wps[-1].transform.location
+            prev = kept[-1][0].transform.location
             if (loc.x - prev.x) * math.cos(fwd) + (loc.y - prev.y) * math.sin(fwd) <= 0.0:
                 continue
-        wps.append(wp)
-    # IC-37: the ego spawns at `start`; a route that begins elsewhere (other road, other lane) is never reached
+        kept.append((wp, option in (RoadOption.CHANGELANELEFT, RoadOption.CHANGELANERIGHT)))
+    # ECC-13: the planner emits a lane change as an instant lateral jump of one lane width; smooth it by dropping
+    # the waypoints within LC_HALF_WINDOW_M before and after each labelled run (a 2x10 m diagonal), never the ends
+    xy = np.array([[w.transform.location.x, w.transform.location.y] for w, _ in kept])
+    s_arc = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+    drop = np.zeros(len(kept), bool)
+    for i, (_, lc) in enumerate(kept):
+        if lc:
+            drop |= np.abs(s_arc - s_arc[i]) < LC_HALF_WINDOW_M
+    drop[0] = drop[-1] = False
+    wps = [w for (w, _), d in zip(kept, drop, strict=True) if not d]
+    # IC-37: the ego spawns at `start` (or at the first waypoint, see snap_start); a route that begins on another
+    # road is never reached. One lane width more is allowed: the planner may start in the neighbouring lane.
     d = math.dist(start[:2], (wps[0].transform.location.x, wps[0].transform.location.y))
-    if d > _START_SNAP:
+    if d > _START_SNAP + wps[0].lane_width:
         raise ValueError(
             f"route starts {d:.1f} m from the start pose {list(start[:3])}: choose another start"
         )
     return wps
 
 
+def snap_start(start, wps) -> list:
+    """`start` if the route begins within _START_SNAP of it, else the first waypoint's pose [x, y, z, yaw]:
+    the ego must spawn ON its route."""
+    t = wps[0].transform
+    if math.dist(start[:2], (t.location.x, t.location.y)) <= _START_SNAP:
+        return list(start)
+    return [t.location.x, t.location.y, t.location.z, t.rotation.yaw]
+
+
 def spawn_point_route(world_map, seed: int, length=(300.0, 600.0)) -> dict:
-    """Fallback carla_route: spawn point 0 to a spawn point whose lane-change-free route is within `length` m,
+    """Fallback carla_route: spawn point 0 to a spawn point whose route is within `length` m,
     the seed picking among those candidates (deterministic)."""
     from agents.navigation.global_route_planner import GlobalRoutePlanner
 
@@ -99,7 +125,7 @@ def spawn_point_route(world_map, seed: int, length=(300.0, 600.0)) -> dict:
             wps = trace_waypoints(
                 world_map, [start.location.x, start.location.y, start.location.z], goal, planner=planner
             )
-        except ValueError:  # lane change in the route
+        except ValueError:  # start snap
             continue
         if length[0] <= chord_s(wps)[-1] <= length[1]:
             candidates.append(goal)
@@ -212,9 +238,17 @@ class FrictionController:
 
 # --- scripted actors ------------------------------------------------------------------------------------------
 
-_NO_EGO = EgoState(
-    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
-)  # ActorManager.step ignores the ego (it uses ego_route_s)
+
+def _static_blueprint(bp_lib):
+    """The construction cone, else the first box-shaped `static.prop.*` (found by prefix), with a warning."""
+    try:
+        return bp_lib.find(_CONE)
+    except IndexError:
+        props = sorted((b for b in bp_lib.filter("static.prop.*") if b.id != _CONE), key=lambda b: b.id)
+        if not props:
+            raise
+        warnings.warn(f"{_CONE} missing in this CARLA build: using {props[0].id}", stacklevel=3)
+        return props[0]
 
 
 class ActorDirector:
@@ -225,7 +259,7 @@ class ActorDirector:
         self.world, self.tm, self.sc = world, tm, scenario
         self.actors = [] if actors is None else actors  # pass Session.actors so cleanup destroys everything
         self._mgr = ActorManager(scenario, route, rng)
-        self._kind = {a.id: a for a in scenario.actors if a.kind != "cross_stream"}
+        self._kind = {a.id: a for a in scenario.actors if a.kind not in ("cross_stream", "oncoming_stream")}
         self._spawned: dict[int, object] = {}  # ObjectState id -> carla actor
         self._t = 0.0
         self._lead_speed: dict[int, float] = {}
@@ -242,12 +276,16 @@ class ActorDirector:
         )
         return transform
 
-    def _spawn_one(self, o, cls, try_only=False):
+    def _spawn_one(self, o, cls, try_only=False, kind=""):
         import carla
 
         bp_lib = self.world.get_blueprint_library()
         transform = self._place(o)
-        bp = bp_lib.find(_BLUEPRINT.get(cls, _BLUEPRINT[ObjectClass.CAR]))
+        bp = (
+            _static_blueprint(bp_lib)
+            if kind == "static_obstacle"
+            else bp_lib.find(_BLUEPRINT.get(cls, _BLUEPRINT[ObjectClass.CAR]))
+        )
         if try_only:
             actor = self.world.try_spawn_actor(bp, transform)
         else:
@@ -265,13 +303,13 @@ class ActorDirector:
             self._spawned[o.id] = actor
         return actor
 
-    def spawn(self) -> list:
+    def spawn(self, ego: EgoState) -> list:
         """Spawn lead, parked and pedestrian actors at their initial poses (cross-stream vehicles come in tick)."""
-        for o in self._mgr.step(0.0, 0.0, _NO_EGO, 0.0):
+        for o in self._mgr.step(0.0, 0.0, ego, 0.0):
             a = self._kind.get(o.id)
             if a is None:
                 continue
-            actor = self._spawn_one(o, a.cls)
+            actor = self._spawn_one(o, a.cls, kind=a.kind)
             if actor is None:
                 loc = self._place(o).location
                 if a.kind == "lead":
@@ -297,10 +335,10 @@ class ActorDirector:
                 vehicle, speed * 3.6
             )  # ECC-39: TM takes km/h; LiteSim's lead brake profile is not enforced
 
-    def tick(self, t: float, ego_route_s: float) -> None:
+    def tick(self, t: float, ego_route_s: float, ego: EgoState) -> None:
         import carla
 
-        objs = self._mgr.step(self._t, t - self._t, _NO_EGO, ego_route_s)
+        objs = self._mgr.step(self._t, t - self._t, ego, ego_route_s)
         self._t = t
         live_cross = set()
         for o in objs:
@@ -321,12 +359,20 @@ class ActorDirector:
                 speed = math.hypot(vx, vy)
                 direction = carla.Vector3D(vx / speed, vy / speed, 0.0) if speed > 0 else carla.Vector3D()
                 walker.apply_control(carla.WalkerControl(direction, speed))
+            elif a.kind in ("cut_in", "idm_vehicle"):
+                actor.set_target_velocity(
+                    carla.Vector3D(vx, vy, 0.0)
+                )  # velocity incl. the lateral blend, every tick
             elif a.kind == "lead":
                 p = a.params
                 # LiteSim timing: the hold starts when brake_to is reached, then the lead recovers to cruise
                 t_hold = p["brake_t"] + (p["v_cruise"] - p["brake_to"]) / p["brake_decel"]
                 braking = 0 <= p["brake_t"] <= t < t_hold + p.get("brake_hold", math.inf)
                 self._set_lead_speed(a.id, actor, p["brake_to"] if braking else p["v_cruise"])
+                if (
+                    braking or a.script
+                ):  # ECC-39: the TM does not hold a 6-8 m/s^2 profile, so drive the velocity
+                    actor.set_target_velocity(carla.Vector3D(vx, vy, 0.0))
         for oid in [i for i in self._spawned if i >= _CROSS_ID and i not in live_cross]:
             gone = self._spawned.pop(oid)  # passed the junction
             self.actors.remove(gone)

@@ -160,3 +160,38 @@ def test_trt_detector_runs_on_gpu(built_engine_path):
     from hybrid_av.perception.detection_trt import TrtDetector
 
     assert isinstance(TrtDetector(built_engine_path, CFG)(np.zeros((0, 4), np.float32)), list)
+
+
+def test_torch_segmenter_scores_sum_to_one():
+    torch.manual_seed(0)
+    seg = TorchSegmenter(TinySeg(8), mean=(0.5,) * 3, std=(0.25,) * 3, input_hw=(64, 128))
+    s = seg.scores(np.random.default_rng(0).integers(0, 255, (72, 130, 3), dtype=np.uint8))
+    assert s.shape == (72, 130, 8) and s.dtype == np.float16
+    assert np.abs(s.astype(np.float32).sum(-1) - 1).max() < 1e-2
+
+
+def test_scores_argmax_matches_ids_in_smooth_regions():
+    class Quadrants(nn.Module):
+        def forward(self, x):
+            out = torch.zeros(1, 8, 16, 16)
+            for q, (i, j) in enumerate(((0, 0), (0, 1), (1, 0), (1, 1))):
+                out[0, q, i * 8 : i * 8 + 8, j * 8 : j * 8 + 8] = 5.0
+            return out
+
+    seg = TorchSegmenter(Quadrants(), mean=(0.5,) * 3, std=(0.25,) * 3, input_hw=(16, 16))
+    img = np.zeros((64, 64, 3), np.uint8)
+    assert (seg.scores(img).argmax(-1) == seg(img)).mean() >= 0.99
+
+
+def test_gt_segmenter_scores_one_hot():
+    from hybrid_av.perception.base import GtSegmenter
+    from hybrid_av.perception.painting import one_hot_scores
+
+    tags = np.array([[1, 10], [4, 12]], np.uint8)
+    g = GtSegmenter()
+    assert np.array_equal(g.scores(tags), one_hot_scores(g(tags), 8))
+
+
+@pytest.mark.gpu
+def test_trt_segmenter_scores(built_engine_path):
+    pytest.skip("needs the pod engine; same softmax/resize code as the torch path")

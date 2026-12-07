@@ -1,0 +1,11 @@
+# S8: a stopped car in the ego lane; adjacent lane (left) free or blocked by a second stopped car (ranges are [lo, hi])
+adjacent_lane: [free, blocked]  # blocked: a second stopped car in the left lane (an override names one)
+route_length: 220.0
+speed_limits: [8.33, 11.11, 13.89]
+lane_width: 3.5
+roughness: [0.0, 0.3]
+start_speed_frac: 0.5
+car_s: [60.0, 100.0]  # m ahead of the start, drawn per seed (P2-E4: ~80 m)
+car_length: 4.7
+car_width: 1.9
+time_limit: 60.0

@@ -35,6 +35,7 @@ class PillarConfig:
     score_thresh: float = 0.3
     nms_iou: float = 0.01
     max_det: int = 100
+    extra_channels: int = 0  # paint columns after intensity; pillar input channels = 10 + extra_channels
 
     @classmethod
     def from_dict(cls, d: dict) -> "PillarConfig":
@@ -52,11 +53,13 @@ class PillarConfig:
 
 
 def voxelize(points: np.ndarray, cfg: PillarConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(features (P, max_points, 10) float32, coords (P, 2) int32 [iy, ix], num_points (P,) int32)."""
+    """(features (P, max_points, 10 + extra_channels) float32, coords (P, 2) int32 [iy, ix], num_points (P,) int32)."""
     x0, y0, z0, x1, y1, z1 = cfg.pc_range
     vx, vy, vz = cfg.voxel
     nx = round((x1 - x0) / vx)
-    pts = np.asarray(points, np.float64)
+    extra = cfg.extra_channels
+    pts = np.asarray(points, np.float64)[:, : 4 + extra]
+    pts = np.pad(pts, ((0, 0), (0, 4 + extra - pts.shape[1])))  # unpainted cloud: zero paint columns
     keep = (
         (pts[:, 0] >= x0) & (pts[:, 0] < x1) & (pts[:, 1] >= y0) & (pts[:, 1] < y1)
         & (pts[:, 2] >= z0) & (pts[:, 2] < z1)
@@ -71,14 +74,20 @@ def voxelize(points: np.ndarray, cfg: PillarConfig) -> tuple[np.ndarray, np.ndar
     sel = (rank < cfg.max_points) & (inv < cfg.max_pillars)
     pts, ix, iy, inv, rank = pts[sel], ix[sel], iy[sel], inv[sel], rank[sel]
     p = min(len(uniq), cfg.max_pillars)
-    feats = np.zeros((p, cfg.max_points, 10), np.float32)
+    feats = np.zeros((p, cfg.max_points, 10 + extra), np.float32)
     counts = np.bincount(inv, minlength=p)
     mean = np.zeros((p, 3))
     np.add.at(mean, inv, pts[:, :3])
     mean /= np.maximum(counts, 1)[:, None]
     cx, cy = x0 + (ix + 0.5) * vx, y0 + (iy + 0.5) * vy
     f = np.column_stack(
-        [pts[:, :4], pts[:, :3] - mean[inv], pts[:, 0] - cx, pts[:, 1] - cy, pts[:, 2] - (z0 + vz / 2)]
+        [
+            pts[:, : 4 + extra],
+            pts[:, :3] - mean[inv],
+            pts[:, 0] - cx,
+            pts[:, 1] - cy,
+            pts[:, 2] - (z0 + vz / 2),
+        ]
     )
     feats[inv, rank] = f
     coords = np.zeros((p, 2), np.int32)
@@ -194,9 +203,9 @@ def _cbr(conv: nn.Module, c_out: int) -> list[nn.Module]:
 
 
 class _PFN(nn.Module):
-    def __init__(self) -> None:
+    def __init__(self, extra: int = 0) -> None:
         super().__init__()
-        self.linear = nn.Linear(10, 64, bias=False)
+        self.linear = nn.Linear(10 + extra, 64, bias=False)
         self.norm = nn.BatchNorm1d(64, eps=1e-3, momentum=0.01)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:  # (P, N, 10) -> (P, 64)
@@ -206,9 +215,9 @@ class _PFN(nn.Module):
 
 
 class _VFE(nn.Module):
-    def __init__(self) -> None:
+    def __init__(self, extra: int = 0) -> None:
         super().__init__()
-        self.pfn_layers = nn.ModuleList([_PFN()])
+        self.pfn_layers = nn.ModuleList([_PFN(extra)])
 
 
 class _Backbone(nn.Module):
@@ -254,7 +263,7 @@ class PointPillarsNet(nn.Module):
         super().__init__()
         self.canvas = pillar_cfg.canvas_hw
         self.num_classes = num_classes
-        self.vfe = _VFE()
+        self.vfe = _VFE(pillar_cfg.extra_channels)
         self.backbone_2d = _Backbone()
         self.dense_head = _Head(len(pillar_cfg.anchors) * len(pillar_cfg.rotations), num_classes)
 
@@ -279,8 +288,33 @@ def load_openpcdet_state_dict(net: PointPillarsNet, ckpt_path: Path) -> None:
     Unverified until Phase G3: key names are assumed to be vfe.pfn_layers.0.*, backbone_2d.{blocks,deblocks}.*,
     dense_head.{conv_cls,conv_box,conv_dir_cls}.*.
     """
-    ck = torch.load(ckpt_path, map_location="cpu")
+    ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)  # OpenPCDet files hold numpy scalars
     sd = ck.get("model_state", ck)
     net.load_state_dict(
         {k: v for k, v in sd.items() if k.split(".")[0] in ("vfe", "backbone_2d", "dense_head")}
     )
+
+
+_PFN_KEY = "vfe.pfn_layers.0.linear.weight"
+
+
+def _widen_weight(w: torch.Tensor, extra: int) -> torch.Tensor:
+    """Zero columns at 4 .. 3+extra: after intensity, before the pillar-mean offsets (OpenPCDet PillarVFE order)."""
+    return torch.cat([w[:, :4], w.new_zeros(w.shape[0], extra), w[:, 4:]], dim=1)
+
+
+def widen_input_layer(net: PointPillarsNet, extra: int) -> None:
+    pfn = net.vfe.pfn_layers[0]
+    w = _widen_weight(pfn.linear.weight.data, extra)
+    pfn.linear = nn.Linear(w.shape[1], w.shape[0], bias=False)
+    pfn.linear.weight.data = w
+
+
+def widen_checkpoint(src: Path, dst: Path, extra: int) -> None:
+    """Write {"model_state": widened}; optimizer state is dropped so fine-tuning starts a fresh optimizer."""
+    ck = torch.load(src, map_location="cpu")
+    sd = dict(ck.get("model_state", ck))
+    if _PFN_KEY not in sd:
+        raise KeyError(_PFN_KEY)
+    sd[_PFN_KEY] = _widen_weight(sd[_PFN_KEY], extra)
+    torch.save({"model_state": sd}, dst)

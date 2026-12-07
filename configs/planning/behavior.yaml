@@ -1,0 +1,40 @@
+# defaults of BehaviorConfig; gap_rule/t_react to be fixed by P2-E2 (needs X0 task 5, not run yet)
+gap_rule: rss
+t_react: 1.0
+a_brake: 3.0
+d_min: 5.0
+headway: 1.8
+slow_lead_frac: 0.7
+slow_lead_s: 5.0
+dwell:
+  YIELD: 1.0
+  UNPROTECTED_TURN: 1.0
+  CONSTRUCTION_BYPASS: 3.0
+  OVERTAKE: 3.0
+a_accel_max: 2.0
+b_min: 3.0
+b_max: 6.0
+prob_min: 0.15
+t_cross: 2.0
+ego_length: 4.7
+follow_gain: 0.3
+a_comfort: 2.0
+stop_sign_dwell_s: 2.0
+zone_len: 10.0
+a_start: 2.0
+yield_range: 60.0
+yield_margin: 1.0
+turn_margin: 1.5
+done_lat: 0.3
+done_s: 0.5
+overtake_speed: 2.0
+static_speed: 0.5
+trigger_s: 3.0
+trigger_min: 15.0
+return_m: 30.0
+return_gap: 5.0
+v_pass_min: 5.0
+mrm_decel: 3.0
+mrm_mu_frac: 0.7
+tor_scale: 0.8
+bypass_margin_s: 3.0

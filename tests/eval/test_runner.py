@@ -2,15 +2,18 @@ import dataclasses
 
 import numpy as np
 
-from hybrid_av.eval.runner import run_episode
+from hybrid_av.eval.runner import course_error, run_episode
+from hybrid_av.geometry import obb_overlap
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
+from hybrid_av.planning.route import RouteBuilder
 from hybrid_av.rl.expert import ConstantAction
 from hybrid_av.scenarios import make_scenario
-from hybrid_av.sim.base import ScriptedActor
+from hybrid_av.sim.base import Scenario, ScriptedActor
 from hybrid_av.sim.litesim.sim import LiteSim
+from hybrid_av.sim.triggers import ScriptStep, Trigger
 from hybrid_av.stack import AutonomyStack
-from hybrid_av.types import ObjectClass, ObjectState
+from hybrid_av.types import EgoState, ObjectClass, ObjectState
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
 
@@ -28,6 +31,9 @@ def test_run_episode_straight():
     assert ps[0] and not ps[1] and ps[2]
     assert np.isnan(res.trace["delta_meas"]).all() and "h1" not in res.trace
     assert np.isnan(res.trace["obj_dx"]).all()  # no traffic: no nearest object
+    assert (
+        res.trace["actors_xy"].shape[:2] == (len(res.trace["t"]), 0) and res.trace["route_xy"].shape[1] == 2
+    )
 
 
 def test_trace_logs_nearest_object_in_ego_frame():
@@ -61,6 +67,14 @@ def test_episode_ends_on_collision(monkeypatch):
     res = run_episode(LiteSim(VehicleParams(), LongitudinalMap()), sc, st, ConstantAction())
     assert res.infractions["collision_static"] == 1
     assert res.duration < sc.time_limit and res.route_completion < 1.0
+    tr, p = res.trace, VehicleParams()
+    assert tuple(tr["ego_box"]) == (p.length, p.width, p.a + 0.5 - p.length / 2)  # the sim's collision box
+    _, x, y, psi = tr["final_pose"]  # post-step contact pose: the box touches the parked car
+    off = tr["ego_box"][2]
+    box = (x + off * np.cos(psi), y + off * np.sin(psi), psi, p.length, p.width)
+    (ax, ay), yaw, (ln, wd) = tr["final_actors_xy"][0], tr["final_actors_yaw"][0], tr["final_actors_lw"][0]
+    assert obb_overlap(box, (ax, ay, yaw, ln, wd))
+    assert len(tr["t"]) == len(tr["delta"]) == len(tr["actors_xy"])
 
 
 class _ForcedInfo:
@@ -125,3 +139,49 @@ def test_ttc_min_ignores_passing_cross_vehicle():
     st.features = features
     res = run_episode(LiteSim(VehicleParams(), LongitudinalMap()), sc, st, ConstantAction())
     assert res.min_ttc == 10.0  # lead_ttc, absent
+
+
+def test_actor_columns_one_per_distinct_car():
+    from hybrid_av.eval.runner import _actor_columns
+    from hybrid_av.sim.litesim.actors import ActorManager
+
+    sc = make_scenario("merge_deadlock", 0)
+    m = ActorManager(sc, sc.route, np.random.default_rng(0))
+    ego = EgoState(0, 0, 0, 0, 0, 0, 0)
+    frames, cars = [], set()
+    for k in range(1200):
+        frames.append(list(m.step(k * 0.05, 0.05, ego, 0.0)))
+        cars |= {
+            (i, n) for i, lane in enumerate(m._cross) for _, n in lane["spawns"]
+        }  # (lane, spawn #) = one car
+    assert _actor_columns(frames)["actors_xy"].shape[1] == len({o.id for f in frames for o in f}) == len(cars)
+
+
+def test_course_error_is_zero_on_a_curve_with_sideslip_while_body_heading_is_not():
+    from types import SimpleNamespace
+
+    s = np.linspace(0.0, 100.0, 201)
+    route = SimpleNamespace(s=s, psi=s / 50.0)  # constant-radius left curve, R = 50 m
+    beta = 0.05  # sideslip: direction of travel is the tangent, body points beta to the right
+    ego = SimpleNamespace(psi=40.0 / 50.0 - beta, vx=10.0 * np.cos(beta), vy=10.0 * np.sin(beta))
+    assert abs(course_error(ego, route, 40.0)) < 1e-9
+    assert abs(ego.psi - 40.0 / 50.0) > 0.04
+
+
+def test_trace_has_every_actor():
+    car, ped = ObjectClass.CAR, ObjectClass.PEDESTRIAN
+    actors = (
+        ScriptedActor(1, car, "lead", {"s0": 40.0, "v_cruise": 8.0, "brake_t": -1.0, "brake_to": 0.0, "brake_decel": 1.0}),
+        ScriptedActor(2, car, "parked", {"s": 50.0, "lateral": 3.0, "length": 4.5, "width": 2.0}),
+        ScriptedActor(3, ped, "pedestrian_crossing", {"s": 60.0, "speed": 1.0, "side": 1.0},
+                      (ScriptStep(Trigger("time", 99.0), "walk", {}),)),
+    )  # fmt: skip
+    sc = Scenario("t", 0, RouteBuilder.straight(400, 13.89), None, (), 1.0, actors, (), (), 6.0, 8.0)
+    tr = run_episode(LiteSim(VehicleParams(), LongitudinalMap()), sc, _stack(), ConstantAction()).trace
+    n = len(tr["t"])
+    for i in (1, 2, 3):
+        for f in ("x", "y", "yaw", "vx", "vy", "length", "width"):
+            assert tr[f"act{i}_{f}"].shape == (n,) and np.isfinite(tr[f"act{i}_{f}"]).all()
+    assert list(tr["occluder_ids"]) == [2] and list(tr["fv_ids"]) == [1, 3]
+    fv = dict(zip(tr["fv_ids"], tr["fv_t"], strict=True))
+    assert fv[1] == 0.0 and fv[3] > 1.0  # the pedestrian stays hidden behind the parked car for a while

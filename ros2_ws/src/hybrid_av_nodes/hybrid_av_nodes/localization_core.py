@@ -20,6 +20,9 @@ class LocalizationCore:
             maxlen=200
         )  # recent (t, GT), same sim clock as odom
         self._align: tuple[float, float, float] | None = None  # map -> odom (x, y, yaw)
+        self._pending: tuple[float, float, float, float] | None = (
+            None  # first odom (t, x, y, yaw) awaiting its GT
+        )
         self._vx = self._vy = self._r = 0.0
 
     def on_ground_truth(self, t: float, ego: EgoState) -> None:
@@ -36,8 +39,7 @@ class LocalizationCore:
         return self._align if self._align is not None else (0.0, 0.0, 0.0)
 
     def _gt_at(self, t: float) -> EgoState:
-        # KISS publishes its first pose after the car has moved: anchor on GT at the odom stamp, not the first GT.
-        # shortcut: outside the buffered range the nearest sample is used (no extrapolation).
+        # Interpolated GT at t; only called for t within the buffered range, or before its oldest sample (nearest).
         h = self._hist
         if t <= h[0][0]:
             return h[0][1]
@@ -51,12 +53,15 @@ class LocalizationCore:
 
     def on_odom(self, t: float, x: float, y: float, yaw: float) -> EgoState | None:
         if self._align is None:
-            if not self._hist:
-                return None
-            g = self._gt_at(t)
-            dyaw = g.psi - yaw
+            if self._pending is None:
+                self._pending = (t, x, y, yaw)
+            pt, px, py, pyaw = self._pending
+            if not self._hist or self._hist[-1][0] < pt:
+                return None  # wait for GT at or after the first odom stamp (receive order is not stamp order)
+            g = self._gt_at(pt)
+            dyaw = math.atan2(math.sin(g.psi - pyaw), math.cos(g.psi - pyaw))
             c, s = math.cos(dyaw), math.sin(dyaw)
-            self._align = (g.x - (c * x - s * y), g.y - (s * x + c * y), dyaw)
+            self._align = (g.x - (c * px - s * py), g.y - (s * px + c * py), dyaw)
         ax, ay, ayaw = self._align
         c, s = math.cos(ayaw), math.sin(ayaw)
         ego = EgoState(t=t, x=ax + c * x - s * y, y=ay + s * x + c * y, psi=yaw + ayaw,

@@ -50,3 +50,18 @@ def test_improves_over_random(tmp_path):
     train_ppo([lambda: _env(overrides={"traffic": False})] * 4, _cfg(total_steps=200_000), tmp_path)
     log = np.genfromtxt(tmp_path / "train_log.csv", delimiter=",", names=True)
     assert log["ep_return_mean"][-1] > log["ep_return_mean"][0]
+
+
+def test_envs_closed_when_training_crashes(tmp_path):
+    closed = []
+
+    def make():
+        env = _env()
+        real_close = env.close
+        env.step = lambda a: (_ for _ in ()).throw(RuntimeError("boom"))
+        env.close = lambda: (closed.append(1), real_close())
+        return env
+
+    with pytest.raises(RuntimeError, match="boom"):
+        train_ppo([make], _cfg(), tmp_path)
+    assert closed

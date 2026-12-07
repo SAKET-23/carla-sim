@@ -25,11 +25,11 @@ RELIABLE = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=10)
 @launch_testing.markers.keep_alive
 def generate_test_description():
     gt = launch_ros.actions.Node(
-        package="hybrid_av_nodes", executable="localization_node", name="loc_gt",
+        package="hybrid_av_nodes", executable="localization_node", name="localization_node", namespace="gt",
         parameters=[{"mode": "ground_truth"}], output="screen",
     )  # fmt: skip
     perc = launch_ros.actions.Node(
-        package="hybrid_av_nodes", executable="localization_node", name="loc_perc",
+        package="hybrid_av_nodes", executable="localization_node", name="localization_node", namespace="perc",
         parameters=[{"mode": "perception"}], remappings=[("/tf", "/tf_perception")], output="screen",
     )  # fmt: skip
     return launch.LaunchDescription([gt, perc, launch_testing.actions.ReadyToTest()])
@@ -85,7 +85,7 @@ class TestLocalizationNode(unittest.TestCase):
         kiss_pub.publish(odom(1, 0.0, 0.0, 0.0))
         self.spin_until(n, lambda: len(ego) >= 1)
         kiss_pub.publish(odom(2, 1.0, 0.0, 0.0))
-        self.spin_until(n, lambda: len(ego) >= 2)
+        self.spin_until(n, lambda: any(e.header.stamp.sec == 2 for e in ego))
         n.destroy_node()
         # ground_truth mode: identity map -> odom, GT pose as odom -> base_link
         m2o = next(t for t in tf if t.child_frame_id == "odom")
@@ -93,7 +93,8 @@ class TestLocalizationNode(unittest.TestCase):
         o2b = next(t for t in tf if t.child_frame_id == "base_link")
         assert (o2b.transform.translation.x, o2b.transform.translation.y) == (100.0, 50.0)
         # perception mode: aligned ego state in map, constant map -> odom
-        e = ego[-1]
+        assert any(e.header.stamp.sec == 1 for e in ego)  # ground_truth mode republishes the GT pose too
+        e = next(e for e in ego if e.header.stamp.sec == 2)
         assert e.header.stamp.sec == 2 and e.header.frame_id == "map" and e.child_frame_id == "base_link"
         assert (e.pose.pose.position.x, e.pose.pose.position.y) == pytest.approx((100.0, 51.0))
         assert (e.twist.twist.linear.x, e.twist.twist.angular.z) == pytest.approx((10.0, 0.02))

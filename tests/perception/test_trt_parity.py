@@ -19,6 +19,7 @@ pytest.importorskip("tensorrt")
 pytestmark = pytest.mark.gpu
 
 from hybrid_av.geometry import iou_3d
+from hybrid_av.perception.trt_common import engine_path
 
 CFGS = Path(__file__).resolve().parents[2] / "configs/perception"
 SEG = Path(os.environ.get("SEG_DATA", "/workspace/datasets/seg"))
@@ -30,6 +31,8 @@ N_FRAMES, N_RUNS = 100, 500
 def _cfg(name: str) -> dict:
     cfg = yaml.safe_load((CFGS / name).read_text())
     for k in ("checkpoint", "weights", "engine"):
+        if k == "engine" and k in cfg:
+            cfg[k] = str(engine_path(cfg))
         if k in cfg and not Path(cfg[k]).exists():
             pytest.skip(f"{cfg[k]} missing")
     return cfg
@@ -73,14 +76,13 @@ def test_segmentation_trt_matches_torch():
     _record("segmentation", {"agreement": float(np.mean(agree)), **_latency(trt, first)})
 
 
-def test_detection_trt_matches_torch():
+def _detection_parity(cfg: dict, root: Path, key: str) -> None:
     from hybrid_av.perception import detection_torch, detection_trt
 
-    cfg = _cfg("detection3d.yaml")
     ref, trt = detection_torch.build(cfg), detection_trt.build(cfg)
     ious, dscore, n_ref, first = [], [], 0, None
-    for i in _ids(DET):
-        pts = np.load(DET / "points" / f"{i}.npy")
+    for i in _ids(root):
+        pts = np.load(root / "points" / f"{i}.npy")
         first = pts if first is None else first
         a, b = ref(pts), trt(pts)
         n_ref += len(a)
@@ -88,13 +90,34 @@ def test_detection_trt_matches_torch():
             same = [(iou_3d(box, o), o) for o in b if o.cls == box.cls]
             if same:
                 iou, o = max(same, key=lambda t: t[0])
-                ious.append(iou)
-                dscore.append(abs(box.score - o.score))
+                if iou >= 0.5:  # a box under the score cutoff in one engine must not pair with an unrelated box
+                    ious.append(iou)
+                    dscore.append((abs(box.score - o.score), i, box.score, o.score, iou))
     assert ious, "TensorRT detector found nothing torch found"
     assert len(ious) / n_ref >= 0.95, f"matched {len(ious)} of {n_ref} torch boxes"
     assert np.mean(ious) >= 0.95, f"mean matched IoU {np.mean(ious):.3f}"
-    assert max(dscore) < 0.05, f"max score diff {max(dscore):.3f}"
+    worst = max(dscore)
+    assert worst[0] < 0.05, f"max score diff {worst[0]:.3f} (frame {worst[1]}, torch {worst[2]:.3f}, trt {worst[3]:.3f}, IoU {worst[4]:.3f})"
     _record(
-        "detection",
-        {"mean_iou": float(np.mean(ious)), "max_score_diff": float(max(dscore)), **_latency(trt, first)},
+        key,
+        {"mean_iou": float(np.mean(ious)), "max_score_diff": float(worst[0]), **_latency(trt, first)},
+    )
+
+
+def test_detection_trt_matches_torch():
+    _detection_parity(_cfg("detection3d.yaml"), DET, "detection")
+
+
+def test_detection_trt_matches_torch_painted_width(extra_channels: int = 9):
+    """The 19-channel (10 + 9 paint) engine against the widened torch checkpoint, on the painted root."""
+    ckpt = Path(os.environ.get("PAINTED_CKPT", "/workspace/models/checkpoints/pointpillars_painted.pth"))
+    if not ckpt.exists():
+        pytest.skip(f"{ckpt} missing")
+    cfg = _cfg("detection3d.yaml")
+    cfg["pillars"] = {**cfg["pillars"], "extra_channels": extra_channels}
+    cfg["checkpoint"] = str(ckpt)
+    for k in ("onnx", "engine"):
+        cfg[k] = cfg[k].replace("pointpillars.", "pointpillars_painted.")
+    _detection_parity(
+        cfg, Path(os.environ.get("DET_PAINTED_DATA", "/workspace/datasets/det_scores")), "detection_painted"
     )

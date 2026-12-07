@@ -4,7 +4,7 @@ from PIL import Image
 
 from hybrid_av.perception.base import Box3D
 from hybrid_av.perception.classes import CARLA_TAG_TO_TRAIN
-from hybrid_av.perception.datasets.carla_kitti_writer import DetectionWriter, read_labels
+from hybrid_av.perception.datasets.carla_kitti_writer import DetectionWriter, FrameExtras, read_labels
 from hybrid_av.perception.datasets.carla_seg_writer import SegWriter
 from hybrid_av.types import ObjectClass
 
@@ -71,3 +71,40 @@ def test_split_appends_without_duplicates(tmp_path):
     w.write_split("train", [0, 1])
     w.write_split("train", [1, 2])
     assert (tmp_path / "ImageSets/train.txt").read_text().split() == ["000000", "000001", "000002"]
+
+
+def _extras(h=6, w=8):
+    return FrameExtras(
+        left_rgb=np.full((h, w, 3), 7, np.uint8),
+        right_rgb=np.full((h, w, 3), 9, np.uint8),
+        depth=np.linspace(0.0, 80.0, h * w, dtype=np.float32).reshape(h, w),
+        instance=np.arange(h * w, dtype=np.uint16).reshape(h, w) + 300,
+        semantic=np.full((h, w), 2, np.uint8),
+        calib={
+            "K": np.eye(3), "T_cam_base": np.eye(4), "baseline": 0.54, "rig_hash": "abc",
+            "weather": {"fog_density": 0.0}, "speeds": {5: 1.5},
+        },
+    )  # fmt: skip
+
+
+def test_write_frame_extras_layout(tmp_path):
+    import json
+
+    ex = _extras()
+    DetectionWriter(tmp_path).write_frame(3, np.ones((2, 4), np.float32), [], ex)
+    for rel in ("images/left/000003.png", "images/right/000003.jpg", "depth/000003.npy",
+                "instance/000003.png", "semantic/000003.png", "calib/000003.json"):  # fmt: skip
+        assert (tmp_path / rel).exists(), rel
+    assert np.array_equal(np.array(Image.open(tmp_path / "images/left/000003.png")), ex.left_rgb)
+    np.testing.assert_allclose(np.load(tmp_path / "depth/000003.npy"), ex.depth, rtol=1e-3, atol=0.05)
+    assert np.load(tmp_path / "depth/000003.npy").dtype == np.float16
+    assert np.array_equal(np.array(Image.open(tmp_path / "instance/000003.png")), ex.instance)
+    assert np.array_equal(np.array(Image.open(tmp_path / "semantic/000003.png")), ex.semantic)
+    calib = json.loads((tmp_path / "calib/000003.json").read_text())
+    assert set(calib) == {"K", "T_cam_base", "baseline", "rig_hash", "weather", "speeds"}
+    assert calib["T_cam_base"][3] == [0, 0, 0, 1]
+
+
+def test_write_frame_without_extras_unchanged(tmp_path):
+    DetectionWriter(tmp_path).write_frame(0, np.ones((2, 4), np.float32), [])
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["ImageSets", "labels", "points"]

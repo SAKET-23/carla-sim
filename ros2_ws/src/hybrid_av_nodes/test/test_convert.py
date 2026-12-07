@@ -1,10 +1,12 @@
 import math
+from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
 from hybrid_av_nodes import convert as C
 from msgns import field, odometry, pointcloud2, track, track_array, traffic_context
 
+from hybrid_av.perception.base import Box3D
 from hybrid_av.types import (
     EgoState,
     ObjectClass,
@@ -97,3 +99,66 @@ def test_radar_and_detection_conversions():
     (back,) = C.boxes_from_detection_array(m)
     assert back == pytest.approx(box) or (back.cls, back.score, back.length) == (ObjectClass.CAR, 0.75, 4.5)
     assert back.yaw == pytest.approx(0.4, abs=1e-12)
+
+
+def test_votes_roundtrip_through_detection_array():
+    xyz = lambda: NS(x=0.0, y=0.0, z=0.0)
+    det = lambda: NS(
+        bbox=NS(center=NS(position=xyz(), orientation=NS(x=0.0, y=0.0, z=0.0, w=1.0)), size=xyz()),
+        results=[NS(hypothesis=NS(class_id="", score=0.0))],
+    )
+    box = Box3D(1.0, 2.0, 0.5, 4.5, 1.9, 1.5, 0.4, ObjectClass.CAR, 0.75)
+    votes = [np.array([0.25, 0.5, np.nan], np.float32)]
+    m = NS(detections=[])
+    C.fill_detection_array(m, [box], det, votes)
+    got = C.votes_from_detection_array(m)
+    np.testing.assert_array_equal(got[0], votes[0])
+    assert (
+        m.detections[0].results[0].hypothesis.class_id == "CAR" and len(C.boxes_from_detection_array(m)) == 1
+    )
+    C.fill_detection_array(m, [box], det)
+    assert C.votes_from_detection_array(m) is None
+
+
+def test_fill_pointcloud2_structured_fields():
+    from hybrid_av.sensors.lidar_fields import LIDAR_DTYPE
+
+    rec = np.zeros(5, LIDAR_DTYPE)
+    rec["x"], rec["ring"], rec["time"] = np.arange(5), np.arange(5), 0.005
+    m = pointcloud2()
+    C.fill_pointcloud2_structured(m, rec, field)
+    assert [f.name for f in m.fields] == ["x", "y", "z", "intensity", "ring", "time"]
+    assert [f.datatype for f in m.fields] == [7, 7, 7, 7, 4, 7]
+    assert m.point_step == 24 and m.width == 5
+    out = C._cloud(m)
+    np.testing.assert_array_equal(out["ring"], rec["ring"])
+    np.testing.assert_array_equal(
+        C.xyzi_from_pointcloud2(m), np.column_stack([rec[k] for k in ("x", "y", "z", "intensity")])
+    )
+
+
+def test_lidar_pointcloud2_layout_read_by_read_points():
+    pytest.importorskip("sensor_msgs_py")
+    from sensor_msgs.msg import PointCloud2, PointField
+    from sensor_msgs_py.point_cloud2 import read_points
+
+    from hybrid_av.sensors.lidar_fields import LIDAR_DTYPE
+
+    n = 6
+    rec = np.zeros(n, LIDAR_DTYPE)
+    rec["x"], rec["y"], rec["z"] = np.arange(n) + 1.5, -np.arange(n) - 2.25, np.arange(n) * 0.5 + 3.0
+    rec["intensity"] = np.arange(n) * 0.125 + 0.25
+    rec["ring"] = [1, 63, 256, 300, 1000, 65535]
+    rec["time"] = np.arange(n) * 0.015625 + 0.0078125
+    m = PointCloud2()
+    C.fill_pointcloud2_structured(m, rec, PointField)
+    names = ("x", "y", "z", "intensity", "ring", "time")
+    out = read_points(m, field_names=names)
+    for k in names:
+        np.testing.assert_array_equal(out[k], rec[k])
+    assert m.is_dense is True and m.is_bigendian is False
+    assert (m.height, m.width, m.point_step, m.row_step) == (1, 6, 24, 144)
+    assert [(f.name, f.offset, f.datatype, f.count) for f in m.fields] == [
+        ("x", 0, 7, 1), ("y", 4, 7, 1), ("z", 8, 7, 1),
+        ("intensity", 12, 7, 1), ("ring", 16, 4, 1), ("time", 20, 7, 1),
+    ]  # fmt: skip

@@ -85,9 +85,14 @@ def timeout(t: float, limit: float) -> bool:
     return t >= limit
 
 
-def off_road_lateral(lateral: float, lane_width: float) -> bool:
-    """Beyond the adjacent lane (the lateral half of the off-road rule)."""
-    return abs(lateral) > 1.5 * lane_width
+def off_road_lateral(
+    lateral: float, lane_width: float, vehicle_width: float, n_left: int = 0, n_right: int = 0
+) -> bool:
+    """The whole car is outside the road: n_left/n_right extra lanes widen it (the lateral half of the rule)."""
+    return (
+        lateral > (n_left + 0.5) * lane_width + vehicle_width / 2
+        or lateral < -(n_right + 0.5) * lane_width - vehicle_width / 2
+    )
 
 
 def route_completed(progress_s: float, route_length: float) -> bool:
@@ -98,16 +103,29 @@ def near_red_light(gap: float) -> bool:
     return 0.0 <= gap <= _RED_NEAR
 
 
+def ego_box_offset(p: VehicleParams) -> float:
+    """Collision-box centre relative to the CG along the heading (negative: behind it)."""
+    return p.a + _BUMPER_MARGIN - p.length / 2
+
+
 def surface_roughness(sc: Scenario, route_s: float) -> float:
     """Surface-condition index: wet within 30 m before a low-mu zone and inside it."""
     wet = any(z.mu < 0.6 and z.s_start - 30.0 <= route_s <= z.s_end for z in sc.friction_zones)
     return WET_ROUGHNESS if wet else sc.base_roughness
 
 
+def wetness(sc: Scenario, route_s: float) -> float:
+    """Weather cue the camera cue stands in for: 1 on a wet road (base mu or a low-mu zone, seen 30 m ahead), else 0."""
+    wet = sc.base_mu < 0.6 or any(
+        z.mu < 0.6 and z.s_start - 30.0 <= route_s <= z.s_end for z in sc.friction_zones
+    )
+    return 1.0 if wet else 0.0
+
+
 class RuleChecker:
     def __init__(self, scenario: Scenario, route: Route, params: VehicleParams) -> None:
         self.sc, self.route, self.p = scenario, route, params
-        self._parked = {a.id for a in scenario.actors if a.kind == "parked"}
+        self._parked = {a.id for a in scenario.actors if a.kind in ("parked", "static_obstacle")}
         self.reset()
 
     def reset(self) -> None:
@@ -121,7 +139,7 @@ class RuleChecker:
 
     def _collision(self, ego: EgoState, objects: Sequence[ObjectState]) -> str:
         p = self.p
-        off = p.a + _BUMPER_MARGIN - p.length / 2  # box centre relative to the CG
+        off = ego_box_offset(p)
         box = (ego.x + off * math.cos(ego.psi), ego.y + off * math.sin(ego.psi), ego.psi, p.length, p.width)
         found = set()
         for o in objects:
@@ -154,7 +172,7 @@ class RuleChecker:
             collision=self._collision(ego, objects),
             red_light_violation=red_violation,
             stop_sign_violation=stop_violation,
-            off_road=off_road_lateral(lateral, lw),
+            off_road=off_road_lateral(lateral, lw, self.p.width, *self.sc.lanes),
             route_s=route_s,
             route_completed=route_completed(route_s, self.route.length),
             route_deviation=deviation(lateral),

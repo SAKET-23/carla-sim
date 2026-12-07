@@ -1,0 +1,55 @@
+{
+ "data": "(b) LiteSim lidar2d, planar rays at 0.7 m; (a) random and street rays for the polar-vs-exact IoU",
+ "checks": [
+  {
+   "name": "ghost share of swept cells 1 s after a box crossing at 5 m/s",
+   "value": "0.00 % of 160 ghost-prone cells",
+   "bar": "< 2 %",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "ghost share of swept cells 1 s after a box crossing at 10 m/s",
+   "value": "0.00 % of 160 ghost-prone cells",
+   "bar": "< 2 %",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "ghost share of swept cells 1 s after a box crossing at 15 m/s",
+   "value": "0.00 % of 160 ghost-prone cells",
+   "bar": "< 2 %",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "polar vs exact DDA free-space IoU, random rays",
+   "value": "0.922",
+   "bar": ">= 0.9",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "polar vs exact DDA free-space IoU, street scene (720 az x 16 rings)",
+   "value": "0.970",
+   "bar": ">= 0.9",
+   "outcome": "PASSED",
+   "note": ""
+  },
+  {
+   "name": "0.2 m pole cell occupied after every scan that hits it",
+   "value": "60 of 60 scans (occupied after 60 of 60 scans overall)",
+   "bar": "all hit scans",
+   "outcome": "PASSED",
+   "note": "survival bar is ours (test_thin_pole_survives_polar_carving)"
+  }
+ ],
+ "skipped": [
+  "skipped: (c) SemanticKITTI moving-object labels: no velodyne scans or labels on this Mac (~/data has poses only)"
+ ],
+ "media": "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x3-tracking-mapping/runs/videos/x3_a23/M1-E2",
+ "exp": "M1-E2",
+ "title": "Ghosts behind moving objects, polar vs exact free space",
+ "bar": "ghosts < 2 % of swept cells after 1 s; polar vs exact IoU >= 0.9",
+ "verdict": "pass"
+}
