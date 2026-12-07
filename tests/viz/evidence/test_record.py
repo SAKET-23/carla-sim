@@ -90,3 +90,19 @@ def test_disk_guard_prints_and_refuses(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit, match="under 20 GB"):
         check_disk(tmp_path, 6e9)
     check_disk(tmp_path, 4e9)
+
+
+def test_layouts_flag_renders_videos(tmp_path, monkeypatch):
+    import shutil
+
+    if not (shutil.which("ffmpeg") or Path("/opt/homebrew/bin/ffmpeg").exists()):
+        pytest.skip("no ffmpeg")
+    mod, ev = _load(), tmp_path / "ev"
+    argv = ["run_scenario.py", "--seed", "0", "--ticks", "12", "--evidence", str(ev), "--layouts", "L1,L5"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--out", str(tmp_path / "runs")])
+    mod.main()
+    assert (
+        (ev / "video/L1.mp4").is_file()
+        and (ev / "video/L5.mp4").is_file()
+        and (ev / "frames/L5_end.png").is_file()
+    )

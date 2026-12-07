@@ -141,9 +141,10 @@ class PackWriter:
             "missing": [s for s in EXPECTED if s not in self._streams],
         }  # fmt: skip
         (self.root / "manifest.json").write_text(json.dumps(m, indent=2))
+        col = lambda c: np.array([r.get(c, np.nan) for r in rows], float)
         (self.root / "metrics.json").write_text(
             json.dumps(
-                {"summary": summarize(rows, bars or {}), "bars": bars or {}, **(extra or {})}, indent=2
+                {"summary": summarize(col, n, bars or {}), "bars": bars or {}, **(extra or {})}, indent=2
             )
         )
 
@@ -179,6 +180,13 @@ class Pack:
 
     def metric(self, name: str) -> np.ndarray:
         return self._cols[name]
+
+    def summary(self, tick: int) -> dict:
+        """metrics.json's summary computed over ticks 0..tick (the running numbers drawn on screen)."""
+        from hybrid_av.viz.evidence.tickmetrics import summarize
+
+        nan = np.full(len(self.frames), np.nan)
+        return summarize(lambda c: self._cols.get(c, nan)[: tick + 1], tick + 1, self.manifest["bars"])
 
     def at(self, name: str, tick: int) -> float:
         """The metric for `tick` (NaN when the column is absent)."""

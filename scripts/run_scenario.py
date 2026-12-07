@@ -6,6 +6,7 @@ import json
 import math
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -35,6 +36,7 @@ from hybrid_av.vehicle.params import VehicleParams
 from hybrid_av.viz.evidence.record import EvidenceRecorder, check_disk, file_hashes
 
 _ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # render_evidence, make_video
 ROUTES = _ROOT / "configs/scenarios/carla_routes.yaml"
 RIG = _ROOT / "configs/sensors/carla_rig.yaml"
 
@@ -150,6 +152,9 @@ def main() -> None:
     ap.add_argument(
         "--safety", action="store_true", help="stack with the fallback chain and AEB (records the supervisor)"
     )
+    ap.add_argument(
+        "--layouts", default="", help="--evidence: render these layouts after the run, e.g. L1,L5,L6"
+    )
     a = ap.parse_args()
     views = a.record_views.split(",")
     if a.record and a.backend != "carla":
@@ -259,6 +264,10 @@ def main() -> None:
             extra={"episode": meta},
         )  # fmt: skip
         print(f"evidence pack -> {a.evidence}")
+        for layout in filter(None, a.layouts.split(",")):
+            from render_evidence import render  # scripts/ is on sys.path when run as a script
+
+            render(a.evidence, layout, a.evidence / "video" / f"{layout}.mp4")
     if a.record:  # make the record dir self-contained for make_video.py
         for name in ("trace.npz", "metrics.json"):
             shutil.copy(d / name, a.record / name)

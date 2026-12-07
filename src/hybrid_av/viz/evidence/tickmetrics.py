@@ -51,9 +51,10 @@ def _nanmin(a: np.ndarray) -> float:
     return float(np.min(a[np.isfinite(a)])) if np.isfinite(a).any() else float("nan")
 
 
-def summarize(rows: list[dict], bars: dict) -> dict:
-    col = lambda c: np.array([r.get(c, np.nan) for r in rows], float)
-    out: dict = {"ticks": len(rows)}
+def summarize(col, n: int, bars: dict) -> dict:
+    """Summary of the first `n` ticks; `col(name)` gives that metric column (NaN array if absent). Same code for
+    metrics.json (all ticks) and the running numbers the compositor draws (ticks so far)."""
+    out: dict = {"ticks": n}
     if np.isfinite(col("cross_track")).any():
         out.update(
             cross_track_rmse=cross_track_rmse(col("cross_track")), heading_rmse_deg=heading_rmse_deg(col("heading_err")),
