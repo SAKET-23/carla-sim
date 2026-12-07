@@ -7,6 +7,9 @@ select_det_thresholds.py on a validation set) else --score for every class; they
 Scans are (N,4) base_link x y z intensity, the frame the detector was trained on (gen_detection_dataset.lidar_in_base).
 Writes outputs/det_NNNN.npz ("detections@tick" = (D,9) x y z l w h yaw score cls, cls = CLASSES index) and updates
 manifest.json, metrics_per_tick.csv (tp/fp/fn, overall and per class) and metrics.json (tp/fp/fn, ap_r40_<class>).
+GT boxes with fewer LiDAR points than their class MIN_POINTS (hybrid_av.perception.visibility, the dataset label
+rule) are DontCare: not FN, and a detection matched to one is neither TP nor FP nor in AP. Per tick gt_visible and
+gt_hidden are recorded (CSV), their sums in metrics.json.
 Matching is greedy by score on BEV IoU >= 0.5 (Car) / 0.25 (Pedestrian, Cyclist), within 50 m. Trucks are GT Cars
 (the detector trains them as Car).
 """
@@ -23,6 +26,7 @@ import yaml
 from hybrid_av.eval.detection_ap import average_precision_r40
 from hybrid_av.geometry import iou_bev
 from hybrid_av.perception.base import Box3D
+from hybrid_av.perception.visibility import actors_visible
 from hybrid_av.types import ObjectClass as OC
 from hybrid_av.viz.evidence.metrics import CLASSES
 from hybrid_av.viz.evidence.pack import SHARD, Pack
@@ -42,10 +46,13 @@ def _flat(b: Box3D) -> Box3D:
 
 
 def _gt_boxes(actors: np.ndarray) -> list[Box3D]:
-    return [_flat(Box3D(*a[2:9], _OC[int(a[1])], 1.0)) for a in actors if np.hypot(a[2], a[3]) <= RANGE_M]
+    return [_flat(Box3D(*a[2:9], _OC[int(a[1])], 1.0)) for a in actors]
 
 
-def _counts(gt: list[Box3D], dets: list[Box3D]) -> dict[str, int]:
+def _counts(gt: list[Box3D], dets: list[Box3D], hidden: list[bool] | None = None) -> tuple[dict, list[Box3D]]:
+    """Counts and the detections that are not DontCare (matched to a hidden GT box)."""
+    hidden = hidden or [False] * len(gt)
+    kept = []
     out = {f"{k}_{c}": 0 for k in ("tp", "fp", "fn") for c in CLASSES}
     free = [True] * len(gt)
     for d in sorted(dets, key=lambda b: -b.score):
@@ -54,12 +61,15 @@ def _counts(gt: list[Box3D], dets: list[Box3D]) -> dict[str, int]:
         hit = i >= 0 and ious[i] >= _THR[d.cls]
         if hit:
             free[i] = False
+            if hidden[i]:
+                continue
+        kept.append(d)
         out[("tp" if hit else "fp") + "_" + CLASSES[_IDX[d.cls]]] += 1
-    for g, f in zip(gt, free, strict=True):
-        out["fn_" + CLASSES[_IDX[g.cls]]] += f
+    for g, f, h in zip(gt, free, hidden, strict=True):
+        out["fn_" + CLASSES[_IDX[g.cls]]] += f and not h
     for k in ("tp", "fp", "fn"):
         out[k] = sum(out[f"{k}_{c}"] for c in CLASSES)
-    return out
+    return out, kept
 
 
 def run(pack_dir: Path, detector, score: float = 0.3, thresholds: dict | None = None) -> dict:
@@ -76,9 +86,11 @@ def run(pack_dir: Path, detector, score: float = 0.3, thresholds: dict | None = 
             for d in detector(pts.astype(np.float32))
             if d.score >= thr[CLASSES[_IDX[d.cls]]] and np.hypot(d.x, d.y) <= RANGE_M
         ]
-        gt = _gt_boxes(actors)
-        all_gt.append(gt), all_det.append([_flat(d) for d in dets])
-        cols[tick] = _counts(gt, [_flat(d) for d in dets])
+        near = actors[np.hypot(actors[:, 2], actors[:, 3]) <= RANGE_M]
+        gt, vis = _gt_boxes(near), actors_visible(pts, near)
+        cols[tick], kept = _counts(gt, [_flat(d) for d in dets], list(~vis))
+        cols[tick].update(gt_visible=int(vis.sum()), gt_hidden=int((~vis).sum()))
+        all_gt.append([g for g, v in zip(gt, vis, strict=True) if v]), all_det.append(kept)
         shards.setdefault(tick // SHARD, {})[f"detections@{tick}"] = np.array(
             [[d.x, d.y, d.z, d.length, d.width, d.height, d.yaw, d.score, _IDX[d.cls]] for d in dets], float
         ).reshape(-1, 9)
@@ -117,6 +129,7 @@ def _update(pack_dir: Path, cols: dict, ap: dict, thr: dict) -> None:
         lambda c: pack._cols.get(c, np.full(len(pack.frames), np.nan)), len(pack.frames), m["bars"]
     )
     mj["summary"].update({k: new[k] for k in ("tp", "fp", "fn")}, **ap)
+    mj["summary"].update({k: sum(r[k] for r in cols.values()) for k in ("gt_visible", "gt_hidden")})
     mj["det_thresholds"] = thr
     (pack_dir / "metrics.json").write_text(json.dumps(mj, indent=2))
 
