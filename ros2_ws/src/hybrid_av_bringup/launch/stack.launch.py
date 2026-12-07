@@ -41,6 +41,9 @@ ARGS = {  # name -> default; empty string means "not set"
     "paint": "none",  # none | onehot | scores | oracle: PointPainting in detection_node
     "supervisor": "off",  # off | l3 | l4: the ODD supervisor node
     "controller": "ltv",  # ltv | nmpc: the acados NMPC needs the nmpc extra and ACADOS_SOURCE_DIR
+    "planner": "route",  # route | frenet: frenet starts planner_node and mpc_node follows /planning/local_trajectory
+    "goal": "route",  # route | x,y: planner_node's goal (frenet only); route: wait for the SetGoal service
+    "lane_graph": "",  # frenet only: LaneGraph json for planner_node
     "safety": "off",  # off | on: fallback chain and AEB in mpc_node, watchdog_node, bridge late-command stop; on when supervisor != off
 }
 
@@ -72,11 +75,12 @@ def _truthy(v: str) -> bool:
     return v.lower() in ("1", "true", "yes", "on")
 
 
-def _watched(perception: bool, fused: bool) -> list[str]:
+def _watched(perception: bool, fused: bool, planner: bool = False) -> list[str]:
     """The watchdog.yaml nodes this launch starts (the config keeps their deadlines)."""
     return [
         "fusion_localization_node" if fused else "localization_node",
         "mpc_node",
+        *(["planner_node"] if planner else []),
         *(["detection_node", "tracker_node"] if perception else []),
     ]
 
@@ -94,6 +98,9 @@ def _nodes(context):
     if a["safety"] not in ("off", "on"):
         raise RuntimeError(f"safety must be off or on, got {a['safety']!r}")
     safety = a["safety"] == "on" or a["supervisor"] != "off"
+    if a["planner"] not in ("route", "frenet"):
+        raise RuntimeError(f"planner must be route or frenet, got {a['planner']!r}")
+    frenet = a["planner"] == "frenet"
     if a["filter"] not in ("cv", "imm"):
         raise RuntimeError(f"filter must be cv or imm, got {a['filter']!r}")
     if a["mapping"] not in ("off", "local", "local+fleet"):
@@ -136,11 +143,14 @@ def _nodes(context):
         node("hybrid_av_bringup", "static_tf", rig=rig),
         node("hybrid_av_nodes", "policy_node", policy=a["policy"]),
         node("hybrid_av_nodes", "mpc_node", mode=a["mode"], peer_wait_s=30.0, controller=a["controller"],
-             safety="on" if safety else "off"),
+             safety="on" if safety else "off", planner=a["planner"]),
     ]  # fmt: skip
+    if frenet:
+        actions.append(node("hybrid_av_nodes", "planner_node", mode=a["mode"], lane_graph=a["lane_graph"],
+                            goal="" if a["goal"] == "route" else a["goal"]))  # fmt: skip
     if safety:  # watch only what this launch starts: absent nodes would read DEAD (and can trigger an MRM)
         actions.append(
-            node("hybrid_av_nodes", "watchdog_node", watch=",".join(_watched(perception, fused)))
+            node("hybrid_av_nodes", "watchdog_node", watch=",".join(_watched(perception, fused, frenet)))
         )
     if fused:  # publishes /localization/ego_state and the TF itself
         actions.append(node("hybrid_av_nodes", "fusion_localization_node"))

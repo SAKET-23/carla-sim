@@ -108,3 +108,14 @@ def test_watchdog_watches_only_launched_nodes():
     assert mod._watched(True, False) == ["localization_node", "mpc_node", "detection_node", "tracker_node"]
     assert mod._watched(True, True)[0] == "fusion_localization_node"
 
+
+def test_launch_planner_args_default_route_and_frenet_starts_planner_node():
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.ARGS["planner"] == "route" and mod.ARGS["goal"] == "route"
+    assert "planner_node" not in _launch_executables()
+    assert "planner_node" in _launch_executables(planner="frenet", goal="10,2", lane_graph="g.json")
+    assert mod._watched(False, False, True)[-1] == "planner_node"
+    with pytest.raises(RuntimeError):
+        _launch_executables(planner="lattice")
