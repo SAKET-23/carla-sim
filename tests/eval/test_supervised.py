@@ -1,5 +1,5 @@
 import dataclasses
-import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -63,7 +63,10 @@ def episode(scn, mode="l4", reaction=None, tor_s=10.0, **kw) -> SupervisedResult
     )  # fmt: skip
 
 
-def test_sup_none_is_legacy():  # hash of 20 command ticks from the stack before A7 (nominal 50000, no traffic)
+_SUP_NONE = Path(__file__).parents[1] / "fixtures" / "sup_none_commands.json"
+
+
+def _sup_none_commands():
     sim, st = LiteSim(VehicleParams(), LongitudinalMap()), stack()
     obs = sim.reset(make_scenario("nominal", 50000, {"traffic": False}))
     st.reset(sim.route())
@@ -72,9 +75,12 @@ def test_sup_none_is_legacy():  # hash of 20 command ticks from the stack before
         c = st.act(obs, PolicyAction(1.0, 0.0, 0.0), sup=None).command
         out.append((c.steer, c.throttle, c.brake))
         obs, _ = sim.step(c)
-    assert hashlib.sha256(np.array(out).tobytes()).hexdigest() == (
-        "733d04571b80f8aaaf292288906cc147578a710d56cb900398f470028c8cc62a"
-    )
+    return np.array(out)
+
+
+def test_sup_none_is_legacy():  # 20 command ticks from the stack before A7 (nominal 50000, no traffic)
+    # OSQP: amd64 vs arm64 differ <= 1e-8 here
+    assert np.allclose(_sup_none_commands(), json.loads(_SUP_NONE.read_text()), rtol=0, atol=1e-6)
 
 
 def test_handover_scoring():

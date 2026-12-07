@@ -1,6 +1,10 @@
-"""20 fixed single-solve cases; the QP hashes in tests/fixtures/mpc_legacy_qp_hashes.json were taken before the spec-row change."""
+"""20 fixed single-solve cases; the QPs in tests/fixtures/mpc_legacy_qp.npz were taken before the spec-row change.
 
-import hashlib
+Compared with a tolerance, not a hash: the matrices come out of BLAS/expm products that differ in the last bits across
+architectures (measured on amd64 vs arm64: see test_legacy_qp_bit_identical). Regenerate only on an intended change:
+`uv run python -m tests.mpc.legacy_qp_cases`."""
+
+from pathlib import Path
 
 import numpy as np
 
@@ -62,12 +66,35 @@ def capture(case: dict):
     return P, A, q, l, u, (res.control.delta, res.control.ax)
 
 
-def qp_hash(P, A, q, l, u) -> str:
-    h = hashlib.sha256()
-    for a, dt in (
-        (P.data, "<f8"), (P.indices, "<i4"), (P.indptr, "<i4"),
-        (A.data, "<f8"), (A.indices, "<i4"), (A.indptr, "<i4"),
-        (q, "<f8"), (l, "<f8"), (u, "<f8"),
-    ):  # fmt: skip
-        h.update(np.ascontiguousarray(a, dtype=dt).tobytes())
-    return h.hexdigest()
+_FIELDS = ("P.data", "P.indices", "P.indptr", "A.data", "A.indices", "A.indptr", "q", "l", "u")
+QP_FIXTURE = Path(__file__).parents[1] / "fixtures" / "mpc_legacy_qp.npz"
+
+
+def qp_arrays(P, A, q, l, u) -> list[np.ndarray]:
+    return [P.data, P.indices, P.indptr, A.data, A.indices, A.indptr, q, l, u]
+
+
+def assert_legacy_qp(i, case, rtol=1e-9, atol=1e-9) -> float:
+    """The sparsity pattern is identical and the values agree to rtol/atol; returns the max abs difference."""
+    ref = np.load(QP_FIXTURE)
+    P, A, q, l, u, ctl = capture(case)
+    worst = 0.0
+    for name, a in zip(_FIELDS, qp_arrays(P, A, q, l, u)):
+        want = ref[f"{i}/{name}"]
+        assert a.shape == want.shape, (i, name)
+        if name.endswith(("indices", "indptr")):
+            assert np.array_equal(a, want), (i, name)
+        else:
+            assert np.allclose(a, want, rtol=rtol, atol=atol), (i, name)
+            fin = np.isfinite(want)
+            worst = max(worst, float(np.max(np.abs(a[fin] - want[fin]), initial=0.0)))
+    assert np.allclose(ctl, ref[f"{i}/control"], atol=1e-6), i
+    return worst
+
+
+if __name__ == "__main__":
+    out = {}
+    for i, case in enumerate(legacy_cases()):
+        *mats, ctl = capture(case)
+        out |= {f"{i}/{n}": a for n, a in zip(_FIELDS, qp_arrays(*mats))} | {f"{i}/control": np.array(ctl)}
+    np.savez_compressed(QP_FIXTURE, **out)

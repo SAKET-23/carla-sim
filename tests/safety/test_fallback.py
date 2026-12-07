@@ -1,6 +1,4 @@
-import json
 from dataclasses import replace
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -19,7 +17,7 @@ from hybrid_av.safety.fallback import (
 from hybrid_av.types import Control, EgoState, LocalTrajectory
 from hybrid_av.vehicle.params import TyreParams, VehicleParams
 from tests.mpc.helpers import straight_reference
-from tests.mpc.legacy_qp_cases import capture, legacy_cases, qp_hash
+from tests.mpc.legacy_qp_cases import assert_legacy_qp, legacy_cases
 
 P, CFG, G = VehicleParams(), FallbackConfig(), 9.81
 DT = 0.05
@@ -217,11 +215,8 @@ def test_notify_applied_bumpless():
 
 def test_ltv_default_path_unchanged_when_selector_unused():
     FallbackSelector(P, CFG)  # constructing one touches nothing
-    ref = json.loads((Path(__file__).parents[1] / "fixtures" / "mpc_legacy_qp_hashes.json").read_text())
-    for case, want in zip(legacy_cases(), ref):
-        P_, A, q, l, u, ctl = capture(case)
-        assert qp_hash(P_, A, q, l, u) == want["hash"]
-        assert np.allclose(ctl, want["control"], atol=1e-6)
+    for i, case in enumerate(legacy_cases()):  # tolerance: amd64 vs arm64 QPs differ by <= 7e-15 abs
+        assert_legacy_qp(i, case)
     # telling the controller what it already applied changes nothing
     e = _ego(0.0, 0.3, 0.0, 10.0)
     a, b = BicycleMPC(P, MPCConfig()), BicycleMPC(P, MPCConfig())

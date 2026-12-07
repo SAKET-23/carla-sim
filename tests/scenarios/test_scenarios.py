@@ -1,4 +1,3 @@
-import hashlib
 import json
 from pathlib import Path
 
@@ -90,14 +89,15 @@ def test_wet_curve_calibrated_tire_friction_scale():
 # --- legacy scenarios stay bit-identical (X7 A2) ----------------------------------------------------------------
 
 _LEGACY = Path(__file__).parents[1] / "fixtures" / "x7_legacy_scenarios.json"
+_ROUTES = Path(__file__).parents[1] / "fixtures" / "x7_legacy_routes.npz"
 _ARRAYS = ("s", "x", "y", "psi", "kappa", "speed_limit", "lane_width")
+_FAMILIES = ("nominal", "wet_curve", "merge_deadlock")
 
 
 def legacy_serialise(sc) -> dict:
-    """The pre-X7 Scenario fields as JSON-safe values; route arrays are hashed byte-for-byte."""
+    """The pre-X7 Scenario fields as JSON-safe values; the route arrays are compared separately (floats)."""
     return {
         "name": sc.name,
-        "route": {k: hashlib.sha256(np.ascontiguousarray(getattr(sc.route, k)).tobytes()).hexdigest() for k in _ARRAYS},
         "actors": [[a.id, a.cls.name, a.kind, sorted(a.params.items())] for a in sc.actors],
         "controls": [[c.kind, c.s, list(c.cycle), c.phase_offset] for c in sc.controls],
         "friction_zones": [[z.s_start, z.s_end, z.mu] for z in sc.friction_zones],
@@ -107,9 +107,25 @@ def legacy_serialise(sc) -> dict:
 
 
 def test_existing_scenarios_unchanged():
-    expected = json.loads(_LEGACY.read_text())
-    for fam in ("nominal", "wet_curve", "merge_deadlock"):
+    expected, routes = json.loads(_LEGACY.read_text()), np.load(_ROUTES)
+    for fam in _FAMILIES:
         for seed in range(10):
             sc = make_scenario(fam, seed)
-            assert json.loads(json.dumps(legacy_serialise(sc))) == expected[f"{fam}/{seed}"], (fam, seed)
+            want = expected[f"{fam}/{seed}"]
+            assert json.loads(json.dumps(legacy_serialise(sc))) == want, (fam, seed)
+            for k in _ARRAYS:  # route trig/cumsum differ in the last bits across architectures
+                a = getattr(sc.route, k)
+                assert np.allclose(a, routes[f"{fam}/{seed}/{k}"], rtol=1e-9, atol=1e-9), (fam, seed, k)
             assert all(a.script == () for a in sc.actors) and sc.faults == () and sc.weather == "default"
+
+
+if __name__ == "__main__":  # regenerate only on an intended change
+    np.savez_compressed(
+        _ROUTES,
+        **{
+            f"{f}/{s}/{k}": getattr(make_scenario(f, s).route, k)
+            for f in _FAMILIES
+            for s in range(10)
+            for k in _ARRAYS
+        },
+    )

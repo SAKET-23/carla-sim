@@ -35,7 +35,9 @@ def segment_ground(points: np.ndarray, ring: np.ndarray | None) -> np.ndarray:
         return np.zeros(0, dtype=bool)
     x, y, z = points[:, 0], points[:, 1], points[:, 2]
     rng = np.hypot(x, y)
-    col = ((np.arctan2(y, x) + np.pi) / (2 * np.pi) * AZ_BINS).astype(np.int64) % AZ_BINS
+    # round before flooring: a LiDAR whose azimuth step equals the bin width sits on the bin edges, where 1-ulp
+    # differences in arctan2 (libm, platform) would otherwise move a point to the neighbouring column
+    col = np.floor(np.round((np.arctan2(y, x) + np.pi) / (2 * np.pi) * AZ_BINS, 6)).astype(np.int64) % AZ_BINS
     cell = (
         np.asarray(ring, dtype=np.int64) if ring is not None else (rng / FALLBACK_RANGE_BIN).astype(np.int64)
     )
