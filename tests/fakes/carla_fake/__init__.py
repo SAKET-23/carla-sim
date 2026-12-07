@@ -62,8 +62,13 @@ class BoundingBox(_Attrs):
     location = None
     extent = None
 
-    def __init__(self, location=None, extent=None):
+    def __init__(self, location=None, extent=None, rotation=None):
         self.location, self.extent = location or Location(), extent or Vector3D(2.4, 1.0, 0.75)
+        self.rotation = rotation or Rotation()
+
+
+class CityObjectLabel:  # test hook: `del CityObjectLabel.Bus` makes a label name missing, as on an older server
+    Car, Truck, Bus, Motorcycle, Bicycle = "Car", "Truck", "Bus", "Motorcycle", "Bicycle"
 
 
 class WorldSettings(_Attrs):
@@ -482,6 +487,7 @@ class FakeWorld:
         self._map = Map(_current_map)
         self._pending: dict[int, object] = {}
         self._dropped: set[tuple[int, int]] = set()
+        self.env_objects: list = []  # test hook: (label, id, BoundingBox) static map meshes
         self.destroy_calls: list[tuple[int, bool]] = []
 
     def get_settings(self):
@@ -578,6 +584,9 @@ class FakeWorld:
 
     def get_actors(self):
         return ActorList(self.actors.values())
+
+    def get_environment_objects(self, label):
+        return [_Attrs(id=i, bounding_box=b) for lab, i, b in self.env_objects if lab == label]
 
     def get_traffic_lights_in_junction(self, junction_id):
         return []

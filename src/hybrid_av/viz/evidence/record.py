@@ -87,7 +87,7 @@ class EvidenceRecorder:
             arrays, images = extract(data, self.specs, full)
             raw.update(arrays)
         if full:
-            raw["actors"] = actors_ego_frame(truth, e)
+            raw["actors"] = actors_ego_frame([*truth, *getattr(self.sim, "static_gt", ())], e)
             if out.trajectory is not None:
                 outputs["traj"] = np.column_stack([out.trajectory.x, out.trajectory.y])
         frame = getattr(self.sim, "last_frame", k)

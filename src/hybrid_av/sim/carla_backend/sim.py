@@ -26,6 +26,7 @@ from hybrid_av.sim.carla_backend.scenario_setup import (
     trace_waypoints,
 )
 from hybrid_av.sim.carla_backend.sensors import SensorQueues, load_rig, spawn_rig
+from hybrid_av.sim.carla_backend.static_gt import static_objects
 from hybrid_av.sim.carla_backend.traffic import spawn_background, weather_params
 from hybrid_av.sim.litesim.rules import (
     BlockedMonitor,
@@ -71,6 +72,7 @@ class CarlaSim:
         self._n = substeps(cfg)  # world ticks per step; > 1 is capture mode
         self._stack: ExitStack | None = None
         self._session = None
+        self.static_gt: list = []  # parked-car map meshes as ObjectState, set at world load
         self.last_sensor_data: dict[str, Any] = {}
         self.last_fleet: dict[int, tuple[Any, tuple[float, float, float]]] = {}
         self._fleet: list[FleetVehicle] = []
@@ -124,6 +126,9 @@ class CarlaSim:
         if self._session is None:
             self._stack = ExitStack()
             self._session = self._stack.enter_context(carla_session(dataclasses.replace(cfg, town=town)))
+            self.static_gt = static_objects(
+                self._session.world
+            )  # map meshes: once per world load, for the evidence GT
         else:
             destroy_actors(self._session.client, self._session.actors)
             self._session.actors.clear()
