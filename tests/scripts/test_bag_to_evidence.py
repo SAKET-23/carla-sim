@@ -141,8 +141,12 @@ def test_without_supervisor_topics_stream_is_absent(tmp_path):
 
 @pytest.mark.parametrize("layout", ["L1", "L5", "L6", "L7"])
 def test_pack_renders(pack, layout):
-    img, _texts = render_frame(pack, layout, 22)
+    img, texts = render_frame(pack, layout, 22)
     assert img.size == (1920, 1080)
+    blob = " | ".join(t for _, t in texts)
+    if layout == "L7":  # ROS graph health: per-topic rate, latency, sync, watchdog states
+        assert "/autonomy/mpc_diagnostics" in blob and "20.0 / 20.0 Hz" in blob and "p50 4.0" in blob
+        assert "mpc_node" in blob and "DEAD" in blob and "NOT RECORDED" not in blob
 
 
 def test_cli_main(tmp_path):

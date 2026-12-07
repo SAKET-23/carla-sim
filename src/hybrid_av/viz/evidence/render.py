@@ -514,6 +514,74 @@ def rate_pane(pack, tick, w, h, title="Sensor / stream rate vs spec") -> Pane:
     return p
 
 
+def ros_rate_pane(pack, tick, w, h, title="ROS topic rate vs expected (Hz)") -> Pane:
+    p = Pane(title, w, h).header(pack, tick)
+    y = HDR + 12
+    for topic, r in pack.manifest["ros_timing"].items():
+        if r["expected_hz"] is None or r["hz"] is None:
+            p.text(
+                (12, y), f"{topic}: {r['n']} msg (latched / many per tick, no rate bar)", fill=DIM, size=14
+            )
+        else:
+            ok = r["hz"] >= 0.95 * r["expected_hz"]
+            p.bar(
+                (12, y + 18, w - 330, 14),
+                r["hz"] / r["expected_hz"],
+                GREEN if ok else RED,
+                f"{r['hz']:.1f} / {r['expected_hz']:.1f} Hz",
+            )
+            p.text((12, y), topic, size=14)
+            y += 18
+        y += 24
+    return p
+
+
+def ros_latency_pane(pack, tick, w, h, title="Latency to odometry and stamp sync error") -> Pane:
+    p = Pane(title, w, h).header(pack, tick)
+    y = HDR + 12
+    p.text(
+        (12, y),
+        "wall-clock receive delay vs /odom of the same sim stamp (p50 / p99 ms), stamp skew ms",
+        fill=DIM,
+        size=13,
+    )
+    y += 22
+    for topic, r in pack.manifest["ros_timing"].items():
+        if r.get("latency_ms_p50") is None:
+            continue
+        p.text((12, y), topic, size=14)
+        p.bar(
+            (12, y + 18, w - 330, 12),
+            min(r["latency_ms_p99"] / 50.0, 1.0),
+            BLUE,
+            f"p50 {r['latency_ms_p50']:.1f}  p99 {r['latency_ms_p99']:.1f} ms  skew {r['stamp_skew_ms']:.2f} ms",
+        )
+        y += 44
+    return p
+
+
+def _l7(sensor_pane, ros_pane):
+    return lambda pk, t, w, h: (
+        ros_pane(pk, t, w, h) if "ros_timing" in pk.manifest else sensor_pane(pk, t, w, h)
+    )
+
+
+def _l7_sync(pack, tick, w, h):
+    return (
+        ros_latency_pane(pack, tick, w, h)
+        if "ros_timing" in pack.manifest
+        else _nr("Sync error per sensor pair", pack, tick, w, h, "per-sensor timestamps")
+    )
+
+
+def _l7_wd(pack, tick, w, h):
+    return (
+        watchdog_pane(pack, tick, w, h, "Watchdog node states")
+        if "ros_timing" in pack.manifest
+        else _nr("Probe cases (radar sign, LiDAR height, IMU rate)", pack, tick, w, h, "probe results")
+    )
+
+
 # ---------------------------------------------------------------- layouts
 def _half(pack, tick, w, h, builder, *a):
     return builder(pack, tick, w, h, *a)
@@ -639,17 +707,9 @@ LAYOUTS = {
         ((960, 720, 960, 360), timeline_pane),
     ],
     "L7": [
-        ((0, 0, 960, 1080), rate_pane),
-        (
-            (960, 0, 960, 540),
-            lambda pk, t, w, h: _nr("Sync error per sensor pair", pk, t, w, h, "per-sensor timestamps"),
-        ),
-        (
-            (960, 540, 960, 540),
-            lambda pk, t, w, h: _nr(
-                "Probe cases (radar sign, LiDAR height, IMU rate)", pk, t, w, h, "probe results"
-            ),
-        ),
+        ((0, 0, 960, 1080), _l7(rate_pane, ros_rate_pane)),
+        ((960, 0, 960, 540), _l7_sync),
+        ((960, 540, 960, 540), _l7_wd),
     ],
 }
 

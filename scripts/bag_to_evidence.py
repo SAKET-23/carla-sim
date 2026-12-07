@@ -83,7 +83,7 @@ def timing(msgs: dict[str, list], odom_recv: dict[float, float], dt: float) -> d
         recv = np.array([r for r, _ in lst])
         span = max(recv[-1] - recv[0], 1e-9) if len(lst) > 1 else 0.0
         st = np.array([_sec(m.header.stamp) if hasattr(m, "header") else np.nan for _, m in lst])
-        row = {"n": len(lst), "hz": float(len(lst) / span) if span and topic not in LATCHED else None,
+        row = {"n": len(lst), "hz": float((len(lst) - 1) / span) if span and topic not in LATCHED else None,
                "sim_hz": float((len(lst) - 1) / max(np.nanmax(st) - np.nanmin(st), 1e-9)) if np.isfinite(st).sum() > 1 else None,
                "expected_hz": None if topic in LATCHED or topic == "/safety/health" else 1.0 / dt}  # fmt: skip
         ok = np.isfinite(st)
