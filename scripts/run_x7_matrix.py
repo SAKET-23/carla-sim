@@ -103,6 +103,7 @@ def litesim_episode(
         planner=cfg["planner"],
         junction_yield=True,
         occlusion_cap=cfg.get("occlusion_cap", True),
+        friction_cap_mu=cfg.get("friction_cap_mu"),
     )
     source = TorchPolicySource(load_policy(policy)[0]) if policy else ConstantAction()
     r = run_supervised_episode(LiteSim(params, lm), scn, stack, source, sup, driver, odd, faults=faults, log_path=log_path)  # fmt: skip
