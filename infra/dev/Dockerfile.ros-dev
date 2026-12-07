@@ -1,4 +1,4 @@
-FROM ros:humble-ros-base-jammy
+FROM ros:humble-ros-base-jammy@sha256:a18afd4a42ad603579d03b9012385dfeaf2e848423f0a6c41699766e7849c86c
 RUN apt-get update && apt-get install -y --no-install-recommends \
     cmake build-essential git python3-pip python3-colcon-common-extensions ros-humble-vision-msgs \
     ros-humble-launch-testing ros-humble-launch-testing-ament-cmake \

@@ -23,7 +23,7 @@ def test_dockerfile_rules():
     d = Path("infra/runpod/Dockerfile").read_text()
     assert "ENV NVIDIA_DRIVER_CAPABILITIES=all" in d and "libnvidia-gl" not in d
     assert "useradd -m -u 1000" in d and "CARLA_0.9.16.tar.gz" not in d  # CARLA is not baked in
-    assert re.search(r"^FROM nvidia/cuda:12\.\S+-cudnn-devel-ubuntu22\.04\s*$", d, re.MULTILINE)
+    assert re.search(r"^FROM nvidia/cuda:12\.\S+-cudnn-devel-ubuntu22\.04(@sha256:[0-9a-f]{64})?\s*$", d, re.MULTILINE)
     assert re.search(
         r'"numpy[^"]*<2"', Path("pyproject.toml").read_text()
     )  # spec: "numpy<2"; the pin is >=1.26,<2
