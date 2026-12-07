@@ -67,3 +67,15 @@ def test_radar_zero_doppler_is_grey(tmp_path):
     img, texts = render_frame(p, "L2", t)
     assert any("static/zero (grey) 2" in s for _, s in texts)
     assert STATIC in {tuple(c) for c in np.asarray(img).reshape(-1, 3)[::7]}
+
+
+def test_per_class_thresholds_filter_and_are_recorded(tmp_path):
+    _pack(tmp_path)
+    car = Box3D(0.0, 30.0, 0.0, 4.0, 2.0, 1.5, 0.0, ObjectClass.CAR, 0.5)
+    ped = Box3D(0.0, 20.0, 0.0, 0.8, 0.6, 1.7, 0.0, ObjectClass.PEDESTRIAN, 0.5)
+    _mod().run(tmp_path, lambda pts: [car, ped], thresholds={"Car": 0.4, "Pedestrian": 0.6})
+    mj = json.loads((tmp_path / "metrics.json").read_text())
+    n = len(Pack(tmp_path).ticks())
+    assert mj["det_thresholds"] == {"Car": 0.4, "Cyclist": 0.3, "Pedestrian": 0.6}
+    assert mj["summary"]["fp"] == n  # the car passes, the pedestrian (0.5 < 0.6) is dropped
+    assert Pack(tmp_path).get("detections", 2).shape == (1, 9)
