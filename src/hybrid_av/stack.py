@@ -156,6 +156,9 @@ def _lane_frames(route: Route, lanes: tuple[int, int]) -> tuple[dict[int, Route]
     return routes, LaneGraph(segs, g)
 
 
+EXT_TRAJ_MAX_AGE_S = 0.5  # an external trajectory older than this is not used (X6 owns the fallback chain)
+
+
 def occlusion_speed_cap(d: float, a_comfort: float, margin: float, floor: float) -> float:
     """Speed from which the car stops (at a_comfort) `margin` short of a point `d` ahead; never below `floor`."""
     return max(float(np.sqrt(2 * a_comfort * max(d - margin, 0.0))), floor) if np.isfinite(d) else np.inf
@@ -211,6 +214,9 @@ class AutonomyStack:
             BicycleNMPC(params, TyreParams(), nmpc_cfg)
             if controller == "nmpc"
             else BicycleMPC(params, mpc_cfg)
+        )
+        self.ext_traj = (
+            None  # LocalTrajectory from planner_node (mpc_node sets it); stale or None: the route reference
         )
         self.safety, self.selector, self.aeb_cfg, self._aeb = safety, None, AebConfig(), AebState()
         self.last_control = Control(0.0, 0.0)
@@ -328,6 +334,9 @@ class AutonomyStack:
         feats = features or self.features(obs)
         if self.planner == "frenet":
             return self._act_frenet(obs, action, feats)
+        ext = self.ext_traj  # route mode with an external planner: follow its trajectory while it is fresh
+        if ext is not None and obs.ego.t - ext.t0 <= EXT_TRAJ_MAX_AGE_S:
+            return self._follow(obs, action, feats, ext, _cv_predictions(obs.objects, obs.ego))
         ego, ctx, dt = obs.ego, obs.context, self.mpc_cfg.dt
         stop_s = feats.stop_s
         if ctx.light_state == TrafficLightState.YELLOW and ctx.dist_to_stop_line < ego.vx**2 / (
@@ -443,7 +452,7 @@ class AutonomyStack:
     # -- frenet mode ---------------------------------------------------------------------------------------------
 
     def _act_frenet(self, obs: Observation, action: PolicyAction, feats: FeatureFrame) -> StackOutput:
-        ego, c = obs.ego, self.mpc_cfg
+        ego = obs.ego
         action = self._overtaking(action, feats)
         # every tick, so the stamp solve assumes (ego.t) is exact
         preds = (
@@ -454,7 +463,13 @@ class AutonomyStack:
         if self._k % self.plan_every == 0 or self.traj is None:  # planner at 10 Hz, MPC at 20 Hz
             self.traj = self._plan(obs, action, feats, preds)
         self._k += 1
-        traj = self.traj
+        return self._follow(obs, action, feats, self.traj, preds)
+
+    def _follow(
+        self, obs: Observation, action: PolicyAction, feats: FeatureFrame, traj, preds
+    ) -> StackOutput:
+        """Reference, corridor and rows from a LocalTrajectory (the stack's own, or an external planner's)."""
+        ego, c = obs.ego, self.mpc_cfg
         t_nodes = (
             ego.t + (np.arange(c.N + 1) + 1) * c.dt
         )  # node 0 is the delay-compensated state, as in solve

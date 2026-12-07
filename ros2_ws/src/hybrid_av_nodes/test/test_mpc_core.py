@@ -15,6 +15,7 @@ from hybrid_av.stack import AutonomyStack
 from hybrid_av.types import (
     Control,
     EgoState,
+    LocalTrajectory,
     ObjectClass,
     ObjectState,
     Observation,
@@ -178,3 +179,19 @@ def test_aeb_publishes_flag():
     o = _obs_with_car(0.0, 1.7 + 5.0 + 4.5 / 2)
     flags = [c.act(o, PolicyAction(1.0, 0.0, 0.0), c.features(o), k).aeb for k in range(2)]
     assert flags == [False, True]  # StackOutput.aeb is what mpc_node publishes on /safety/aeb
+
+
+def _traj(t0):
+    t = np.arange(41) * 0.1
+    z = np.zeros(41)
+    return LocalTrajectory(t, 10.0 * t, z, z, z + 10.0, z, z, "ok", 0.0, t0, z + 1.75, z + 1.75, ())
+
+
+def test_mpc_core_uses_local_trajectory_when_fresh_and_route_otherwise():
+    c, a = core(), PolicyAction(1.0, 0.0, 0.0)
+    o = obs(0.0, 0.0)
+    assert c.act(o, a, c.features(o)).trajectory is None  # no trajectory yet: the route reference
+    c.on_trajectory(_traj(0.0))
+    assert c.act(o, a, c.features(o)).trajectory is c.stack.ext_traj
+    stale = obs(0.6, 6.0)  # 0.6 s after t0: older than 0.5 s, not used
+    assert c.act(stale, a, c.features(stale)).trajectory is None
