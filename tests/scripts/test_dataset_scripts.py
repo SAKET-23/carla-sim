@@ -395,3 +395,42 @@ def test_label_boxes_include_parked_cars_with_the_same_rules(fake_carla):
     assert (boxes[1].x, boxes[1].y, boxes[1].z) == pytest.approx((20.0, -3.0, 0.75))  # base_link, y flipped
     assert boxes[1].yaw == pytest.approx(-np.pi / 2) and boxes[1].length == pytest.approx(4.0)
     assert counts == {"dynamic": 1, "static": 1}
+
+
+@pytest.mark.parametrize(
+    "actor, n_pts, kept",
+    [("walker.pedestrian.0001", 6, True), ("walker.pedestrian.0001", 4, False), ("vehicle.audi.tt", 6, False)],
+)
+def test_min_points_is_per_class_and_reported(fake_carla, actor, n_pts, kept):
+    from collections import Counter
+
+    gen = _load("gen_detection_dataset")
+    world = fake_carla.last_world
+    ego = world.spawn_actor(fake_carla.ActorBlueprint("vehicle.tesla.model3"), fake_carla.Transform())
+    a = world.spawn_actor(
+        fake_carla.ActorBlueprint(actor), fake_carla.Transform(fake_carla.Location(10.0, 0.0, 0.0))
+    )
+    a.bounding_box = fake_carla.BoundingBox(fake_carla.Location(0, 0, 0.75), fake_carla.Vector3D(0.5, 0.5, 0.75))
+    world.spawn_actor(
+        fake_carla.ActorBlueprint(actor), fake_carla.Transform(fake_carla.Location(90.0, 0.0, 0.0))
+    )
+    pts = np.tile([10.0, 0.0, 0.75, 1.0], (n_pts, 1)).astype(np.float32)
+    drops = Counter()
+    boxes = gen.label_boxes(world, ego, world.get_snapshot(), pts, drops=drops)
+    cls = "PEDESTRIAN" if actor.startswith("walker") else "CAR"
+    assert len(boxes) == kept
+    assert drops == {(f"kept:{cls}" if kept else f"points:{cls}"): 1, f"range:{cls}": 1}
+
+
+def test_points_floor_beats_a_lower_class_minimum(fake_carla, monkeypatch):
+    gen = _load("gen_detection_dataset")
+    monkeypatch.setitem(gen.MIN_POINTS, ObjectClass.PEDESTRIAN, 1)
+    world = fake_carla.last_world
+    ego = world.spawn_actor(fake_carla.ActorBlueprint("vehicle.tesla.model3"), fake_carla.Transform())
+    w = world.spawn_actor(
+        fake_carla.ActorBlueprint("walker.pedestrian.0001"),
+        fake_carla.Transform(fake_carla.Location(10.0, 0.0, 0.0)),
+    )
+    w.bounding_box = fake_carla.BoundingBox(fake_carla.Location(0, 0, 0.75), fake_carla.Vector3D(0.5, 0.5, 0.75))
+    pts = np.tile([10.0, 0.0, 0.75, 1.0], (2, 1)).astype(np.float32)
+    assert gen.label_boxes(world, ego, world.get_snapshot(), pts) == []
