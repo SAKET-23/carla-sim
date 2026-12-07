@@ -6,6 +6,7 @@ import time
 import rclpy
 from hybrid_av_msgs.msg import (
     FeatureVector,
+    LocalTrajectory,
     MpcDiagnostics,
     OddStatus,
     PolicyAction,
@@ -106,6 +107,14 @@ class MpcNode(Node):
             PolicyAction, "/autonomy/policy_action", self._on_action, reliable(1),
             callback_group=MutuallyExclusiveCallbackGroup(),
         )  # fmt: skip
+        planner = p("planner", "route").value
+        if planner not in ("route", "frenet"):
+            raise ValueError(f"planner must be route or frenet, got {planner!r}")
+        if planner == "frenet":  # planner_node's trajectory is the reference while fresh; the route otherwise
+            self.create_subscription(
+                LocalTrajectory, "/planning/local_trajectory",
+                lambda m: self.core.on_trajectory(C.local_trajectory_from_msg(m)), reliable(10),
+            )  # fmt: skip
         if supervisor != "off":
             self.create_subscription(SupervisorState, "/safety/supervisor", self._on_supervisor, reliable(10))
         if safety == "on":

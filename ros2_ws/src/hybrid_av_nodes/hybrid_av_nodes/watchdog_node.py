@@ -26,9 +26,11 @@ class WatchdogNode(Node):
         p = self.declare_parameter
         config, dt = p("config", "").value, float(p("dt", 0.05).value)
         config = config or _repo_path("configs/safety/watchdog.yaml")
-        self.core = WatchdogCore(
-            load_specs(config), dt, yaml.safe_load(Path(config).read_text()).get("sensors")
-        )
+        watch = {
+            n for n in p("watch", "").value.split(",") if n
+        }  # launch: the nodes it started; empty: all rows
+        specs = [s for s in load_specs(config) if not watch or s.node in watch]
+        self.core = WatchdogCore(specs, dt, yaml.safe_load(Path(config).read_text()).get("sensors"))
         self.speed = 0.0
         reliable = lambda depth: QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=depth)
         self.pub = self.create_publisher(NodeHealth, "/safety/health", reliable(50))

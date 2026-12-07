@@ -25,6 +25,9 @@ class MpcCore:
     def on_route(self, route: Route) -> None:
         self.stack.reset(route)
 
+    def on_trajectory(self, traj) -> None:
+        self.stack.ext_traj = traj  # the stack uses it while it is fresh, else the route reference
+
     def on_supervisor(self, sup: SupervisorOutput, tick: int) -> None:
         self.sup, self.sup_tick = sup, tick
 
