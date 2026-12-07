@@ -302,3 +302,19 @@ def test_director_cut_in_is_velocity_driven_with_lateral_component(fake_carla):
         director.tick(0.05 * k, 0.0, EGO)
     vel = car.target_velocity  # library lateral speed -1.75 m/s (right) = CARLA +y after the flip
     assert vel.x == pytest.approx(10.0) and vel.y == pytest.approx(1.75)
+
+
+def test_via_legs_concatenate_without_duplicates_and_without_via_unchanged(fake_carla):
+    from hybrid_av.sim.carla_backend.scenario_setup import trace_waypoints
+
+    wmap = fake_carla.last_or_new_world().get_map()
+    xs = lambda w: [round(p.transform.location.x, 3) for p in w]
+    plain = trace_waypoints(wmap, [0, 0, 0, 0], [250, 0, 0])
+    via = trace_waypoints(wmap, [0, 0, 0, 0], [250, 0, 0], via=[[100, 0, 0]])
+    assert xs(via) == xs(plain)  # collinear legs: the joint repeat is dropped, nothing else changes
+    assert len(set(xs(via))) == len(via) and via[-1].transform.location.x == 250
+    legs = []
+    planner = type("P", (), {"trace_route": lambda self, a, b: legs.append((a.x, b.x)) or []})()
+    with pytest.raises(TypeError):  # the stub traces nothing; only the leg sequence matters
+        trace_waypoints(wmap, [0, 0, 0, 0], [0, 0, 0], planner=planner, via=[[100, 0, 0], [100, 100, 0]])
+    assert legs == [(0, 100), (100, 100), (100, 0)]
