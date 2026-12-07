@@ -90,15 +90,17 @@ def _detection_parity(cfg: dict, root: Path, key: str) -> None:
             same = [(iou_3d(box, o), o) for o in b if o.cls == box.cls]
             if same:
                 iou, o = max(same, key=lambda t: t[0])
-                ious.append(iou)
-                dscore.append(abs(box.score - o.score))
+                if iou >= 0.5:  # a box under the score cutoff in one engine must not pair with an unrelated box
+                    ious.append(iou)
+                    dscore.append((abs(box.score - o.score), i, box.score, o.score, iou))
     assert ious, "TensorRT detector found nothing torch found"
     assert len(ious) / n_ref >= 0.95, f"matched {len(ious)} of {n_ref} torch boxes"
     assert np.mean(ious) >= 0.95, f"mean matched IoU {np.mean(ious):.3f}"
-    assert max(dscore) < 0.05, f"max score diff {max(dscore):.3f}"
+    worst = max(dscore)
+    assert worst[0] < 0.05, f"max score diff {worst[0]:.3f} (frame {worst[1]}, torch {worst[2]:.3f}, trt {worst[3]:.3f}, IoU {worst[4]:.3f})"
     _record(
         key,
-        {"mean_iou": float(np.mean(ious)), "max_score_diff": float(max(dscore)), **_latency(trt, first)},
+        {"mean_iou": float(np.mean(ious)), "max_score_diff": float(worst[0]), **_latency(trt, first)},
     )
 
 
