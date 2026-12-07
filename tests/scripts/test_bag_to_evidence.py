@@ -170,3 +170,115 @@ def test_duplicate_publishers_are_deduped_and_reported(tmp_path):
     assert p.manifest["ticks"] == N and p.manifest["duplicate_stamps"][_load("bag_to_evidence").ODOM] == N
     x = np.array([p.get("ego", k)[0] for k in range(N)])
     assert (x < 100).all() and (np.diff(x) > 0).all()  # first source only, no zig-zag
+
+
+def _bag_from_pack(pack: Pack, path: Path, final=None) -> Path:
+    """Write the ROS-topic view of a LiteSim evidence pack (world frame, as litesim_node publishes it)."""
+    from rosbags.rosbag2 import StoragePlugin, Writer
+
+    b, d = _load("bag_to_evidence"), _load("detect_bag")
+    ts, conns = b.typestore(), {}
+    cls_back = {0: 1, 1: 2, 2: 4, 3: 3}  # pack class index -> ObjectClass
+
+    def put(w, topic, t, msg):
+        if topic not in conns:
+            conns[topic] = w.add_connection(topic, b.TOPICS[topic], typestore=ts)
+        w.write(conns[topic], int(t * 1e9) + 10**12, ts.serialize_cdr(msg, b.TOPICS[topic]))
+
+    def hdr(msg, t):
+        msg.header.stamp.sec, msg.header.stamp.nanosec = int(t), round((t % 1) * 1e9)
+        return msg
+
+    route = pack.static("route_xy")
+    with Writer(path, version=9, storage_plugin=StoragePlugin.MCAP) as w:
+        r = d.blank(ts, "hybrid_av_msgs/msg/RouteInfo")
+        r.x, r.y = route[:, 0].astype(np.float32), route[:, 1].astype(np.float32)
+        r.speed_limit, r.lane_width = (
+            np.full(len(route), 13.9, np.float32),
+            np.full(len(route), 3.5, np.float32),
+        )
+        put(w, b.ROUTE, 0.0, r)
+        rows = [
+            (
+                fr["tick"],
+                fr["sim_time"],
+                pack.get("ego", fr["tick"])[[0, 1, 3, 4, 5]],
+                pack.get("actors", fr["tick"]),
+            )
+            for fr in pack.frames
+        ]
+        if final is not None:  # the post-step observation of the last step (the contact pose)
+            rows.append((len(rows), *final))
+        for k, t, (x, y, psi, vx, vy), acts in rows:
+            od = hdr(d.blank(ts, "nav_msgs/msg/Odometry"), t)
+            od.pose.pose.position.x, od.pose.pose.position.y = x, y
+            od.pose.pose.orientation.z, od.pose.pose.orientation.w = np.sin(psi / 2), np.cos(psi / 2)
+            od.twist.twist.linear.x, od.twist.twist.linear.y = vx, vy
+            put(w, b.ODOM, t, od)
+            ta, c, s = hdr(d.blank(ts, "hybrid_av_msgs/msg/TrackArray"), t), np.cos(psi), np.sin(psi)
+            ta.tracks = []
+            for a in acts:
+                tr = d.blank(ts, "hybrid_av_msgs/msg/Track")
+                tr.id, tr.cls = int(a[0]), cls_back[int(a[1])]
+                tr.position.x, tr.position.y = x + c * a[2] - s * a[3], y + s * a[2] + c * a[3]
+                tr.yaw, tr.size.x, tr.size.y, tr.size.z = a[8] + psi, a[5], a[6], a[7]
+                tr.velocity.x, tr.velocity.y = c * a[9] - s * a[10], s * a[9] + c * a[10]
+                ta.tracks.append(tr)
+            put(w, b.OBJECTS, t, ta)
+    return path
+
+
+def test_bag_numbers_agree_with_the_litesim_pack_of_the_same_scenario(tmp_path, monkeypatch):
+    """Same scenario and seed: the pack built from the bag topics matches the in-process LiteSim evidence pack."""
+    import sys
+
+    sys.path.insert(0, str(S))
+    rs = _load("run_scenario")
+    ev = tmp_path / "ev"
+    argv = [
+        "run_scenario.py",
+        "--family",
+        "lead_hard_brake",
+        "--seed",
+        "50000",
+        "--ticks",
+        "400",
+        "--record-every",
+        "1",
+    ]
+    monkeypatch.setattr(sys, "argv", [*argv, "--evidence", str(ev), "--out", str(tmp_path / "runs")])
+    rs.main()
+    a = Pack(ev)
+    tr = np.load(next((tmp_path / "runs").glob("*/trace.npz")))
+    t_f, x_f, y_f, psi_f = tr["final_pose"]
+    c, s = np.cos(psi_f), np.sin(psi_f)
+    ids = sorted(int(k[3:-2]) for k in tr if k.startswith("act") and k.endswith("_x"))
+    acts = np.array([[i, 0, c * (xy[0] - x_f) + s * (xy[1] - y_f), -s * (xy[0] - x_f) + c * (xy[1] - y_f), 0.8, lw[0], lw[1], 1.5, yaw - psi_f, 0, 0]
+                     for i, xy, yaw, lw in zip(ids, tr["final_actors_xy"], tr["final_actors_yaw"], tr["final_actors_lw"], strict=True) if np.isfinite(xy[0])])  # fmt: skip
+    bag = _bag_from_pack(a, tmp_path / "bag", final=(t_f, (x_f, y_f, psi_f, 0.0, 0.0), acts))
+    p = Pack(_load("bag_to_evidence").convert(bag, tmp_path / "pack"))
+    n = a.manifest["ticks"]
+    assert p.manifest["ticks"] == n + 1
+    p = _Head(p, n)
+    assert np.allclose(p.metric("speed"), a.metric("speed"), atol=1e-6)
+    assert np.nanmax(np.abs(p.metric("cross_track") - a.metric("cross_track"))) < 0.15
+    assert np.abs(np.abs(p.metric("cross_track")).max() - np.abs(a.metric("cross_track")).max()) < 0.15
+    both = np.isfinite(a.metric("nearest_obj_m"))
+    assert (np.isfinite(p.metric("nearest_obj_m")) == both).all()
+    assert np.allclose(p.metric("nearest_obj_m")[both], a.metric("nearest_obj_m")[both], atol=0.05)
+    assert np.allclose(p.metric("ttc_closing"), a.metric("ttc_closing"), atol=0.05)
+    assert abs(p.metric("route_completion")[-1] - a.metric("route_completion")[-1]) < 0.02
+    coll = lambda q: np.flatnonzero(np.isin(q.metric("infraction"), (1, 2, 3)))
+    assert list(coll(p)) == list(coll(a))
+    assert abs(p.metric("driving_score")[-1] - a.metric("driving_score")[-1]) < 2.0
+    assert np.nanmax(np.abs(p.metric("cross_track"))) < 10  # no -86 m reading
+
+
+class _Head:
+    """The first n ticks of a pack (the bag has one extra, the contact pose)."""
+
+    def __init__(self, pack, n):
+        self.pack, self.n = pack, n
+
+    def metric(self, name):
+        return self.pack.metric(name)[: self.n]

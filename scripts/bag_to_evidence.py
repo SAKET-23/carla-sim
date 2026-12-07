@@ -18,6 +18,9 @@ import numpy as np
 from rosbags.rosbag2 import Reader
 from rosbags.typesys import Stores, get_types_from_msg, get_typestore
 
+from hybrid_av.geometry import obb_overlap
+from hybrid_av.sim.litesim.rules import ego_box_offset
+from hybrid_av.vehicle.params import VehicleParams
 from hybrid_av.viz.evidence.pack import EGO_COLS, PackWriter
 from hybrid_av.viz.evidence.record import git_info
 
@@ -36,6 +39,9 @@ TOPICS = {
 _CLS = {1: 0, 2: 1, 4: 2, 3: 3, 0: 0}  # ObjectClass (UNKNOWN CAR TRUCK PEDESTRIAN CYCLIST) -> CLASSES index
 _SUP = {"NOMINAL": 0, "DEGRADED": 1, "TOR": 2, "MANUAL": 2, "MRM": 3, "MRM_IMMEDIATE": 3, "STOPPED": 3}
 _WD = {"OK": 0, "DEGRADED": 1, "DEAD": 2, "stale": 1, "frozen": 2}
+PARAMS = VehicleParams()  # the LiteSim ego the bag was recorded from
+OFF = ego_box_offset(PARAMS)
+DIAG_RANGE = 40.0
 LATCHED = (ROUTE,)  # published once: no rate
 
 
@@ -150,9 +156,10 @@ def convert(bag: Path, out: Path, meta: dict | None = None, result: dict | None 
                 by_tick[topic][k] = m
     route = msgs[ROUTE][0][1] if msgs[ROUTE] else None
     route_xy = np.column_stack([route.x, route.y]).astype(float) if route is not None else None
+    route_len = float(np.sum(np.hypot(*np.diff(route_xy, axis=0).T))) if route_xy is not None else None
     w = PackWriter(out, dt=dt, record_every=1)
     cols = {k: [] for k in ("vx", "cross_track", "heading_err", "steer", "throttle", "brake", "ax", "solve_ms", "mu_est",
-                            "mu_true", "slack_f", "ttc_min", "route_s", "infraction", "obj_dx", "obj_dy")}  # fmt: skip
+                            "mu_true", "slack_f", "ttc_min", "route_s", "infraction", "obj_dx", "obj_dy", "vy", "obj_vx", "obj_vy")}  # fmt: skip
     last_hb: dict[str, tuple] = {}
     lim: list[float] = []
     cur_wd: dict[str, int] = {}
@@ -208,13 +215,27 @@ def convert(bag: Path, out: Path, meta: dict | None = None, result: dict | None 
             ct = he = rs = np.nan
             lim.append(np.nan)
         near = actors[np.argmin(np.hypot(actors[:, 2], actors[:, 3]))] if len(actors) else None
-        for key, val in (("vx", v.x), ("cross_track", ct), ("heading_err", he), ("steer", ego["steer"]),
+        if near is not None and np.hypot(near[2], near[3]) > DIAG_RANGE:
+            near = None  # run_episode's nearest-object columns stop at 40 m
+        hit = 0  # collision code like run_episode's INFRACTION_KEYS: 1 pedestrian, 2 vehicle
+        box = (p.x + OFF * c, p.y + OFF * s, psi, PARAMS.length, PARAMS.width)
+        for t in objs.tracks if objs is not None else []:
+            if obb_overlap(box, (t.position.x, t.position.y, t.yaw, t.size.x, t.size.y)):
+                hit = 1 if int(t.cls) == 3 else max(hit, 2) if hit != 1 else 1
+        nan = np.nan
+        for key, val in (("vx", v.x), ("vy", v.y), ("cross_track", ct), ("heading_err", he), ("steer", ego["steer"]),
                          ("throttle", ego["throttle"]), ("brake", ego["brake"]), ("ax", ego["ax"]),
-                         ("solve_ms", diag.solve_time_ms if diag else np.nan), ("mu_est", np.nan), ("mu_true", np.nan),
-                         ("slack_f", diag.slack_friction_max if diag else np.nan), ("ttc_min", np.inf),
-                         ("route_s", rs), ("infraction", 0), ("obj_dx", near[2] if near is not None else np.nan),
-                         ("obj_dy", near[3] if near is not None else np.nan)):  # fmt: skip
+                         ("solve_ms", diag.solve_time_ms if diag else nan), ("mu_est", nan), ("mu_true", nan),
+                         ("slack_f", diag.slack_friction_max if diag else nan), ("ttc_min", np.inf),
+                         ("route_s", rs), ("infraction", hit), ("obj_dx", near[2] if near is not None else nan),
+                         ("obj_dy", near[3] if near is not None else nan), ("obj_vx", near[9] if near is not None else nan),
+                         ("obj_vy", near[10] if near is not None else nan)):  # fmt: skip
             cols[key].append(val)
+        if k:
+            cols["infraction"][k - 1] = max(
+                cols["infraction"][k - 1], hit
+            )  # contact is seen in the post-step pose of the step
+        cols["infraction"][k] = 0
     odom_recv = {float(s): r for s, (r, _) in zip(stamps, odoms, strict=True)}
     tm = timing(msgs, odom_recv, dt)
     for topic, lst in msgs.items():
@@ -236,12 +257,20 @@ def convert(bag: Path, out: Path, meta: dict | None = None, result: dict | None 
             "bag": str(bag),
             "ros_timing": tm,
             "duplicate_stamps": dups,
+            "infractions_observed": ["collision_pedestrian", "collision_vehicle"],
+            "infractions_not_observable": [
+                "red_light",
+                "stop_sign",
+                "off_road",
+                "timeout",
+                "collision_static",
+            ],
             "topics": sorted(t for t, lst in msgs.items() if lst),
             **(meta or {}),
             "outcome": {"infractions": result.get("infractions")} if result else {},
         },
         trace={k: np.asarray(v, float) for k, v in cols.items()},
-        route_length=None,
+        route_length=route_len,
         speed_limit=np.array(lim),
     )
     return out
