@@ -188,6 +188,10 @@ class Pack:
         nan = np.full(len(self.frames), np.nan)
         return summarize(lambda c: self._cols.get(c, nan)[: tick + 1], tick + 1, self.manifest["bars"])
 
+    def metrics_summary(self) -> dict:
+        """metrics.json's whole-pack summary (what offline passes add after the run)."""
+        return json.loads((self.root / "metrics.json").read_text())["summary"]
+
     def at(self, name: str, tick: int) -> float:
         """The metric for `tick` (NaN when the column is absent)."""
         return float(self._cols[name][tick]) if name in self._cols else float("nan")
@@ -197,7 +201,8 @@ class Pack:
             ("raw", "shard"),
             ("outputs", "shard"),
             ("outputs", "bev"),
-        ):  # bev: offline evidence_seg.py
+            ("outputs", "det"),
+        ):  # bev, det: offline evidence_seg.py, evidence_det.py
             sh = self._shards.get((stem, kind, tick // SHARD))
             if sh is None:
                 p = self.root / kind / f"{stem}_{tick // SHARD:04d}.npz"

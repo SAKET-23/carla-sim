@@ -21,6 +21,7 @@ from hybrid_av.viz.evidence.draw import (
     PALETTE,
     RECEDING,
     RED,
+    STATIC,
     Bev,
     Pane,
     corners,
@@ -162,6 +163,9 @@ def lidar_bev_pane(pack, tick, w, h, title="LiDAR BEV +-50 m", range_m=50.0) -> 
     return p
 
 
+STATIC_MS = 0.1  # |Doppler| below this is noise around zero (all returns are +-0.0 at standstill)
+
+
 def radar_pane(pack, tick, w, h, title="Radar BEV (Doppler)") -> Pane:
     r = pack.get("radar", tick)
     if r is None:
@@ -172,12 +176,19 @@ def radar_pane(pack, tick, w, h, title="Radar BEV (Doppler)") -> Pane:
     for rng, az, _, v, _ in r:
         x, y = rng * np.cos(az), rng * np.sin(az)
         a, b = bev.px(x, y)
-        col = APPROACHING if v < 0 else RECEDING  # CARLA: negative = toward the sensor
+        col = (
+            STATIC if abs(v) < STATIC_MS else APPROACHING if v < 0 else RECEDING
+        )  # CARLA: negative = toward the sensor
         p.d.ellipse([a - 4, b - 4, a + 4, b + 4], fill=col)
-    n_app, n_rec = int((r[:, 3] < 0).sum()), int((r[:, 3] >= 0).sum())
+    v = r[:, 3]
+    n_app, n_rec, n_0 = (
+        int((v <= -STATIC_MS).sum()),
+        int((v >= STATIC_MS).sum()),
+        int((abs(v) < STATIC_MS).sum()),
+    )
     p.text(
         (8, h - 40),
-        f"{len(r)} detections  approaching (v<0, red) {n_app}  receding (v>0, blue) {n_rec}",
+        f"{len(r)} detections  approaching (red) {n_app}  receding (blue) {n_rec}  static/zero (grey) {n_0}",
         size=14,
     )
     p.text((8, h - 20), "sign check: Doppler < 0 = toward the sensor (CARLA)", fill=DIM, size=13)
@@ -347,7 +358,14 @@ def counters_pane(pack, tick, w, h, title="Per-frame counters") -> Pane:
         f"running: TP {tp}  FP {fp}  FN {fn}  precision {tp / max(tp + fp, 1):.3f}  recall {tp / max(tp + fn, 1):.3f}",
         size=18,
     )
-    p.text((12, y + 40), "AP@R40, ADE/FDE, ID switches: not computed in this pack", fill=AMBER, size=15)
+    ap = {k: v for k, v in pack.metrics_summary().items() if k.startswith("ap_r40_")}
+    if ap:
+        p.text(
+            (12, y + 40),
+            "AP@R40 (whole pack): " + "  ".join(f"{k[7:]} {v:.3f}" for k, v in ap.items()),
+            size=15,
+        )
+    p.text((12, y + 62), "ADE/FDE, ID switches: not computed in this pack", fill=AMBER, size=15)
     return p
 
 
