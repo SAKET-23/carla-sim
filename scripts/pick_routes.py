@@ -11,6 +11,7 @@ import itertools
 import math
 import random
 import sys
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -36,21 +37,24 @@ def _route_length(wps) -> float:
 
 
 def _pairs(pts, loop: bool):
-    """(start, goal) spawn-point pairs: consecutive ones, or with `loop` the nearest other point within LOOP_CLOSE_M."""
+    """(start, goal) spawn-point pairs: consecutive ones, or with `loop` every other point within LOOP_CLOSE_M
+    (nearest first: the nearest alone is usually the neighbouring lane, a route far too short for a loop)."""
     n = len(pts)
     if loop:
         dist = lambda a, b: math.dist((a.location.x, a.location.y), (b.location.x, b.location.y))
         for s in pts:
             near = [g for g in pts if g is not s and dist(s, g) <= LOOP_CLOSE_M]
-            if near:
-                yield s, min(near, key=lambda g: dist(s, g))
+            for g in sorted(near, key=lambda g: dist(s, g)):
+                yield s, g
         return
     for k in range(min(MAX_ATTEMPTS, n * (n - 1))):
         yield pts[k % n], pts[(k % n + 1 + k // n) % n]
 
 
-def town_routes(town: str, seed: int, length_m=LENGTH_M, loop: bool = False):
-    """Yield accepted routes for one town, stopping after MAX_ATTEMPTS pairs."""
+def town_routes(town: str, seed: int, length_m=LENGTH_M, loop: bool = False, rejected=None):
+    """Yield accepted routes for one town, stopping after MAX_ATTEMPTS pairs; `rejected` (a Counter) counts why
+    the others failed."""
+    rejected = Counter() if rejected is None else rejected
     from agents.navigation.global_route_planner import GlobalRoutePlanner
 
     _, world = connect(CarlaSimConfig(town=town))
@@ -63,6 +67,7 @@ def town_routes(town: str, seed: int, length_m=LENGTH_M, loop: bool = False):
             not loop
             and math.dist((s.location.x, s.location.y), (g.location.x, g.location.y)) < MIN_SEPARATION_M
         ):
+            rejected["separation"] += 1
             continue
         try:  # the simulator's own checks (start snap)
             wps = trace_waypoints(
@@ -72,12 +77,16 @@ def town_routes(town: str, seed: int, length_m=LENGTH_M, loop: bool = False):
                 planner=planner,
             )
         except ValueError:
+            rejected["start_snap"] += 1
             continue
         # stop signs are scenario controls (random route positions), not CARLA map objects: nothing to check
         if any(lo.stop_s < MIN_FIRST_STOP_M for lo in route_lights(world, wps)):
+            rejected["first_stop"] += 1
             continue
         length = _route_length(wps)
-        if length_m[0] <= length <= length_m[1]:
+        if not length_m[0] <= length <= length_m[1]:
+            rejected["length_short" if length < length_m[0] else "length_long"] += 1
+        else:
             r = lambda *v: [round(float(x), 2) for x in v]
             yield {
                 "town": town,
@@ -98,7 +107,8 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
 
-    gens = {t: town_routes(t, a.seed, a.length_m, a.loop) for t in a.towns.split(",")}
+    why = {t: Counter() for t in a.towns.split(",")}
+    gens = {t: town_routes(t, a.seed, a.length_m, a.loop, why[t]) for t in why}
     routes = []
     while gens and len(routes) < a.n:  # round-robin; a town drops out when its attempts run out
         for t in list(gens):
@@ -114,7 +124,8 @@ def main(argv=None) -> int:
         share = math.ceil(a.n / len(towns))  # a town is short if it gave less than its fair share
         short = [t for t in towns if sum(r["town"] == t for r in routes) < share]
         print(
-            f"only {len(routes)}/{a.n} routes found; towns that ran short: {', '.join(short)}",
+            f"only {len(routes)}/{a.n} routes found; towns that ran short: {', '.join(short)}; "
+            f"rejected: { {t: dict(why[t]) for t in short} }",
             file=sys.stderr,
         )
         return 1
