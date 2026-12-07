@@ -3,7 +3,7 @@
 # CARLA, the repo and the OpenPCDet venv live on the network volume, not here.
 # ECC-28: base tag = newest CUDA 12.x with -cudnn-devel-ubuntu22.04 (nvcc for OpenPCDet); the torch 2.14.1 wheel
 # brings its own CUDA runtime, so the pins are only proven together by the pin-check RUN at the end.
-FROM nvidia/cuda:12.9.1-cudnn-devel-ubuntu22.04
+FROM nvidia/cuda:12.9.1-cudnn-devel-ubuntu22.04@sha256:827e01ba745d5488e8f199bb9331ca006da97542909af4076b89754cbf5a5a55
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 

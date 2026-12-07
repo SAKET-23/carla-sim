@@ -1,8 +1,8 @@
 {
   "images": {
     "carla-pod": {"ref": "", "digest": ""},
-    "ros-dev-base": {"ref": "ros:humble-ros-base-jammy", "digest": ""},
-    "cuda-base": {"ref": "nvidia/cuda:12.9.1-cudnn-devel-ubuntu22.04", "digest": ""}
+    "ros-dev-base": {"ref": "ros:humble-ros-base-jammy", "digest": "sha256:a18afd4a42ad603579d03b9012385dfeaf2e848423f0a6c41699766e7849c86c"},
+    "cuda-base": {"ref": "nvidia/cuda:12.9.1-cudnn-devel-ubuntu22.04", "digest": "sha256:827e01ba745d5488e8f199bb9331ca006da97542909af4076b89754cbf5a5a55"}
   },
   "wheels": {
     "carla": {"version": "0.9.16", "sha256": ""},
