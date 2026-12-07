@@ -45,7 +45,9 @@ EXPECTED = (
 )  # fmt: skip
 _IMG_STREAM = {"raw": "cameras", "out": "segmentation"}
 _SUB = {"raw": "raw/cam", "out": "outputs/seg"}
-_NSEG = len(CLASSES) + 1  # BEV semantic ids: 0 background, 1.. CLASSES
+BEV_GROUND = ("road", "sidewalk")  # flat-ground classes from IPM; objects (CLASSES) come from 3D boxes
+BEV_NAMES = ("bg", *CLASSES, *BEV_GROUND)  # BEV semantic ids: 0 background, 1..4 CLASSES, 5.. ground
+_NSEG = len(BEV_NAMES)
 
 
 def _save_image(path: Path, img) -> None:
@@ -96,7 +98,7 @@ class PackWriter:
         c, g = (outputs or {}).get("costmap"), (outputs or {}).get("bev_gt")
         if c is not None and g is not None:
             self._percep.setdefault(tick, {}).update(
-                {f"iou_{n}": v for n, v in zip(("bg", *CLASSES), seg_iou(c, g, _NSEG), strict=True)}
+                {f"iou_{n}": v for n, v in zip(BEV_NAMES, seg_iou(c, g, _NSEG), strict=True)}
             )
         if (tick + 1) % SHARD == 0:
             self._flush()
@@ -219,6 +221,11 @@ class Pack:
         if base.with_suffix(".png").is_file():
             return np.array(Image.open(base.with_suffix(".png")))
         return None
+
+    def ego_mask(self, cam: str):
+        """(H,W) bool of the ego-body pixels evidence_seg.py found for `cam`; None when it has not run."""
+        p = self.root / "outputs" / f"ego_mask_{cam}.png"
+        return np.array(Image.open(p)) > 0 if p.is_file() else None
 
     def static(self, name: str):
         p = self.root / "raw/static.npz"

@@ -84,8 +84,9 @@ def summarize(col, n: int, bars: dict) -> dict:
     for i, c in enumerate(CLASSES):
         if np.isfinite(ious[:, i]).any():
             out[f"bev_iou_{c}"] = float(np.nanmean(ious[:, i]))
-    if np.isfinite(col("iou_road")).any():
-        out["bev_iou_road"] = float(np.nanmean(col("iou_road")))
+    for g in ("road", "sidewalk"):
+        if np.isfinite(col(f"iou_{g}")).any():
+            out[f"bev_iou_{g}"] = float(np.nanmean(col(f"iou_{g}")))
     seg = {c: float(np.nanmean(col(f"seg_miou_{c}"))) for c in SURROUND_CAMS if np.isfinite(col(f"seg_miou_{c}")).any()}
     if seg:
         out.update({f"seg_miou_{c}": v for c, v in seg.items()}, seg_miou=float(np.mean(list(seg.values()))))

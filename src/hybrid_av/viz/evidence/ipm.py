@@ -31,3 +31,29 @@ def bev_from_cameras(labels: dict, mounts: dict, n: int = 200, rng: float = 50.0
         out[take] = lab[v.clip(0, h - 1), u.clip(0, w - 1)][take]
         best = np.where(take, score, best)
     return out
+
+
+EGO_HALF = (2.45, 1.1)  # half extent (x, y) m of the ego footprint, a 4.9 x 2.2 m box around base_link
+
+
+def boxes_bev(boxes: np.ndarray, n: int = 200, rng: float = 50.0) -> np.ndarray:
+    """Rasterise rotated boxes (rows x, y, l, w, yaw, id; ego frame) onto the BEV grid; later rows paint over earlier.
+    A box is at least one cell, so a pedestrian never vanishes."""
+    s = 2 * rng / n
+    c = rng - (np.arange(n) + 0.5) * s
+    gx, gy = np.meshgrid(c, c, indexing="ij")
+    out = np.zeros((n, n), np.uint8)
+    for x, y, ln, w, yaw, i in boxes:
+        dx, dy = gx - x, gy - y
+        u, v = dx * np.cos(yaw) + dy * np.sin(yaw), -dx * np.sin(yaw) + dy * np.cos(yaw)
+        out[(abs(u) <= max(ln, s) / 2) & (abs(v) <= max(w, s) / 2)] = int(i)
+    return out
+
+
+def clear_ego(bev: np.ndarray, rng: float = 50.0) -> np.ndarray:
+    """Zero the ego footprint (our own body is not an object or ground to score)."""
+    n = bev.shape[0]
+    c = rng - (np.arange(n) + 0.5) * 2 * rng / n
+    bev = bev.copy()
+    bev[np.ix_(abs(c) <= EGO_HALF[0], abs(c) <= EGO_HALF[1])] = 0
+    return bev
