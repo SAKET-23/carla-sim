@@ -173,7 +173,9 @@ def main(argv=None) -> None:
     ap.add_argument("--tables-only", action="store_true")
     ap.add_argument("--in", dest="inp", type=Path)
     a = ap.parse_args(argv)
-    cfg = load_config(a.config) | ({"occlusion_cap": False} if a.no_occlusion_cap else {})
+    cfg = load_config(a.config) | (
+        {"occlusion_cap": False, "gap_accept_a": None} if a.no_occlusion_cap else {}
+    )
     a.out.mkdir(parents=True, exist_ok=True)
     if a.tables_only:
         rows = [json.loads(line) for line in (a.inp / "rows.jsonl").read_text().splitlines()]

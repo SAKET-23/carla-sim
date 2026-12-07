@@ -16,34 +16,44 @@ The failures come from the gap-acceptance clear-time model (constant 2 m/s from 
 
 Disproved if: (a) with the stack override the pass count on training seeds 0-49 does not rise, or (b) the launch is accepted but the ego does not clear the conflict point before the accepted car arrives (at-fault or any collision rises above 0), or (c) a dev-seed failure remains with a usable window (ttc >= need) logged while the ego was held.
 
-## Fix (see the commit)
+## Fix (first commit; superseded in detail by the review round below)
 
-`AutonomyStack(gap_accept_a=...)`, default None = off, route mode with `junction_yield`: while the ego is before a junction it must yield at and the cross car is visible, the stack computes its own clear time from the current speed with a launch acceleration `gap_accept_a` over `cross_dist_conflict + length + 2`, and commits (latched until the ego is past the junction, then released) when `cross_ttc - t_clear >= gap_accept_margin`. While committed the stack replaces the policy's action by alpha_v = 1, brake = 0 and does not hold the line. No timeout tie-break: the other party never yields here, so a timeout would only add risk.
+`AutonomyStack(gap_accept_a=...)`, default None = off, route mode with `junction_yield`: the stack tests the launch against the crossing cars itself and, on a pass, latches a go that lifts the junction hold and overrides the policy's stop. No timeout tie-break: the other party never yields here, so a timeout would only add risk.
 
-## What changed after the first implementation (two corrections found on the way)
+## Review round (second commit): what changed and the honest numbers
 
-1. First version tested only the soonest cross car. The turn crosses a second lane further along (conflict 6.65 m vs 3.15 m from the bumper), and the launch collided with a southbound car (training seed 3, a = 1.5). The test now covers every crossing car at its own conflict point (`FeatureExtractor.crossings`; `_crossing` is unchanged in behaviour).
-2. The first version also fired on a moving ego far from the line (nominal dev seeds 50015 and 50021: 2 at-fault). The test now runs only while waiting at the line: speed < 1 m/s and the junction entry <= 10 m ahead (GAP_WAIT_V, GAP_WAIT_M).
+Safety review findings and the fixes in `stack.py::_gap_accept`:
 
-The real launch is slower than the nominal a: the ego reaches the first conflict point about 4 s after the go (effective ~0.85 m/s^2 including the brake release and the MPC ramp), so the usable `gap_accept_a` is a "calibrated" 1.35 for the model sqrt(v^2 + 2 a d), not the car's peak acceleration.
+1. Latch carry-over: the go now lapses when the nose passes `_go_until` = nose at the latch + furthest conflict distance + length + 2 m (also cleared on reset), not when `dist_to_junction` becomes inf. A second junction within 100 m is re-tested (test `test_latch_lapses_after_the_last_conflict_point...`).
+2. Re-test and scope: the test runs every tick while the ego is waiting at the line (v < 1 m/s, entry <= 10 m ahead); a go that stops passing is withdrawn while the ego is still before the line (`test_go_is_withdrawn_when_a_car_appears...`); it is committed once the ego moves faster than 1 m/s or is past the entry. No go when a lead car is in the clearing zone (gap < distance to the entry + zone), so a car queued behind a lead no longer matches.
+3. Margin: the launch model is now the fit of 7 launches from rest on training seeds 0-11 (go time to position over 6 s, 23 m, rms 0.29 m): delay 0.25 s, then a = 1.45 m/s^2 (per-launch fits 1.40-1.45, delay 0.15-0.25). The first commit's a = 1.35 with no delay was therefore close on the acceleration but missed the 0.25 s delay; and the car's centre, not its front, was used. Now the test is `ttc - (L/2)/v_car - delay - t_launch(d) >= 1.0 s`, i.e. a real 1.0 s margin to the cross car's FRONT. `gap_accept_a = 1.45` is the fit, not a tuned value; the margin stays 1.0 s.
+4. No gap acceptance at a red/yellow light or an unserved stop sign (`stop_s` of the light/sign, or light state RED/YELLOW).
+5. A pedestrian in or near the zone (existing `_pedestrian_distance`, entering or standing near the lane edge, within the entry + zone) keeps the policy's stop. `gap_accept_a` now requires `occlusion_cap` (ValueError in the constructor); the runner's `--no-occlusion-cap` also drops the flag.
 
-## Parameter, chosen on TRAINING seeds 0-49 (merge_deadlock, shipped policy, 0 at-fault unless noted)
+Training seeds 0-49, merge_deadlock, shipped policy, 0 at-fault in all rows: off 3/50; a = 1.3: 18; a = 1.45 (fit): 22/50. Nominal training seeds: 50/50. The first commit's 37/50 came from a model whose margin was partly spent; 22/50 is the honest number with a real 1.0 s margin.
 
-off: 3 (dev: 8/50); a = 0.9: 16, 1.0: 21, 1.1: 25, 1.25: 31, **1.35: 37 (chosen: the largest value with 0 at-fault)**, 1.4: 36 (1 at-fault), 1.5: 42 (1 at-fault), 2.0: 45 (2 at-fault). Nominal training seeds 0-49 with 1.35: 50/50. No dev seed was used to choose it.
+## Results, dev seeds 50000-50049, whole `configs/eval/x7_scenarios.yaml` plus merge_deadlock, nominal, wet_curve (flag off vs on, 1042 episodes each, shipped policy, LiteSim)
 
-## Results, dev seeds 50000-50049 (shipped policy, route planner, supervisor + AEB)
-
-| family | before | after | note |
+| family / mode | n | before pass (at-fault) | after pass (at-fault) |
 |---|---|---|---|
-| merge_deadlock | 8/50, 0 at-fault | 36/50, 0 at-fault | the 14 remaining failures are all blocked at 192 s: no gap long enough under a = 1.35 in 180 s (min TTC 0.5-2.2 s, no collision) |
-| nominal | 50/50 | 50/50 | |
-| lead_hard_brake | 50/50 | 50/50 | |
-| unprotected_left | 33/50 | 48/50 | not targeted; the same stack gap test applies to the oncoming stream |
-| wet_curve | 50/50 | 50/50 | |
-| friction_drop | 48/50 | 48/50 | |
+| merge_deadlock l4 | 50 | 8 (0) | 28 (0) |
+| unprotected_left l4 | 50 | 33 (0) | 43 (0) |
+| nominal l4 | 50 | 50 (0) | 50 (0) |
+| wet_curve l4 | 50 | 50 (0) | 50 (0) |
+| friction_drop l4 | 50 | 48 (0) | 48 (0) |
+| lead_hard_brake l4 | 50 | 50 (0) | 50 (0) |
+| cut_in l4 | 50 | 50 (0) | 50 (0) |
+| stopped_vehicle l4 | 50 | 50 (0) | 50 (0) |
+| construction_bypass l4 | 50 | 36 (0) | 36 (0) |
+| occluded_pedestrian l4 | 50 | 44 (1) | 44 (1) |
+| night_fog l4 / l3 | 50 / 50 | 34 (1) / 34 (1) | 34 (1) / 34 (1) |
+| sensor_failure l4 / l3 | 50 / 50 | 0 (0) / 0 (0) | 0 (0) / 0 (0) |
+| gnss_denied_tunnel l4 / l3 | 50 / 50 | 0 (0) / 0 (0) | 0 (0) / 0 (0) |
+| highway_merge l4 | 50 | 0 (0) | 0 (0) |
+| fault matrix on nominal, l4 / l3 | 96 / 96 | 0 (0) / 0 (0) | 0 (0) / 0 (0) |
 
-0 at-fault everywhere; every seed that passed before still passes (merge_deadlock regressions: none).
+No job that passed with the flag off fails with it on (0 regressions across all 1042). Total at-fault: 3 before, 3 after, the same episodes (occluded_pedestrian 1, night_fog l4 1, night_fog l3 1): they exist with the flag off, so "0 at-fault everywhere" is not reachable by this change; none is new. Rows with 0 pass before and after (sensor_failure, gnss_denied_tunnel, highway_merge, the fault matrix) are families LiteSim cannot score (6 sensor_failure and 48 fault-matrix episodes raise `cam_conf_min is null (calibrate in B2)` on both sides; they ran in the driver as errors, counted as not passed); they are identical on both sides and they are CARLA pod rows.
 
-Test that disproves the hypothesis (run, not disproved): on the training seeds the pass count rose from the off value to 37/50 at the same stack; at 0 at-fault. Not covered: the wider claim that a lower threshold alone would reach the plan's bar; a >= 0.8 pass rate needs a launch faster than the MPC ramp allows (not changed here, MPC and policy untouched).
+Remaining merge_deadlock failures (22): all blocked, no collision; gaps that satisfy a real 1.0 s front margin are rarer than at the first commit's looser model.
 
-Media (untracked): `runs/videos/x7_l1_3/{before,after}/{50001,50004,50000}/evidence/merge_deadlock_l4_<seed>/` with `video/L1.mp4, L5.mp4, L6.mp4`, `frames/`, `plots/`, `metrics.json`. Seeds: 50001 worst (fails before and after), 50004 typical (fixed), 50000 fixed.
+Media (untracked): `runs/videos/x7_l1_3/{before,after}/{50001,50004,50007}/evidence/merge_deadlock_l4_<seed>/video/{L1,L5,L6}.mp4` plus `plots/`, `frames/`, `metrics.json`. 50001 worst (fails both), 50004 typical (fixed, 156 s), 50007 fixed (34 s).

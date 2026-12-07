@@ -6,7 +6,7 @@ from typing import Literal
 import numpy as np
 
 from hybrid_av.features.extractor import BUMPER_EXTRA, FeatureExtractor, FeatureFrame
-from hybrid_av.features.spec import I_INTERSECTION_GAP
+from hybrid_av.features.spec import I_INTERSECTION_GAP, I_LEAD_DIST
 from hybrid_av.mapping.config import MappingConfig
 from hybrid_av.mapping.costmap import build_costmap
 from hybrid_av.mapping.dynamic import points_in_boxes
@@ -57,7 +57,10 @@ JUNCTION_STOP_M = (
 )
 JUNCTION_STOP_DECEL = 3.0  # m/s2: a stop needing more than this is not attempted
 _YIELD_ALPHA = 0.3  # speed multiplier below which the policy is stopping
-GAP_MARGIN_S = 1.0  # s, slack between the accepted gap and the launch's clear time
+GAP_MARGIN_S = 1.0  # s, slack between the cross car's FRONT arriving and the launch's clear time
+GAP_LAUNCH_DELAY_S = (
+    0.25  # s, brake release to first motion (fitted on 7 launches, 6 s, with gap_accept_a = 1.45)
+)
 GAP_WAIT_V, GAP_WAIT_M = (
     1.0,
     10.0,
@@ -217,10 +220,12 @@ class AutonomyStack:
         self.friction_cap_mu = (
             friction_cap_mu  # route mode: design mu for the curve speed cap while the wet cue is on
         )
+        if gap_accept_a is not None and not occlusion_cap:
+            raise ValueError("gap_accept_a needs occlusion_cap: the go would ignore a hidden pedestrian")
         self.gap_accept_a = (
             gap_accept_a  # route mode + junction_yield: launch acceleration of the stack's own gap test
         )
-        self._go = False  # gap accepted: latched until the nose is past the junction entry
+        self._go, self._go_until = False, 0.0  # gap accepted; route s of the nose after which the go lapses
         self.pred_cfg, self.map_cfg = pred_cfg or PredictionConfig(), map_cfg or MappingConfig()
         self.lattice_cfg, self.behavior_cfg = lattice_cfg or LatticeConfig(), behavior_cfg or BehaviorConfig()
         self.ref_gen = ReferenceGenerator(ref_cfg, mpc_cfg)
@@ -260,7 +265,7 @@ class AutonomyStack:
             self.extractor = FeatureExtractor(self.params, route)
         self.mpc.reset()
         self.last_control = Control(0.0, 0.0)
-        self._go = False
+        self._go, self._go_until = False, 0.0
         if self.safety:
             self.selector, self._aeb = FallbackSelector(self.params, self.fb_cfg), AebState()
 
@@ -358,11 +363,9 @@ class AutonomyStack:
             2 * self.ref_cfg.a_lon_comfort
         ):
             stop_s = None  # cannot stop at comfort deceleration: proceed through yellow
-        if not np.isfinite(feats.dist_to_junction):
-            self._go = False
+        if self.junction_yield and self.gap_accept_a is not None:
+            action = self._gap_accept(obs, feats, action, stop_s)
         if self.junction_yield and np.isfinite(feats.dist_to_junction):
-            if self.gap_accept_a is not None:
-                action = self._gap_accept(obs, feats, action)
             stop_s = self._junction_stop(ego, feats, action, stop_s)
         if stop_s is not None:
             stop_s -= self.params.a + BUMPER_EXTRA  # line is a bumper position; the reference s is the CG's
@@ -443,20 +446,38 @@ class AutonomyStack:
                     break
         return enter, near
 
-    def _gap_accept(self, obs: Observation, feats: FeatureFrame, action: PolicyAction) -> PolicyAction:
+    def _gap_accept(
+        self, obs: Observation, feats: FeatureFrame, action: PolicyAction, stop_s: float | None
+    ) -> PolicyAction:
         """The feature's clear time assumes a constant 2 m/s from rest (twice a real launch), so the merged stream almost
-        never offers a gap. Here every crossing car is tested against its own conflict point (the turn crosses each lane
-        further along): the launch at `gap_accept_a` must clear it by the car's length and 2 m, GAP_MARGIN_S before the
-        car arrives. Once all pass, the go is latched (junction stop lifted, the policy's stop overridden) until the
-        nose is past the entry. Only while waiting at the line: a moving ego keeps the policy's own approach."""
-        v, a = obs.ego.vx, self.gap_accept_a
-        if not self._go and v < GAP_WAIT_V and feats.dist_to_junction <= GAP_WAIT_M:
-            cars = self.extractor.crossings(obs, feats.route_s + self.params.a + BUMPER_EXTRA)
-            d = [c[3] + self.params.length + 2.0 for c in cars]
-            self._go = bool(cars) and all(
-                c[0] - (np.sqrt(v**2 + 2 * a * di) - v) / a >= GAP_MARGIN_S
-                for c, di in zip(cars, d, strict=True)
+        never offers a gap. While first in line at the entry (speed under GAP_WAIT_V, entry within GAP_WAIT_M) every
+        crossing car is tested at its own conflict point (the turn crosses each lane further along): the launch (fitted
+        delay, then `gap_accept_a`) must clear it by the car's length and 2 m, GAP_MARGIN_S before the car's FRONT arrives.
+        The test repeats every tick; a go that stops passing is withdrawn while the ego is still before the line. Once
+        moving (or past the entry) the go is committed until the nose passes the last conflict point (`_go_until`).
+        No go at a red/yellow light or a stop sign, behind a lead car in the zone, or with a pedestrian in or near it."""
+        ego, nose = obs.ego, feats.route_s + self.params.a + BUMPER_EXTRA
+        if self._go and nose > self._go_until:
+            self._go = False
+        if ego.vx < GAP_WAIT_V and feats.dist_to_junction <= GAP_WAIT_M:
+            self._go = False
+            cars = self.extractor.crossings(obs, nose)
+            reach = max((c[3] for c in cars), default=0.0) + self.params.length + 2.0
+            ped = min(self._pedestrian_distance(obs, feats.route_s))
+            blocked = (
+                stop_s is not None
+                or obs.context.light_state in (TrafficLightState.RED, TrafficLightState.YELLOW)
+                or (feats.lead is not None and feats.raw[I_LEAD_DIST] < feats.dist_to_junction + reach)
+                or ped <= feats.dist_to_junction + reach
             )
+            a, v, delay = self.gap_accept_a, ego.vx, GAP_LAUNCH_DELAY_S if ego.vx < 0.3 else 0.0
+            fits = bool(cars) and all(
+                c[0] - self.params.length / 2 / max(c[2], 0.1) - delay
+                - (np.sqrt(v**2 + 2 * a * (c[3] + self.params.length + 2.0)) - v) / a >= GAP_MARGIN_S
+                for c in cars
+            )  # fmt: skip
+            if fits and not blocked:
+                self._go, self._go_until = True, nose + reach
         return replace(action, alpha_v=max(action.alpha_v, 1.0), brake=0.0) if self._go else action
 
     def _junction_stop(
