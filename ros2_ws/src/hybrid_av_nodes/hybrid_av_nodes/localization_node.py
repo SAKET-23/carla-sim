@@ -1,4 +1,4 @@
-"""localization_node: map -> odom (and odom -> base_link in ground_truth mode); /localization/ego_state in perception mode."""
+"""localization_node: map -> odom (and odom -> base_link in ground_truth mode); /localization/ego_state (GT pose unless KISS-ICP runs)."""
 
 import rclpy
 from geometry_msgs.msg import TransformStamped
@@ -35,8 +35,9 @@ class LocalizationNode(Node):
         kiss = self.declare_parameter(
             "kiss_icp", self.mode == "perception"
         ).value  # GT mode + KISS: evaluate it
+        self.pub = self.create_publisher(Odometry, "/localization/ego_state", reliable(10))
+        self.kiss = kiss
         if kiss:
-            self.pub = self.create_publisher(Odometry, "/localization/ego_state", reliable(10))
             self.create_subscription(Odometry, "/kiss/odometry", self._on_kiss, 10)
         if self.mode == "perception":
             self.create_subscription(
@@ -51,6 +52,11 @@ class LocalizationNode(Node):
     def _gt(self, m: Odometry) -> None:
         ego = C.ego_from_odometry(m, C.HeadingUnwrapper())
         self.core.on_ground_truth(ego.t, ego)
+        if not self.kiss:  # no KISS-ICP: the supervisor/watchdog still need an ego state
+            out = Odometry()
+            out.header.stamp = m.header.stamp
+            C.fill_odometry(out, ego, "map", "base_link")
+            self.pub.publish(out)
         if self.mode == "ground_truth":  # KISS-ICP is not launched: the GT pose is odom -> base_link (IC-31)
             s = m.header.stamp
             self.tf.sendTransform(

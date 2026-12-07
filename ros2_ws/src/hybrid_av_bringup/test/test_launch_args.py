@@ -119,3 +119,17 @@ def test_launch_planner_args_default_route_and_frenet_starts_planner_node():
     assert mod._watched(False, False, True)[-1] == "planner_node"
     with pytest.raises(RuntimeError):
         _launch_executables(planner="lattice")
+
+
+def test_every_watched_node_has_a_watchdog_row_fused_matches_localization():
+    from hybrid_av.safety.watchdog import load_specs
+
+    spec = importlib.util.spec_from_file_location("stack_launch", STACK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rows = {s.node: s for s in load_specs(Path(STACK).parents[4] / "configs/safety/watchdog.yaml")}
+    assert set(mod._watched(True, True, True)) <= set(rows)
+    fused, loc = rows["fusion_localization_node"], rows["localization_node"]
+    assert (fused.topic, fused.period_ticks, fused.deadline_ms, fused.critical) == (
+        loc.topic, loc.period_ticks, loc.deadline_ms, loc.critical,
+    )  # fmt: skip

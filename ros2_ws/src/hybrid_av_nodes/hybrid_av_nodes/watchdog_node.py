@@ -30,7 +30,10 @@ class WatchdogNode(Node):
             n for n in p("watch", "").value.split(",") if n
         }  # launch: the nodes it started; empty: all rows
         specs = [s for s in load_specs(config) if not watch or s.node in watch]
-        self.core = WatchdogCore(specs, dt, yaml.safe_load(Path(config).read_text()).get("sensors"))
+        sensors = (
+            yaml.safe_load(Path(config).read_text()).get("sensors") if p("sensors", True).value else None
+        )
+        self.core = WatchdogCore(specs, dt, sensors)  # sensors:=false: a launch without sensors (LiteSim)
         self.speed = 0.0
         reliable = lambda depth: QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=depth)
         self.pub = self.create_publisher(NodeHealth, "/safety/health", reliable(50))
