@@ -171,13 +171,13 @@ class FeatureExtractor:
 
     def _crossing(self, obs: Observation, front_s: float):
         """Vehicle reaching the conflict point soonest: (dist along its path, speed, ttc, route dist from bumper)."""
-        best = min(self.crossings(obs, front_s), default=None)
+        best = min(self.crossings(obs, front_s), key=lambda c: c[0], default=None)  # first found on a tie
         if best is None:
             return (CROSS_RANGE, 0.0, TTC_HI, 0.0)
         return best[1], best[2], min(best[0], TTC_HI), best[3]
 
-    def crossings(self, obs: Observation, front_s: float) -> list[tuple[float, float, float, float]]:
-        """Every crossing vehicle as (ttc, dist along its path, speed, route dist from bumper to its conflict point)."""
+    def crossings(self, obs: Observation, front_s: float) -> list[tuple[float, float, float, float, float]]:
+        """Every crossing vehicle as (ttc, dist along its path, speed, route dist from bumper to its conflict point, its length)."""
         route, e = self.route, obs.ego
         sg = np.arange(front_s, min(front_s + CROSS_RANGE, route.length), 0.5)
         found = []
@@ -207,5 +207,5 @@ class FeatureExtractor:
                 continue  # oncoming on a curve, not genuinely crossing
             tt, dist = t[i] * CROSS_HORIZON, t[i] * CROSS_HORIZON * speed
             if dist <= CROSS_RANGE:
-                found.append((tt, dist, speed, sg[i] + u[i] * (sg[i + 1] - sg[i]) - front_s))
+                found.append((tt, dist, speed, sg[i] + u[i] * (sg[i + 1] - sg[i]) - front_s, o.length))
         return found

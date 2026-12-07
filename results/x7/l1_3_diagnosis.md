@@ -57,3 +57,9 @@ No job that passed with the flag off fails with it on (0 regressions across all 
 Remaining merge_deadlock failures (22): all blocked, no collision; gaps that satisfy a real 1.0 s front margin are rarer than at the first commit's looser model.
 
 Media (untracked): `runs/videos/x7_l1_3/{before,after}/{50001,50004,50007}/evidence/merge_deadlock_l4_<seed>/video/{L1,L5,L6}.mp4` plus `plots/`, `frames/`, `metrics.json`. 50001 worst (fails both), 50004 typical (fixed, 156 s), 50007 fixed (34 s).
+
+## Round 3 (third commit)
+
+Fixes: the front margin uses the crossing vehicle's own length (`crossings()` returns it); the go keeps being re-tested while the ego can still stop clear of the cross car's swept edge (0.3 s lag * v + v^2 / (2 * 1.45) + 0.7 m < distance to the entry); a vehicle standing in the zone blocks the go; the launch delay counts down from the go (no accept-withdraw stutter); flag-off `_crossing` keeps the first-found tie-break (`min(key=ttc)`). A first version of the re-test (stoppable by comfort decel only) withdrew the go at 1.5 m/s, 1.7 m from the entry; the ego stopped with its nose in the swept edge and was hit (unprotected_left 50039, 1 at-fault). The stop model above fixes it (that seed commits instead; 0 at-fault).
+
+Dev seeds 50000-50049, flag off -> on: merge_deadlock 8 -> 31/50 (0 at-fault), unprotected_left 33 -> 47/50 (0), nominal 50 -> 50 (0), occluded_pedestrian 44 -> 44 (1 -> 1, the same pre-existing episode).

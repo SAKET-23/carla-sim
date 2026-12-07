@@ -57,6 +57,11 @@ JUNCTION_STOP_M = (
 )
 JUNCTION_STOP_DECEL = 3.0  # m/s2: a stop needing more than this is not attempted
 _YIELD_ALPHA = 0.3  # speed multiplier below which the policy is stopping
+_GAP_STOP_DECEL, _GAP_STOP_LAG_S, _SWEPT_EDGE_M = (
+    1.45,
+    0.3,
+    0.7,
+)  # m/s2 the MPC realises, s of lag, m before the entry the cross car sweeps
 GAP_MARGIN_S = 1.0  # s, slack between the cross car's FRONT arriving and the launch's clear time
 GAP_LAUNCH_DELAY_S = (
     0.25  # s, brake release to first motion (fitted on 7 launches, 6 s, with gap_accept_a = 1.45)
@@ -225,7 +230,11 @@ class AutonomyStack:
         self.gap_accept_a = (
             gap_accept_a  # route mode + junction_yield: launch acceleration of the stack's own gap test
         )
-        self._go, self._go_until = False, 0.0  # gap accepted; route s of the nose after which the go lapses
+        self._go, self._go_until, self._go_t = (
+            False,
+            0.0,
+            0.0,
+        )  # gap accepted; nose s where the go lapses; sim time of the go
         self.pred_cfg, self.map_cfg = pred_cfg or PredictionConfig(), map_cfg or MappingConfig()
         self.lattice_cfg, self.behavior_cfg = lattice_cfg or LatticeConfig(), behavior_cfg or BehaviorConfig()
         self.ref_gen = ReferenceGenerator(ref_cfg, mpc_cfg)
@@ -265,7 +274,7 @@ class AutonomyStack:
             self.extractor = FeatureExtractor(self.params, route)
         self.mpc.reset()
         self.last_control = Control(0.0, 0.0)
-        self._go, self._go_until = False, 0.0
+        self._go, self._go_until, self._go_t = False, 0.0, 0.0
         if self.safety:
             self.selector, self._aeb = FallbackSelector(self.params, self.fb_cfg), AebState()
 
@@ -446,6 +455,18 @@ class AutonomyStack:
                     break
         return enter, near
 
+    def _stopped_in_zone(self, obs: Observation, nose: float, zone: float) -> bool:
+        """A vehicle standing (under 0.1 m/s, so not in `crossings` and not a lead) on the route between the nose and
+        `zone` m ahead: a queue or a stalled car in the conflict zone."""
+        for o in obs.objects:
+            if o.cls == ObjectClass.PEDESTRIAN or np.hypot(o.vx, o.vy) >= 0.1:
+                continue
+            p = self.route.project(o.x, o.y, s_hint=nose)
+            half = float(self.route.sample(np.array([p.s]))["lane_width"][0]) / 2 + o.width / 2
+            if abs(p.lateral) < half and p.s + o.length / 2 > nose and p.s - o.length / 2 - nose < zone:
+                return True
+        return False
+
     def _gap_accept(
         self, obs: Observation, feats: FeatureFrame, action: PolicyAction, stop_s: float | None
     ) -> PolicyAction:
@@ -453,14 +474,19 @@ class AutonomyStack:
         never offers a gap. While first in line at the entry (speed under GAP_WAIT_V, entry within GAP_WAIT_M) every
         crossing car is tested at its own conflict point (the turn crosses each lane further along): the launch (fitted
         delay, then `gap_accept_a`) must clear it by the car's length and 2 m, GAP_MARGIN_S before the car's FRONT arrives.
-        The test repeats every tick; a go that stops passing is withdrawn while the ego is still before the line. Once
-        moving (or past the entry) the go is committed until the nose passes the last conflict point (`_go_until`).
+        The test repeats every tick, also once moving, for as long as the ego can still stop clear of the swept edge before the
+        entry (realised decel 1.45 m/s2, 0.3 s lag): a go that stops passing is withdrawn. Past that it is committed until the nose passes the last conflict
+        point (`_go_until`). The launch delay counts down from the go. A vehicle standing in the zone blocks the go.
         No go at a red/yellow light or a stop sign, behind a lead car in the zone, or with a pedestrian in or near it."""
         ego, nose = obs.ego, feats.route_s + self.params.a + BUMPER_EXTRA
         if self._go and nose > self._go_until:
             self._go = False
-        if ego.vx < GAP_WAIT_V and feats.dist_to_junction <= GAP_WAIT_M:
-            self._go = False
+        dist = feats.dist_to_junction
+        can_stop = (
+            _GAP_STOP_LAG_S * ego.vx + ego.vx**2 / (2 * _GAP_STOP_DECEL) + _SWEPT_EDGE_M < dist
+        )  # a stop ends clear of the cross car's swept edge
+        if (ego.vx < GAP_WAIT_V or self._go) and dist <= GAP_WAIT_M and can_stop:
+            was_go, self._go = self._go, False
             cars = self.extractor.crossings(obs, nose)
             reach = max((c[3] for c in cars), default=0.0) + self.params.length + 2.0
             ped = min(self._pedestrian_distance(obs, feats.route_s))
@@ -469,15 +495,22 @@ class AutonomyStack:
                 or obs.context.light_state in (TrafficLightState.RED, TrafficLightState.YELLOW)
                 or (feats.lead is not None and feats.raw[I_LEAD_DIST] < feats.dist_to_junction + reach)
                 or ped <= feats.dist_to_junction + reach
+                or self._stopped_in_zone(obs, nose, dist + reach)
             )
-            a, v, delay = self.gap_accept_a, ego.vx, GAP_LAUNCH_DELAY_S if ego.vx < 0.3 else 0.0
+            a, v = self.gap_accept_a, ego.vx
+            delay = (
+                GAP_LAUNCH_DELAY_S if v < 0.3 else 0.0
+            )  # from standstill; counts down once the go is given
+            if was_go and v < 0.3:
+                delay = max(GAP_LAUNCH_DELAY_S - (ego.t - self._go_t), 0.0)
             fits = bool(cars) and all(
-                c[0] - self.params.length / 2 / max(c[2], 0.1) - delay
+                c[0] - c[4] / 2 / max(c[2], 0.1) - delay
                 - (np.sqrt(v**2 + 2 * a * (c[3] + self.params.length + 2.0)) - v) / a >= GAP_MARGIN_S
                 for c in cars
             )  # fmt: skip
             if fits and not blocked:
                 self._go, self._go_until = True, nose + reach
+                self._go_t = ego.t if not was_go else self._go_t
         return replace(action, alpha_v=max(action.alpha_v, 1.0), brake=0.0) if self._go else action
 
     def _junction_stop(

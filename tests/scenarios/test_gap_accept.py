@@ -16,7 +16,7 @@ from tests.test_stack import _obs_on
 STOP = PolicyAction(0.0, 0.0, 1.0)  # what the shipped policy asks while it waits for a gap
 
 
-def _out(a, ttc, s=96.0, vx=0.0, stack=None, far_ttc=None, extra=(), light=None, dist=None):
+def _out(a, ttc, s=96.0, vx=0.0, stack=None, far_ttc=None, extra=(), light=None, dist=None, clen=4.7, t=0.0):
     """Ego at s on a straight route, junction entry at 100, a car 10 m/s crossing the route at s = 105, `ttc` s away."""
     r = stack.route if stack else RouteBuilder.straight(200.0, 11.11)
     st = stack or AutonomyStack(
@@ -30,7 +30,7 @@ def _out(a, ttc, s=96.0, vx=0.0, stack=None, far_ttc=None, extra=(), light=None,
     )
     if stack is None:
         st.reset(r)
-    car = ObjectState(1, ObjectClass.CAR, 105.0, 10.0 * ttc, 0.8, -np.pi / 2, 4.7, 1.9, 1.6, 0.0, -10.0)
+    car = ObjectState(1, ObjectClass.CAR, 105.0, 10.0 * ttc, 0.8, -np.pi / 2, clen, 1.9, 1.6, 0.0, -10.0)
     far = (
         [ObjectState(2, ObjectClass.CAR, 108.0, 10.0 * far_ttc, 0.8, -np.pi / 2, 4.7, 1.9, 1.6, 0.0, -10.0)]
         if far_ttc
@@ -40,7 +40,7 @@ def _out(a, ttc, s=96.0, vx=0.0, stack=None, far_ttc=None, extra=(), light=None,
     ctx = dataclasses.replace(obs.context, dist_to_junction=100.0 - s - 1.7 if dist is None else dist)
     if light:
         ctx = dataclasses.replace(ctx, light_state=light, dist_to_stop_line=1.0)
-    obs = dataclasses.replace(obs, context=ctx)
+    obs = dataclasses.replace(obs, context=ctx, ego=dataclasses.replace(obs.ego, t=t))
     return st, st.act(obs, STOP, None)
 
 
@@ -56,7 +56,9 @@ def test_holds_when_the_gap_is_too_short_for_a_launch():
 def test_commit_is_latched_until_the_junction_is_passed():
     st, out = _out(2.0, 5.5)
     assert out.action.alpha_v == 1.0
-    _, out = _out(2.0, 1.0, s=97.0, vx=1.0, stack=st)  # the next car is close now: the launch is not aborted
+    _, out = _out(
+        2.0, 1.0, s=98.0, vx=5.0, stack=st
+    )  # a car is close now but the ego cannot stop before the entry: no abort
     assert out.action.alpha_v == 1.0
     st.reset(st.route)
     assert not st._go
@@ -106,3 +108,47 @@ def test_no_go_with_a_pedestrian_near_the_zone():
 def test_gap_accept_requires_the_occlusion_cap():
     with pytest.raises(ValueError):
         AutonomyStack(VehicleParams(), LongitudinalMap(), MPCConfig(), ReferenceConfig(), gap_accept_a=1.45)
+
+
+def test_margin_is_to_the_crossing_vehicles_front_not_the_egos():
+    assert _out(2.0, 5.4)[1].action.alpha_v == 1.0  # a 4.7 m car
+    assert _out(2.0, 5.4, clen=12.0)[1].action == STOP  # a 12 m bus's front arrives 0.36 s earlier
+
+
+def test_go_is_retested_while_the_ego_can_still_stop_clear_of_the_swept_edge():
+    st, _ = _out(2.0, 5.5)
+    _, out = _out(2.0, 1.5, s=96.0, vx=0.8, stack=st)  # 2.3 m from the entry at 0.8 m/s: stops 0.7 m clear
+    assert out.action == STOP and not st._go
+    st, _ = _out(2.0, 5.5)
+    _, out = _out(
+        2.0, 1.5, s=96.8, vx=1.5, stack=st
+    )  # 1.5 m out at 1.5 m/s: a stop would end in the swept edge
+    assert out.action.alpha_v == 1.0
+    st, _ = _out(2.0, 5.5)
+    _, out = _out(2.0, 1.5, s=98.0, vx=5.0, stack=st)  # 0.3 m from the entry at 5 m/s: committed
+    assert out.action.alpha_v == 1.0
+
+
+def test_no_go_with_a_stopped_vehicle_in_the_conflict_zone():
+    stuck = ObjectState(5, ObjectClass.CAR, 104.0, 0.0, 0.8, np.pi / 2, 4.7, 1.9, 1.6, 0.0, 0.0)
+    assert _out(2.0, 5.5, extra=(stuck,))[1].action == STOP
+
+
+def test_launch_delay_counts_down_after_the_go_so_a_shrinking_gap_does_not_stutter():
+    st, out = _out(2.0, 5.3)
+    assert out.action.alpha_v == 1.0
+    _, out = _out(2.0, 5.1, vx=0.1, t=0.2, stack=st)  # 0.2 s into the 0.25 s delay: still a go
+    assert out.action.alpha_v == 1.0
+
+
+def test_flag_off_crossing_picks_the_first_found_on_equal_ttc():
+    r = RouteBuilder.straight(200.0, 11.11)
+    st = AutonomyStack(VehicleParams(), LongitudinalMap(), MPCConfig(), ReferenceConfig())
+    st.reset(r)
+    far = ObjectState(1, ObjectClass.CAR, 105.0, 50.0, 0.8, -np.pi / 2, 4.7, 1.9, 1.6, 0.0, -10.0)
+    near = ObjectState(2, ObjectClass.CAR, 105.0, 25.0, 0.8, -np.pi / 2, 4.7, 1.9, 1.6, 0.0, -5.0)
+    obs = _obs_on(r, 96.0, 0.0, objects=(far, near))
+    st.features(obs)
+    assert st.extractor._crossing(obs, 97.7)[0] == pytest.approx(
+        50.0, abs=1e-6
+    )  # first found, not the smaller dist
