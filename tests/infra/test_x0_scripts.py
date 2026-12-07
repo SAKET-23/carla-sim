@@ -1,6 +1,7 @@
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from tests.infra.g1util import ROOT, run, stub
 
 X0 = ROOT / "infra" / "runpod" / "x0"
-SCRIPTS = ("regen_detection.sh", "resume_pointpillars.sh", "g3_close.sh", "ped_ab_check.sh")
+SCRIPTS = ("regen_detection.sh", "resume_pointpillars.sh", "g3_close.sh", "ped_ab_check.sh", "mpc_timing.sh")
 GOOD = (
     "2026-11-29 12:42:42,626   INFO  Train:   68/80 ( 85%) [   0/800 (  0%)]  Loss: 0.1431 (0.143)  "
     "LR: 5.110e-04  Time cost: 00:05/1:19:12 [00:06/105:36:16]  Acc_iter 53601   "
@@ -172,3 +173,26 @@ def test_shellcheck():
     files = [f"infra/runpod/x0/{n}" for n in SCRIPTS]
     cmd = ["docker", "run", "--rm", "-v", f"{ROOT}:/mnt", "-w", "/mnt", "koalaman/shellcheck:stable", *files]
     assert subprocess.run(cmd, check=False).returncode == 0
+
+
+def test_mpc_timing_dry_run_matrix(tmp_path):
+    out = tmp_path / "out"
+    r = run(
+        X0 / "mpc_timing.sh",
+        ["--dry-run"],
+        {"MPC_TIMING_PY": sys.executable, "OUT_DIR": str(out), "REPO": str(ROOT)},
+        tmp_path / "bin",
+    )
+    assert r.returncode == 0, r.stderr
+    lines = r.stdout.splitlines()
+    assert lines[0] == (
+        "header: case,threads,pinned,carla,n,p50_ms,p99_ms,max_ms,throttled_before,throttled_after,error"
+    )
+    cases = [ln.split() for ln in lines if ln.startswith("case:")]
+    keys = {(c[1].split("_")[0], *(f.split("=")[1] for f in c[2:])) for c in cases}
+    pins = {k[2] for k in keys}
+    assert len(cases) == len(keys) == 2 * 2 * len(pins) * 2  # bare/node x 1/4 threads x pins x carla no/yes
+    assert {k[1] for k in keys} == {"1", "4"} and {k[3] for k in keys} == {"no", "yes"}
+    assert pins in ({"no", "yes"}, {"n/a"})
+    assert {k[0] for k in keys} == {"bare", "node"}
+    assert not out.exists()  # a dry run writes nothing
