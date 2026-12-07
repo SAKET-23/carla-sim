@@ -300,12 +300,15 @@ def iou_pane(pack, tick, w, h, title="BEV IoU per class") -> Pane:
         return _nr(title, pack, tick, w, h, "costmap IoU (costmap + BEV GT)")
     p = Pane(title, w, h).header(pack, tick)
     y = HDR + 16
-    for c in CLASSES:
+    for c in ("road", *CLASSES):
         v = pack.at(f"iou_{c}", tick)
-        hist = pack.metric(f"iou_{c}")[: tick + 1]
+        hist = pack.metric(f"iou_{c}")[: tick + 1] if f"iou_{c}" in pack._cols else np.full(1, np.nan)
         run = float(np.nanmean(hist)) if np.isfinite(hist).any() else float("nan")
         p.bar(
-            (170, y, w - 420, 22), 0.0 if np.isnan(v) else v, PALETTE[c], f"{c} IoU {_f3(v)}  mean {_f3(run)}"
+            (170, y, w - 420, 22),
+            0.0 if np.isnan(v) else v,
+            PALETTE.get(c, (0x80, 0x40, 0x80)),
+            f"{c} IoU {_f3(v)}  mean {_f3(run)}",
         )
         p.text((12, y), c, size=18)
         y += 46

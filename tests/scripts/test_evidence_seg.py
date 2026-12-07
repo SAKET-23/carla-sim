@@ -46,6 +46,7 @@ def test_evidence_seg_fills_l3(tmp_path, monkeypatch):
     (tmp_path / "rig.yaml").write_text(yaml.safe_dump({"sensors": rig}))
     gt = np.zeros((45, 80), np.uint8)
     gt[25:40, 30:60] = 14  # CARLA Car tag
+    gt[40:, :] = 1  # CARLA Roads tag
     for ck in Pack(tmp_path).ticks():
         for c in SURROUND_CAMS:
             d = tmp_path / "raw/cam" / ("sem_" + c[4:])
@@ -53,9 +54,11 @@ def test_evidence_seg_fills_l3(tmp_path, monkeypatch):
             Image.fromarray(gt).save(d / f"{ck:06d}.png")
     pred = np.zeros((45, 80), np.uint8)
     pred[25:40, 30:45] = 2  # train class vehicle: half of the GT car
+    pred[42:, :] = 0  # train class road: most of the GT road strip
     import hybrid_av.perception.segmentation_torch as st
 
-    monkeypatch.setattr(st, "build", lambda cfg: lambda rgb: pred)
+    cfgs = []
+    monkeypatch.setattr(st, "build", lambda cfg: cfgs.append(cfg) or (lambda rgb: pred))
     _mod().run(tmp_path, Path("none.pth"), cells=100)
 
     p = Pack(tmp_path)
@@ -65,7 +68,10 @@ def test_evidence_seg_fills_l3(tmp_path, monkeypatch):
     summ = json.loads((tmp_path / "metrics.json").read_text())["summary"]
     assert 0 < summ["seg_miou"] < 1 and {f"seg_miou_{c}" for c in SURROUND_CAMS} <= set(summ)
     assert summ["bev_iou_Car"] > 0
+    assert cfgs[0]["input_hw"] == [48, 80]  # camera size rounded to 8, not the config's 720x1280 upscale
+    assert 0 < summ["bev_iou_road"] < 1
     texts = render_frame(p, "L3", p.ticks()[-1])[1]
     assert not any("NOT RECORDED" in t for _, t in texts)
     shown = [float(m) for _, t in texts for m in re.findall(r"mean (\d\.\d{3})", t) if t.startswith("mIoU")]
     assert shown and all(abs(s - summ["seg_miou_cam_F"]) < 1e-3 for s in shown[:1])
+    assert any(t.startswith("road IoU") and f"mean {summ['bev_iou_road']:.3f}" in t for _, t in texts)
