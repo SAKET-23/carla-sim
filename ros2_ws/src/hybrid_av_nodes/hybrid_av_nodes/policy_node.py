@@ -19,7 +19,9 @@ class PolicyNode(Node):
             float(self.declare_parameter("dt", 0.05).value),
             int(self.declare_parameter("policy_period", 2).value),
         )
-        qos = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, depth=1)
+        qos = QoSProfile(
+            reliability=ReliabilityPolicy.RELIABLE, depth=16
+        )  # = StampMailbox maxlen: a late action must not drop queued stamps
         self.pub = self.create_publisher(PolicyAction, "/autonomy/policy_action", qos)
         self.create_subscription(FeatureVector, "/autonomy/features", self._on_features, qos)
         self.health = attach_health(self)
