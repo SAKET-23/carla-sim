@@ -5,7 +5,8 @@ cd "$(dirname "$0")/../.."
 if [ "${ROS_DEV_IMAGE_PREBUILT:-0}" != "1" ]; then
   docker build -t carla-sim-ros-dev -f infra/dev/Dockerfile.ros-dev .
 fi
-docker run --rm -v "$PWD":/ws -w /ws carla-sim-ros-dev bash -c '
+docker run --rm --shm-size=2g -e FASTRTPS_DEFAULT_PROFILES_FILE=/ws/infra/dev/fastdds_shm_large.xml \
+  -v "$PWD":/ws -w /ws carla-sim-ros-dev bash -c '
 set -eo pipefail  # no -u: ROS setup.bash reads unset variables
 source /opt/ros/humble/setup.bash
 uv pip install -e . --no-deps

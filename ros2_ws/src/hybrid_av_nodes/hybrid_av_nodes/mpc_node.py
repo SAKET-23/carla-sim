@@ -196,7 +196,7 @@ class MpcNode(Node):
         fm = stamped(FeatureVector())
         C.fill_features(fm, frame, self.mode)
         self.features_pub.publish(fm)
-        if self.core.needs_action(tick):
+        if self.core.needs_action(round(t / self.dt)):  # absolute phase, see PolicyTickGate
             w0 = time.perf_counter()
             a = self.actions.wait_for(t, self.action_timeout)
             call.exclude(time.perf_counter() - w0)
