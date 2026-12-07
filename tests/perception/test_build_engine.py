@@ -4,6 +4,9 @@ import types
 
 import pytest
 
+onnx = pytest.importorskip("onnx")
+from onnx import TensorProto, helper
+
 from hybrid_av.perception.build_engine import build_engine
 
 
@@ -53,12 +56,24 @@ def _install_fakes(monkeypatch, flags):
     return calls
 
 
+def _onnx(path, dtype):
+    w = helper.make_tensor("w", dtype, [1], [1.0])
+    vi = lambda n: helper.make_tensor_value_info(n, dtype, [1])
+    g = helper.make_graph([helper.make_node("Add", ["x", "w"], ["y"])], "g", [vi("x")], [vi("y")], [w])
+    onnx.save(helper.make_model(g), str(path))
+    return path
+
+
 @pytest.mark.parametrize("has_flag", [True, False])
 def test_build_engine_fp16_flag(tmp_path, monkeypatch, has_flag):
     calls = _install_fakes(monkeypatch, {"FP16": "FP16"} if has_flag else {"INT8": "INT8"})
-    onnx = tmp_path / "m.onnx"
-    onnx.write_bytes(b"x")
-    out = build_engine(onnx, tmp_path / "m.engine", fp16=True)
+    out = build_engine(_onnx(tmp_path / "m.onnx", TensorProto.FLOAT), tmp_path / "m.engine", fp16=True)
     meta = json.loads(out.with_name(out.name + ".json").read_text())
     assert calls == (["FP16"] if has_flag else [])
     assert meta["fp16"] is has_flag
+
+
+def test_build_engine_typed_fp16_onnx_recorded(tmp_path, monkeypatch):
+    _install_fakes(monkeypatch, {"INT8": "INT8"})  # TensorRT 11: no FP16 flag, precision is the ONNX's
+    out = build_engine(_onnx(tmp_path / "m.onnx", TensorProto.FLOAT16), tmp_path / "m.engine", fp16=True)
+    assert json.loads(out.with_name(out.name + ".json").read_text())["fp16"] is True
