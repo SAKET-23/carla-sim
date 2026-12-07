@@ -135,3 +135,15 @@ def test_eval_prediction_bag_matches_in_memory(tmp_path):
     assert want["n"] > 10 and res["fde3"]["n"] == want["n"]
     assert res["fde3"]["all"] == pytest.approx(want["all"], abs=1e-6)
     assert res["checks"][0]["name"].startswith("FDE@3") and (tmp_path / "o" / "PRD-08.md").exists()
+
+
+def test_oracle_feeds_ground_truth_states():
+    sc = ep.make_scenario("straight_turn_brake", 0)
+    args = (sc.t, sc.boxes, sc.radar, sc.ego, sc.gt)
+    ep.ORACLE = True
+    try:
+        i, j, d = ep.run_tracker(*args)[20]
+    finally:
+        ep.ORACLE = False
+    assert d.obj is sc.gt[i][j]
+    assert d.x[4] == pytest.approx(sc.gt[i][j].yaw)
