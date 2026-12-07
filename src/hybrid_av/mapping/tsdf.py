@@ -79,6 +79,27 @@ def _surface_nets(tsdf: np.ndarray, valid: np.ndarray, origin: np.ndarray, voxel
     return verts.astype(np.float32), f.astype(np.int32)
 
 
+def _integrate_open3d(depth, K, poses, voxel, sdf_trunc, depth_max) -> Mesh:
+    try:
+        import open3d as o3d
+    except ImportError as e:
+        raise ImportError("backend='open3d' needs open3d (uv sync --extra o3d)") from e
+    H, W = depth[0].shape
+    intr = o3d.camera.PinholeCameraIntrinsic(W, H, K[0, 0], K[1, 1], K[0, 2], K[1, 2])
+    vol = o3d.pipelines.integration.ScalableTSDFVolume(
+        voxel, sdf_trunc, o3d.pipelines.integration.TSDFVolumeColorType.NoColor
+    )
+    grey = o3d.geometry.Image(np.zeros((H, W), np.uint8))
+    for d, T in zip(depth, poses, strict=True):
+        d = np.ascontiguousarray(np.where(np.isfinite(d), d, 0.0), np.float32)
+        rgbd = o3d.geometry.RGBDImage.create_from_color_and_depth(
+            grey, o3d.geometry.Image(d), 1.0, depth_max, convert_rgb_to_intensity=False
+        )
+        vol.integrate(rgbd, intr, np.linalg.inv(T))
+    m = vol.extract_triangle_mesh()
+    return np.asarray(m.vertices, np.float32), np.asarray(m.triangles, np.int32)
+
+
 def integrate_rgbd(
     rgb,
     depth,
@@ -87,10 +108,16 @@ def integrate_rgbd(
     voxel: float = 0.05,
     sdf_trunc: float = 0.15,
     depth_max: float = 30.0,
+    backend: str = "numpy",
 ) -> Mesh:
     """TSDF mesh of depth images (m, H x W each; 0 or NaN = no return; beyond `depth_max` ignored). `rgb` is accepted
-    for interface symmetry: geometry only (colour a mesh with `colour_vertices`)."""
+    for interface symmetry: geometry only (colour a mesh with `colour_vertices`). `backend` is "numpy" (default) or
+    "open3d" (optional extra `o3d`; ScalableTSDFVolume, same voxel and truncation)."""
     K = np.asarray(K, float)
+    if backend == "open3d":
+        return _integrate_open3d(depth, K, poses, voxel, sdf_trunc, depth_max)
+    if backend != "numpy":
+        raise ValueError(f"unknown backend {backend!r}")
     H, W = depth[0].shape
     pts = []
     uu, vv = np.meshgrid(np.arange(0, W, 8), np.arange(0, H, 8))

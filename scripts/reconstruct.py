@@ -85,6 +85,7 @@ def main(argv=None) -> None:
     ap.add_argument("--frames", type=int, default=10)
     ap.add_argument("--voxel", type=float, default=0.05)
     ap.add_argument("--depth-max", type=float, default=30.0)
+    ap.add_argument("--backend", choices=("numpy", "open3d"), default="numpy")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
     if a.depth == "lidar":
@@ -106,11 +107,13 @@ def main(argv=None) -> None:
         depths.append(d)
     t_render = time.perf_counter() - t0
     t0 = time.perf_counter()
-    mesh = integrate_rgbd(None, depths, K, poses, voxel=a.voxel, sdf_trunc=3 * a.voxel, depth_max=a.depth_max)
+    mesh = integrate_rgbd(
+        None, depths, K, poses, voxel=a.voxel, sdf_trunc=3 * a.voxel, depth_max=a.depth_max, backend=a.backend
+    )
     build = time.perf_counter() - t0
     err = plane_error(mesh[0])
     res = {
-        "depth": a.depth, "voxel": a.voxel, "frames": a.frames, "vertices": len(mesh[0]), "faces": len(mesh[1]),
+        "depth": a.depth, "backend": a.backend, "voxel": a.voxel, "frames": a.frames, "vertices": len(mesh[0]), "faces": len(mesh[1]),
         "mean_err_m": float(err.mean()), "p95_err_m": float(np.percentile(err, 95)), "within_0.1m": float((err < 0.1).mean()),
         "build_s": build, "fps": a.frames / build, "render_s": t_render,
     }  # fmt: skip
