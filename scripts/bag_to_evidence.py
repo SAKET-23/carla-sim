@@ -86,7 +86,7 @@ def timing(msgs: dict[str, list], odom_recv: dict[float, float], dt: float) -> d
         row = {"n": len(lst), "hz": float((len(lst) - 1) / span) if span and topic not in LATCHED else None,
                "sim_hz": float((len(lst) - 1) / max(np.nanmax(st) - np.nanmin(st), 1e-9)) if np.isfinite(st).sum() > 1 else None,
                "expected_hz": None if topic in LATCHED or topic == "/safety/health" else 1.0 / dt}  # fmt: skip
-        ok = np.isfinite(st)
+        ok = np.isfinite(st) & (topic not in LATCHED)
         if ok.any():
             j = np.clip(np.searchsorted(stamps, st[ok], side="right") - 1, 0, len(stamps) - 1)
             exact = np.abs(stamps[j] - st[ok]) < 1e-6
@@ -138,6 +138,7 @@ def convert(bag: Path, out: Path, meta: dict | None = None, result: dict | None 
                             "mu_true", "slack_f", "ttc_min", "route_s", "infraction", "obj_dx", "obj_dy")}  # fmt: skip
     last_hb: dict[str, tuple] = {}
     lim: list[float] = []
+    cur_wd: dict[str, int] = {}
     for k, (recv, od) in enumerate(odoms):
         p, q, v = od.pose.pose.position, od.pose.pose.orientation, od.twist.twist.linear
         psi, cmd, diag = (
@@ -167,9 +168,16 @@ def convert(bag: Path, out: Path, meta: dict | None = None, result: dict | None 
         sup, aeb = by_tick["/safety/supervisor"].get(k), by_tick["/safety/aeb"].get(k)
         if sup is not None or aeb is not None:
             outs["supervisor"] = np.array([_SUP.get(sup.state, 3) if sup else 0, float(aeb.data) if aeb else 0.0, sup.tor_remaining if sup else 0.0])  # fmt: skip
-        if k in wd:
-            last_hb.update(wd_rows.get(k, {}))
-            outs["watchdog"] = np.array([[nodes.index(n), last_hb.get(n, (np.nan, np.nan))[0], last_hb.get(n, (np.nan, np.nan))[1], st] for n, st in wd[k].items()])  # fmt: skip
+        cur_wd.update(wd.get(k, {}))  # a node keeps its last reported state until the watchdog says otherwise
+        last_hb.update(wd_rows.get(k, {}))
+        if cur_wd:
+            nan2 = (np.nan, np.nan)
+            outs["watchdog"] = np.array(
+                [
+                    [nodes.index(n), last_hb.get(n, nan2)[0], last_hb.get(n, nan2)[1], st]
+                    for n, st in cur_wd.items()
+                ]
+            )
         w.add(k, float(stamps[k]), k, raw=raw, outputs=outs)
         if route_xy is not None:
             d = np.hypot(route_xy[:, 0] - p.x, route_xy[:, 1] - p.y)

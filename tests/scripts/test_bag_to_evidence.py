@@ -86,6 +86,8 @@ def make_bag(path: Path, with_supervisor=True):
                 rep.node, rep.period_ms, rep.compute_ms = "mpc_node", 50.0, 3.0
                 put(w, "/safety/health", t, rep, 0.003)
                 row = hdr(d.blank(ts, "hybrid_av_msgs/msg/NodeHealth"), t)
+                if k % 2:
+                    continue  # no watchdog row on odd ticks: the state carries forward
                 row.node, row.period_ms = "mpc_node:OK" if k < 20 else "mpc_node:DEAD", float("nan")
                 put(w, "/safety/health", t, row, 0.004)
     return path
@@ -115,7 +117,7 @@ def test_bag_becomes_a_pack(pack):
         and pack.get("supervisor", 22)[0] == 3
         and pack.get("supervisor", 27)[1] == 1
     )
-    assert pack.get("watchdog", 3)[0, 3] == 0 and pack.get("watchdog", 22)[0, 3] == 2
+    assert pack.get("watchdog", 3)[0, 3] == 0 and pack.get("watchdog", 23)[0, 3] == 2
     assert pack.manifest["watchdog_nodes"] == ["mpc_node"] and np.isclose(pack.get("watchdog", 3)[0, 2], 0.05)
     assert pack.static("route_xy").shape == (101, 2)
 
@@ -131,6 +133,7 @@ def test_timing_in_manifest(pack):
     )
     assert tm["/autonomy/mpc_diagnostics"]["stamp_skew_ms"] < 1e-3
     assert pack.static("timing:/autonomy/reference").shape == (N, 2)
+    assert "latency_ms_p50" not in tm["/carla/ego/route"]
 
 
 def test_without_supervisor_topics_stream_is_absent(tmp_path):
