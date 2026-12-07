@@ -196,10 +196,10 @@ class CarlaSim:
             if cfg.weather is not None
             else weather_params(sc.weather)
             if sc.weather != "default"
-            else carla.WeatherParameters(wetness=80.0, precipitation_deposits=70.0)
+            else carla.WeatherParameters(sun_altitude_angle=45.0, wetness=80.0, precipitation_deposits=70.0)
             if wet
-            else carla.WeatherParameters()
-        )
+            else carla.WeatherParameters.ClearNoon
+        )  # WeatherParameters() puts the sun at 0 deg: the whole scene renders red (A2 probe 2026-12-07)
 
         self._director = ActorDirector(
             self.world, self.tm, sc, self._route, np.random.default_rng(sc.seed), s.actors

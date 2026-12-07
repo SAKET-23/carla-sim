@@ -64,11 +64,8 @@ def test_weather_preset_applied(fake_carla):
     _sim().reset(straight_nominal(weather="night_fog sun=-12.0 fog=65.0 base=cut_in"))
     w = fake_carla.last_world.weather
     assert (w.sun_altitude_angle, w.fog_density) == (-12.0, 65.0)
-    _sim().reset(straight_nominal())  # 'default': the scenario names no preset, the clear-sky default stays
-    w = fake_carla.last_world.weather
-    assert all(w is not p for p in vars(fake_carla.WeatherParameters).values()) and not hasattr(
-        w, "fog_density"
-    )
+    _sim().reset(straight_nominal())  # 'default': ClearNoon (the zero WeatherParameters puts the sun at the horizon)
+    assert fake_carla.last_world.weather is fake_carla.WeatherParameters.ClearNoon
 
 
 def test_weather_independent_of_friction(fake_carla):
