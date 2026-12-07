@@ -64,7 +64,9 @@ def test_weather_preset_applied(fake_carla):
     _sim().reset(straight_nominal(weather="night_fog sun=-12.0 fog=65.0 base=cut_in"))
     w = fake_carla.last_world.weather
     assert (w.sun_altitude_angle, w.fog_density) == (-12.0, 65.0)
-    _sim().reset(straight_nominal())  # 'default': ClearNoon (the zero WeatherParameters puts the sun at the horizon)
+    _sim().reset(
+        straight_nominal()
+    )  # 'default': ClearNoon (the zero WeatherParameters puts the sun at the horizon)
     assert fake_carla.last_world.weather is fake_carla.WeatherParameters.ClearNoon
 
 

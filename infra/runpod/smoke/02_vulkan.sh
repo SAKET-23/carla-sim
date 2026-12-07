@@ -16,8 +16,8 @@ check() { # label, summary text
   devices=$(echo "$out" | grep -c 'deviceName' || true)
   software=$(echo "$out" | grep 'deviceName' | grep -ciE 'llvmpipe|lavapipe' || true)
   if [ "$devices" -gt 0 ] && [ "$devices" -eq "$software" ]; then die "$who: only software devices (llvmpipe/lavapipe)"; fi
-  echo "$out" | grep 'deviceName' | grep -qiF "$short" || die "$who: no deviceName matching '$short'"
-  echo "$out" | grep -q 'driverID *= *DRIVER_ID_NVIDIA_PROPRIETARY' || die "$who: no DRIVER_ID_NVIDIA_PROPRIETARY"
+  grep 'deviceName' <<<"$out" | grep -iF "$short" >/dev/null || die "$who: no deviceName matching '$short'"
+  grep -q 'driverID *= *DRIVER_ID_NVIDIA_PROPRIETARY' <<<"$out" || die "$who: no DRIVER_ID_NVIDIA_PROPRIETARY"
   echo "$who: ok"
 }
 

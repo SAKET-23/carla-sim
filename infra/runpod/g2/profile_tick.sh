@@ -28,7 +28,7 @@ carla_pid() { pgrep -n -f CarlaUE4-Linux-Shipping || true; }
 
 wait_ports_free() {
   for _ in $(seq 60); do
-    ss -ltnH | grep -qE ':(2000|2001)\s' || return 0
+    grep -qE ':(2000|2001)\s' <<<"$(ss -ltnH)" || return 0
     sleep 1
   done
   echo "ports 2000/2001 still in use after 60s" >&2

@@ -118,7 +118,6 @@ def label_boxes(world, ego, snap, pts: np.ndarray, vis_frac=None, static=(), cou
             drops[f"{reason or 'kept'}:{b.cls.name}"] += 1
         return reason is None
 
-
     e = snap.find(ego.id)  # ECC-30: poses from the snapshot of the scan's frame, not from a later actor read
     state = convert.ego_from_actor(
         e.get_transform(), e.get_velocity(), e.get_angular_velocity(), e.get_acceleration(), 0.0, lambda p: p
@@ -244,7 +243,9 @@ def main(argv=None) -> None:
                 if saved % ef == 0:
                     session.world.set_weather(weather_params(sched[saved // ef]))
                 pts = lidar_in_base(data["lidar"], specs["lidar"])
-                boxes = label_boxes(session.world, c.ego, snap, pts, static=static, counts=gt_kind, drops=drops)
+                boxes = label_boxes(
+                    session.world, c.ego, snap, pts, static=static, counts=gt_kind, drops=drops
+                )
                 idx = idx0 + n
                 extras = None
                 if a.images:
