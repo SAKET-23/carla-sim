@@ -104,7 +104,7 @@ class MpcNode(Node):
         self.create_subscription(RouteInfo, "/carla/ego/route", self._on_route, latched)
         # the action arrives while an input callback is blocked waiting for it: separate callback group
         self.create_subscription(
-            PolicyAction, "/autonomy/policy_action", self._on_action, reliable(1),
+            PolicyAction, "/autonomy/policy_action", self._on_action, reliable(16),
             callback_group=MutuallyExclusiveCallbackGroup(),
         )  # fmt: skip
         planner = p("planner", "route").value
@@ -122,7 +122,7 @@ class MpcNode(Node):
                 OddStatus, "/safety/odd", lambda m: self.core.on_odd(m.mu_est), reliable(10)
             )
             self.aeb_pub = self.create_publisher(Bool, "/safety/aeb", reliable(10))
-        self.features_pub = self.create_publisher(FeatureVector, "/autonomy/features", reliable(1))
+        self.features_pub = self.create_publisher(FeatureVector, "/autonomy/features", reliable(16))
         self.diag_pub = self.create_publisher(MpcDiagnostics, "/autonomy/mpc_diagnostics", reliable(10))
         self.ref_pub = self.create_publisher(ReferenceTrajectory, "/autonomy/reference", reliable(1))
         self.cmd_pub = self.create_publisher(VehicleCommand, "/carla/ego/command", reliable(1))
