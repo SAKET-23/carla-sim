@@ -136,3 +136,13 @@ def test_reconstruct_synthetic_camera(tmp_path):
     m.main(["--depth", "camera", "--synthetic", "--frames", "3", "--voxel", "0.2", "--out", str(tmp_path)])
     r = json.loads((tmp_path / "metrics.json").read_text())
     assert (tmp_path / "mesh.png").exists() and r["within_0.1m"] > 0.95
+
+
+def test_open3d_backend_agrees_with_numpy():
+    pytest.importorskip("open3d")
+    depth, poses = _wall(frames=2)
+    a = integrate_rgbd(None, depth, K, poses, voxel=0.05, sdf_trunc=0.15)
+    b = integrate_rgbd(None, depth, K, poses, voxel=0.05, sdf_trunc=0.15, backend="open3d")
+    assert len(b[0]) > 100 and np.abs(b[0][:, 2] - 5.0).max() < 0.05  # both put the surface on the wall
+    d = mesh_distance(a, b)
+    assert d["mean"] < 0.05 and d["p95"] < 0.05  # within one voxel

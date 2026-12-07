@@ -1,0 +1,32 @@
+{
+ "input": "synthetic street, scripts/reconstruct.py --depth camera --synthetic --frames 10 --voxel 0.05 (sdf_trunc 0.15, depth_max 30), 320x240; same input as the 1.8 fps of experiment-log row 210",
+ "machine": "macOS-27.2.1-arm64-arm-64bit arm64 Apple M4 Pro, CPU, python 3.10.16",
+ "open3d_version": "0.19.0",
+ "bar_fps": 5,
+ "note": "Mac figure only; the 5 fps bar is a pod bar and the pod run decides",
+ "agreement_open3d_vs_numpy_mesh_distance_m": {
+  "open3d_to_numpy": {
+   "mean": 0.027668650506302673,
+   "p95": 0.12267051591367278
+  },
+  "numpy_to_open3d": {
+   "mean": 0.024962800507865743,
+   "p95": 0.0653626331801364
+  },
+  "voxel_m": 0.05
+ },
+ "numpy": {
+  "fps": 1.823272228506164,
+  "build_s_best_of_3": 5.48464449995663,
+  "vertices": 283335,
+  "mean_plane_err_m": 0.00931731890887022,
+  "p95_plane_err_m": 0.038204170763492584
+ },
+ "open3d": {
+  "fps": 7.529132090466796,
+  "build_s_best_of_3": 1.3281743340194225,
+  "vertices": 256247,
+  "mean_plane_err_m": 0.008854218758642673,
+  "p95_plane_err_m": 0.02500009536743164
+ }
+}
