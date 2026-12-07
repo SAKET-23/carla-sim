@@ -64,8 +64,10 @@ class Session:
         return out
 
     def ego(self):
-        spawn = self.world.get_map().get_spawn_points()[0]
-        return self.spawn("vehicle.tesla.model3", spawn)
+        self.ego_spawn = self.world.get_map().get_spawn_points()[
+            0
+        ]  # get_transform() reads (0,0,0) until a tick
+        return self.spawn("vehicle.tesla.model3", self.ego_spawn)
 
     def tick(self, n):
         for _ in range(n):
@@ -154,8 +156,10 @@ def _car(s, ego, d, parked=True):
     """A car `d` m down the road from the ego (map waypoint, so it is on the road, not in a building)."""
     import carla
 
-    wp = s.world.get_map().get_waypoint(ego.get_transform().location).next(d)[0].transform
+    e = s.ego_spawn.location
+    wp = s.world.get_map().get_waypoint(e).next(d)[0].transform
     loc = carla.Location(wp.location.x, wp.location.y, wp.location.z + 0.5)
+    s.car_distance_spawn = math.hypot(loc.x - e.x, loc.y - e.y)  # visible if the car is misplaced
     car = s.spawn("vehicle.audi.tt", carla.Transform(loc, wp.rotation))
     if parked:
         car.apply_control(carla.VehicleControl(brake=1.0, hand_brake=True))
@@ -175,6 +179,7 @@ def case_radar_range(world, ticks=20):
     depth = _detections(msgs)[:, 3]
     far = depth[(depth >= 100) & (depth <= 150)]
     return {
+        "car_distance_spawn": s.car_distance_spawn,
         "car_distance_m": math.hypot(
             c.x - e.x, c.y - e.y
         ),  # straight line to the car placed 120 m along the road
@@ -213,6 +218,7 @@ def case_radar_sign(world, ticks=20, speed=8.0, gate_m=5.0):
         ego = s.ego()
         msgs = _radar(s, ego, range=100)
         car = _car(s, ego, d, parked=False)
+        car_distance_spawn = s.car_distance_spawn
         car.apply_control(
             carla.VehicleControl(manual_gear_shift=True, gear=0)
         )  # neutral: locked wheels slowed it to 2.4 m/s
@@ -245,6 +251,7 @@ def case_radar_sign(world, ticks=20, speed=8.0, gate_m=5.0):
     car_v = float(np.median(v)) if v else None
     return {
         "car_velocity": car_v,
+        "car_distance_spawn": car_distance_spawn,
         "car_returns": len(v),
         "nonphysical_returns": nonphysical,
         "car_speed_mps": car_speed,
