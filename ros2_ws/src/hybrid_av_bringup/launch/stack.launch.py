@@ -150,7 +150,12 @@ def _nodes(context):
                             goal="" if a["goal"] == "route" else a["goal"]))  # fmt: skip
     if safety:  # watch only what this launch starts: absent nodes would read DEAD (and can trigger an MRM)
         actions.append(
-            node("hybrid_av_nodes", "watchdog_node", watch=",".join(_watched(perception, fused, frenet)))
+            node(
+                "hybrid_av_nodes",
+                "watchdog_node",
+                watch=",".join(_watched(perception, fused, frenet)),
+                sensors=a["sim"] == "carla",
+            )  # LiteSim has no sensor heartbeats: they would read lost
         )
     if fused:  # publishes /localization/ego_state and the TF itself
         actions.append(node("hybrid_av_nodes", "fusion_localization_node"))

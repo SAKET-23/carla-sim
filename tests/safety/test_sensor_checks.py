@@ -110,7 +110,9 @@ def test_node_kill_dead_within_0_3s():
 
 def test_critical_nodes_publish_at_least_10hz():
     crit = {s.node: s for s in load_specs(WATCHDOG) if s.critical}
-    assert set(crit) == {"localization_node", "mpc_node", "planner_node", "detection_node", "tracker_node"}
+    assert set(crit) == {
+        "localization_node", "fusion_localization_node", "mpc_node", "planner_node", "detection_node", "tracker_node",
+    }  # fmt: skip
     assert all(20.0 / s.period_ticks >= 10.0 for s in crit.values())
 
 
