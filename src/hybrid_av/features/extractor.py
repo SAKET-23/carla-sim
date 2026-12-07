@@ -171,15 +171,21 @@ class FeatureExtractor:
 
     def _crossing(self, obs: Observation, front_s: float):
         """Vehicle reaching the conflict point soonest: (dist along its path, speed, ttc, route dist from bumper)."""
-        none = (CROSS_RANGE, 0.0, TTC_HI, 0.0)
+        best = min(self.crossings(obs, front_s), default=None)
+        if best is None:
+            return (CROSS_RANGE, 0.0, TTC_HI, 0.0)
+        return best[1], best[2], min(best[0], TTC_HI), best[3]
+
+    def crossings(self, obs: Observation, front_s: float) -> list[tuple[float, float, float, float]]:
+        """Every crossing vehicle as (ttc, dist along its path, speed, route dist from bumper to its conflict point)."""
         route, e = self.route, obs.ego
         sg = np.arange(front_s, min(front_s + CROSS_RANGE, route.length), 0.5)
+        found = []
         if len(sg) < 2:
-            return none
+            return found
         rs = route.sample(sg)
         a = np.column_stack([rs["x"], rs["y"]])
         seg = a[1:] - a[:-1]
-        best = None  # (t, dist, speed, s_conflict)
         for o in obs.objects:
             speed = float(np.hypot(o.vx, o.vy))
             if o.cls not in _VEHICLES or speed < CLOSING_MIN:
@@ -200,8 +206,6 @@ class FeatureExtractor:
             if abs(wrap_angle(np.arctan2(o.vy, o.vx) - np.arctan2(seg[i, 1], seg[i, 0]))) >= CROSS_MAX_ANGLE:
                 continue  # oncoming on a curve, not genuinely crossing
             tt, dist = t[i] * CROSS_HORIZON, t[i] * CROSS_HORIZON * speed
-            if dist <= CROSS_RANGE and (best is None or tt < best[0]):
-                best = (tt, dist, speed, sg[i] + u[i] * (sg[i + 1] - sg[i]) - front_s)
-        if best is None:
-            return none
-        return best[1], best[2], min(best[0], TTC_HI), best[3]
+            if dist <= CROSS_RANGE:
+                found.append((tt, dist, speed, sg[i] + u[i] * (sg[i + 1] - sg[i]) - front_s))
+        return found

@@ -57,6 +57,11 @@ JUNCTION_STOP_M = (
 )
 JUNCTION_STOP_DECEL = 3.0  # m/s2: a stop needing more than this is not attempted
 _YIELD_ALPHA = 0.3  # speed multiplier below which the policy is stopping
+GAP_MARGIN_S = 1.0  # s, slack between the accepted gap and the launch's clear time
+GAP_WAIT_V, GAP_WAIT_M = (
+    1.0,
+    10.0,
+)  # m/s, m: the gap test runs only while waiting at the line (creeping or stopped)
 OCC_MARGIN_M = 2.0  # m kept clear short of the zone a parked car hides
 OCC_CREEP = 4.0  # m/s floor of the occlusion cap while beside the occluder
 _OCC_LAT = 2.5  # m, a box whose centre is at most this far outside the lane edge can hide a road user
@@ -186,6 +191,7 @@ class AutonomyStack:
         nmpc_cfg: NMPCConfig | None = None,
         occlusion_cap: bool = False,
         friction_cap_mu: float | None = None,
+        gap_accept_a: float | None = None,
     ):
         """frenet mode only: `tracker` (anything with track_details(), i.e. Tracker with filter imm) replaces the
         constant-velocity predictions; mapping "local" feeds the lattice a costmap from the voxel grid."""
@@ -211,6 +217,10 @@ class AutonomyStack:
         self.friction_cap_mu = (
             friction_cap_mu  # route mode: design mu for the curve speed cap while the wet cue is on
         )
+        self.gap_accept_a = (
+            gap_accept_a  # route mode + junction_yield: launch acceleration of the stack's own gap test
+        )
+        self._go = False  # gap accepted: latched until the nose is past the junction entry
         self.pred_cfg, self.map_cfg = pred_cfg or PredictionConfig(), map_cfg or MappingConfig()
         self.lattice_cfg, self.behavior_cfg = lattice_cfg or LatticeConfig(), behavior_cfg or BehaviorConfig()
         self.ref_gen = ReferenceGenerator(ref_cfg, mpc_cfg)
@@ -250,6 +260,7 @@ class AutonomyStack:
             self.extractor = FeatureExtractor(self.params, route)
         self.mpc.reset()
         self.last_control = Control(0.0, 0.0)
+        self._go = False
         if self.safety:
             self.selector, self._aeb = FallbackSelector(self.params, self.fb_cfg), AebState()
 
@@ -347,7 +358,11 @@ class AutonomyStack:
             2 * self.ref_cfg.a_lon_comfort
         ):
             stop_s = None  # cannot stop at comfort deceleration: proceed through yellow
+        if not np.isfinite(feats.dist_to_junction):
+            self._go = False
         if self.junction_yield and np.isfinite(feats.dist_to_junction):
+            if self.gap_accept_a is not None:
+                action = self._gap_accept(obs, feats, action)
             stop_s = self._junction_stop(ego, feats, action, stop_s)
         if stop_s is not None:
             stop_s -= self.params.a + BUMPER_EXTRA  # line is a bumper position; the reference s is the CG's
@@ -428,6 +443,22 @@ class AutonomyStack:
                     break
         return enter, near
 
+    def _gap_accept(self, obs: Observation, feats: FeatureFrame, action: PolicyAction) -> PolicyAction:
+        """The feature's clear time assumes a constant 2 m/s from rest (twice a real launch), so the merged stream almost
+        never offers a gap. Here every crossing car is tested against its own conflict point (the turn crosses each lane
+        further along): the launch at `gap_accept_a` must clear it by the car's length and 2 m, GAP_MARGIN_S before the
+        car arrives. Once all pass, the go is latched (junction stop lifted, the policy's stop overridden) until the
+        nose is past the entry. Only while waiting at the line: a moving ego keeps the policy's own approach."""
+        v, a = obs.ego.vx, self.gap_accept_a
+        if not self._go and v < GAP_WAIT_V and feats.dist_to_junction <= GAP_WAIT_M:
+            cars = self.extractor.crossings(obs, feats.route_s + self.params.a + BUMPER_EXTRA)
+            d = [c[3] + self.params.length + 2.0 for c in cars]
+            self._go = bool(cars) and all(
+                c[0] - (np.sqrt(v**2 + 2 * a * di) - v) / a >= GAP_MARGIN_S
+                for c, di in zip(cars, d, strict=True)
+            )
+        return replace(action, alpha_v=max(action.alpha_v, 1.0), brake=0.0) if self._go else action
+
     def _junction_stop(
         self, ego, feats: FeatureFrame, action: PolicyAction, stop_s: float | None
     ) -> float | None:
@@ -438,7 +469,7 @@ class AutonomyStack:
         d = max(
             feats.dist_to_junction - JUNCTION_STOP_M, 0.1
         )  # past the line: stop where it is (a line at or behind s0 is ignored)
-        yielding = gap < (1.0 if ego.vx < 0.3 else 0.0) or action.alpha_v < _YIELD_ALPHA
+        yielding = not self._go and (gap < (1.0 if ego.vx < 0.3 else 0.0) or action.alpha_v < _YIELD_ALPHA)
         if yielding and (
             ego.vx < HOLD_SPEED or ego.vx**2 / (2 * JUNCTION_STOP_DECEL) < d
         ):  # a creep past the line is held too
