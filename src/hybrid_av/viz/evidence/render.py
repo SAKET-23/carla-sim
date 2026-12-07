@@ -29,7 +29,7 @@ from hybrid_av.viz.evidence.draw import (
     to_ego,
 )  # fmt: skip
 from hybrid_av.viz.evidence.metrics import CLASSES, bar_met
-from hybrid_av.viz.evidence.pack import EGO_COLS, Pack
+from hybrid_av.viz.evidence.pack import BEV_GROUND, EGO_COLS, Pack
 
 SUP_STATES = ("NOMINAL", "DEGRADED", "TOR", "MRM")
 CAM_MOUNT = {
@@ -47,7 +47,10 @@ SURROUND = (
 SEG_RGB = np.array(
     [[(i * 67) % 256, (i * 131 + 60) % 256, (i * 29 + 110) % 256] for i in range(32)], np.uint8
 )
-BEV_RGB = np.array([[30, 32, 40], *[PALETTE[c] for c in CLASSES]], np.uint8)
+GROUND_RGB = {"road": (90, 90, 96), "sidewalk": (140, 150, 90)}
+BEV_RGB = np.array(
+    [[30, 32, 40], *[PALETTE[c] for c in CLASSES], *[GROUND_RGB[g] for g in BEV_GROUND]], np.uint8
+)
 ROW = 26
 
 
@@ -284,6 +287,11 @@ def seg_tile(pack, tick, w, h, cam, name) -> Pane:
         p.text((8, h - 20), "NOT RECORDED: segmentation", fill=AMBER, size=14)
         return p
     ov = Image.blend(img, Image.fromarray(SEG_RGB[seg % len(SEG_RGB)]).resize(img.size, Image.NEAREST), 0.5)
+    m = pack.ego_mask(cam)
+    if m is not None:  # our own body: not scored, drawn gray
+        a = np.array(ov)
+        a[m] = 70
+        ov = Image.fromarray(a)
     p.fit(ov)
     v = pack.at(f"seg_miou_{cam}", tick)
     run = pack.summary(tick).get(f"seg_miou_{cam}", float("nan"))
@@ -302,7 +310,8 @@ def bev_sem_pane(pack, tick, w, h, key, title) -> Pane:
         )
     )
     r = pack.manifest["bev_range"]
-    p.text((8, h - 20), f"BEV +-{r:.0f} m, up = forward", fill=DIM, size=13)
+    note = "" if pack.has("detections") else "  objects: needs evidence_det"
+    p.text((8, h - 20), f"BEV +-{r:.0f} m, up = forward{note}", fill=DIM, size=13)
     return p
 
 
@@ -311,15 +320,17 @@ def iou_pane(pack, tick, w, h, title="BEV IoU per class") -> Pane:
         return _nr(title, pack, tick, w, h, "costmap IoU (costmap + BEV GT)")
     p = Pane(title, w, h).header(pack, tick)
     y = HDR + 16
-    for c in ("road", *CLASSES):
+    for c in (*BEV_GROUND, *CLASSES):
         v = pack.at(f"iou_{c}", tick)
         hist = pack.metric(f"iou_{c}")[: tick + 1] if f"iou_{c}" in pack._cols else np.full(1, np.nan)
         run = float(np.nanmean(hist)) if np.isfinite(hist).any() else float("nan")
         p.bar(
             (170, y, w - 420, 22),
             0.0 if np.isnan(v) else v,
-            PALETTE.get(c, (0x80, 0x40, 0x80)),
-            f"{c} IoU {_f3(v)}  mean {_f3(run)}",
+            PALETTE.get(c) or GROUND_RGB[c],
+            f"{c} IoU {_f3(v)}  mean {_f3(run)}"
+            if c in BEV_GROUND or pack.has("detections")
+            else f"{c}: needs evidence_det",
         )
         p.text((12, y), c, size=18)
         y += 46

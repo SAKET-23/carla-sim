@@ -1,10 +1,14 @@
-"""Offline pass over a CARLA evidence pack: segment the 6 surround cameras and fuse a flat-ground BEV (L3 layout).
+"""Offline pass over a CARLA evidence pack: segment the 6 surround cameras and fuse a BEV (L3 layout).
 
   evidence_seg.py --pack DIR --model seg.pth [--device cpu|mps] [--bev-cells 200]
 Writes outputs/seg/<cam>/<tick>.png (PIDNet train-class ids), outputs/bev_NNNN.npz ("costmap" = BEV of the prediction,
-"bev_gt" = same projection of the semantic GT cameras raw/cam/sem_<F..RR>), and updates manifest.json,
-metrics_per_tick.csv (seg_miou_<cam>, iou_<class>) and metrics.json. BEV ids: 1 Car (vehicle), 4 Pedestrian (person),
-0 everything else; Truck and Cyclist are not separable by the 8 training classes, so their IoU stays NaN.
+"bev_gt" = the same for the semantic GT cameras raw/cam/sem_<F..RR>), and updates manifest.json,
+metrics_per_tick.csv (seg_miou_<cam>, iou_<class>) and metrics.json. BEV ids: 1..4 = CLASSES (Car, Truck, Cyclist,
+Pedestrian) from rotated 3D boxes (costmap: outputs/det_*.npz, run evidence_det.py first; bev_gt: GT actors), never from
+IPM, which smears anything above the ground; 5 road, 6 sidewalk from flat-ground IPM of the segmentation.
+Ego body: pixels that the GT labels vehicle in >= 95% of the frames (static in the camera) are saved as
+outputs/ego_mask_<cam>.png and excluded from seg mIoU, IPM and the confusion matrices (outputs/seg_confusion.json,
+rows GT, cols prediction, TRAIN_CLASSES order); the ego footprint is cleared from the BEV.
 """
 
 import argparse
@@ -17,14 +21,14 @@ import numpy as np
 import yaml
 
 from hybrid_av.perception.classes import CARLA_TAG_TO_TRAIN, IGNORE_ID, TRAIN_CLASSES
-from hybrid_av.viz.evidence.ipm import bev_from_cameras
+from hybrid_av.viz.evidence.ipm import bev_from_cameras, boxes_bev, clear_ego
 from hybrid_av.viz.evidence.metrics import CLASSES, SURROUND_CAMS, seg_iou
-from hybrid_av.viz.evidence.pack import _NSEG, _SUB, SHARD, Pack, _save_image
+from hybrid_av.viz.evidence.pack import _NSEG, _SUB, BEV_NAMES, SHARD, Pack, _save_image
 from hybrid_av.viz.evidence.tickmetrics import summarize
 
-ROAD = TRAIN_CLASSES.index("road")
-BEV_ID = np.zeros(256, np.uint8)  # train class -> BEV id
-BEV_ID[TRAIN_CLASSES.index("vehicle")], BEV_ID[TRAIN_CLASSES.index("person")] = 1, 4
+GROUND_ID = np.zeros(256, np.uint8)  # train class -> BEV ground id
+GROUND_ID[TRAIN_CLASSES.index("road")], GROUND_ID[TRAIN_CLASSES.index("sidewalk")] = 5, 6
+EGO_FRAC = 0.95
 _SEG_CFG = Path(__file__).resolve().parents[1] / "configs/perception/segmentation.yaml"
 
 
@@ -35,6 +39,30 @@ def _rig(pack_dir: Path):
             m = s["mount"]
             mounts[s["id"]], fov = (m["x"], m["y"], m["z"], m["yaw"]), float(s["attributes"]["fov"])
     return mounts, fov
+
+
+def _boxes(a: np.ndarray, cols: list) -> np.ndarray:
+    """Rows x y l w yaw id for boxes_bev; `cols` picks x y l w yaw cls, the BEV id is cls + 1."""
+    b = a[:, cols].astype(float)
+    b[:, 5] += 1
+    return b
+
+
+def _paint(ground: np.ndarray, objects: np.ndarray) -> np.ndarray:
+    return np.where(objects > 0, objects, ground)
+
+
+def _ego_masks(pack: Pack, cams: list, ticks: list) -> dict:
+    """cam -> (H,W) bool, True where the GT semantic is vehicle in >= EGO_FRAC of the frames."""
+    veh, out = TRAIN_CLASSES.index("vehicle"), {}
+    for cam in cams:
+        n, hits = 0, 0
+        for tick in ticks:
+            gt = pack.image("raw", "sem_" + cam[4:], tick)
+            if gt is not None:
+                hits, n = hits + (CARLA_TAG_TO_TRAIN[gt] == veh), n + 1
+        out[cam] = hits >= EGO_FRAC * n if n else np.zeros(pack.image("raw", cam, ticks[0]).size[::-1], bool)
+    return out
 
 
 def run(pack_dir: Path, model: Path, device: str = "cpu", cells: int = 200) -> dict:
@@ -55,8 +83,14 @@ def run(pack_dir: Path, model: Path, device: str = "cpu", cells: int = 200) -> d
     cfg["input_hw"] = [round(h / 8) * 8, round(w / 8) * 8]
     seg = build(cfg)
     rng, cols, bev, t0 = pack.manifest["bev_range"], {}, {}, time.time()
-    for tick in pack.ticks():
-        pred_b, gt_b, road_p, road_g, row = {}, {}, {}, {}, {}
+    ticks = pack.ticks()
+    masks = _ego_masks(pack, cams, ticks)
+    for cam, m in masks.items():
+        _save_image(pack_dir / "outputs" / f"ego_mask_{cam}", m.astype(np.uint8) * 255)
+    conf = {c: np.zeros((len(TRAIN_CLASSES),) * 2, np.int64) for c in cams}
+    has_det = pack.has("detections")
+    for tick in ticks:
+        pred_b, gt_b, row = {}, {}, {}
         for cam in cams:
             img = pack.image("raw", cam, tick)
             if img is None:
@@ -67,21 +101,28 @@ def run(pack_dir: Path, model: Path, device: str = "cpu", cells: int = 200) -> d
             if gt is None:
                 continue
             gt = CARLA_TAG_TO_TRAIN[gt]
-            ok = gt != IGNORE_ID
+            ego = masks[cam]
+            ok = (gt != IGNORE_ID) & ~ego
+            n = len(TRAIN_CLASSES)
             row[f"seg_miou_{cam}"] = float(
-                np.nanmean(seg_iou(np.where(ok, pred, IGNORE_ID), gt, len(TRAIN_CLASSES)))
+                np.nanmean(seg_iou(np.where(ok, pred, IGNORE_ID), np.where(ok, gt, IGNORE_ID), n))
             )
-            pred_b[cam], gt_b[cam] = BEV_ID[pred], np.where(ok, BEV_ID[gt], 0)
-            road_p[cam], road_g[cam] = (pred == ROAD).astype(np.uint8), (gt == ROAD).astype(np.uint8)
+            conf[cam] += np.bincount(gt[ok].astype(int) * n + pred[ok], minlength=n * n).reshape(n, n)
+            pred_b[cam], gt_b[cam] = np.where(ego, 0, GROUND_ID[pred]), np.where(ok, GROUND_ID[gt], 0)
         if pred_b:
-            c, g = (bev_from_cameras(x, mounts, cells, rng, fov) for x in (pred_b, gt_b))
-            rp, rg = (bev_from_cameras(x, mounts, cells, rng, fov) for x in (road_p, road_g))
-            row["iou_road"] = float(
-                seg_iou(rp, rg, 2)[1]
-            )  # flat-ground IPM is valid for road, not for objects
+            c, g = (clear_ego(bev_from_cameras(x, mounts, cells, rng, fov), rng) for x in (pred_b, gt_b))
+            actors, dets = pack.get("actors", tick), pack.get("detections", tick)
+            if actors is not None and len(actors):  # actors: id cls x y z l w h yaw
+                g = clear_ego(_paint(g, boxes_bev(_boxes(actors, [2, 3, 5, 6, 8, 1]), cells, rng)), rng)
+            if dets is not None and len(dets):  # detections: x y z l w h yaw score cls
+                c = clear_ego(_paint(c, boxes_bev(_boxes(dets, [0, 1, 3, 4, 6, 8]), cells, rng)), rng)
             bev.setdefault(tick // SHARD, {}).update({f"costmap@{tick}": c, f"bev_gt@{tick}": g})
-            row.update({f"iou_{n}": v for n, v in zip(("bg", *CLASSES), seg_iou(c, g, _NSEG), strict=True)})
+            iou = dict(zip(BEV_NAMES, seg_iou(c, g, _NSEG), strict=True))
+            row.update({f"iou_{n}": v if has_det or n not in CLASSES else np.nan for n, v in iou.items()})
         cols[tick] = row
+    (pack_dir / "outputs" / "seg_confusion.json").write_text(
+        json.dumps({c: m.tolist() for c, m in conf.items()}, indent=1)
+    )
     for k, arrays in bev.items():
         np.savez_compressed(pack_dir / "outputs" / f"bev_{k:04d}.npz", **arrays)
     _update(pack_dir, pack, cols, cams)
