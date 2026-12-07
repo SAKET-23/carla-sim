@@ -169,6 +169,41 @@ def test_probe_radar_range_and_car_on_road(fake_carla, monkeypatch):
     assert abs(r["car_distance_m"] - 120.0) < 1e-6  # waypoint.next(120) from spawn 0
 
 
+def test_probe_radar_range_reads_car_distance_after_tick(fake_carla, monkeypatch):
+    patch_radar(monkeypatch, fake_carla, [[0.0, 0.0, 0.0, 120.0]])
+    monkeypatch.setattr(probe, "SETTLE_S", 0)
+    world, orig = fake_carla.FakeWorld, fake_carla.FakeWorld.tick
+
+    def tick(self, seconds=None):
+        for a in self.actors.values():  # the car moves during the tick (spawn settling)
+            if a.type_id == "vehicle.audi.tt":
+                loc = a.transform.location  # a new object, as real CARLA returns copies
+                a.transform = fake_carla.Transform(
+                    fake_carla.Location(loc.x + 3.0, loc.y, loc.z), a.transform.rotation
+                )
+        return orig(self, seconds)
+
+    monkeypatch.setattr(world, "tick", tick)
+    r = probe.case_radar_range(fake_carla.last_world, ticks=3)
+    assert abs(r["car_distance_m"] - 120.0) > 1.0  # not the spawn-time distance
+
+
+def test_gate_returns_follows_current_car_distance():
+    raw = np.array(
+        [[-8.0, 0, 0, 38.0], [-8.0, 0, 0, 28.0], [0.0, 0, 0, 28.0], [-8.0, 0, 0.5, 28.0]], np.float32
+    )
+    at_spawn = probe.gate_returns(raw, car_dist=40.0, mount_x=2.0, gate_m=5.0)
+    now = probe.gate_returns(raw, car_dist=30.0, mount_x=2.0, gate_m=5.0)
+    assert at_spawn.tolist() == [[-8.0, 0, 0, 38.0]] and now.tolist() == [[-8.0, 0, 0, 28.0]]
+
+
+def test_probe_radar_sign_reports_car_distance_each_end(fake_carla, monkeypatch):
+    patch_radar(monkeypatch, fake_carla, clutter(-8.0))
+    monkeypatch.setattr(probe, "SETTLE_S", 0)
+    r = probe.case_radar_sign(fake_carla.last_world, ticks=3)
+    assert abs(r["car_distance_first"] - 40.0) < 1e-6 and abs(r["car_distance_last"] - 40.0) < 1e-6
+
+
 def test_probe_radar_range_none_beyond_100_fails(fake_carla, monkeypatch):
     patch_radar(monkeypatch, fake_carla, [[0.0, 0.0, 0.0, 60.0]])
     monkeypatch.setattr(probe, "SETTLE_S", 0)
