@@ -38,17 +38,6 @@ def test_same_seed_same_routes(fake_carla, tmp_path):
     assert a == _run(tmp_path, "Town01", 3)[1]
 
 
-def test_lane_change_rejects_every_pair(fake_carla, tmp_path, capsys):
-    from tests.fakes.carla_fake.agents.navigation.local_planner import RoadOption
-
-    wp = lambda x, o: (fake_carla.Map("m").get_waypoint(fake_carla.Location(x, 0, 0)), o)
-    fake_carla.planner_trace = [wp(0, RoadOption.LANEFOLLOW), wp(400, RoadOption.CHANGELANELEFT)]
-    rc, doc = _run(tmp_path, "Town01,Town02", 2)
-    assert rc != 0 and doc["routes"] == []
-    err = capsys.readouterr().err
-    assert "Town01" in err and "Town02" in err
-
-
 def test_length_out_of_range_rejected(fake_carla, tmp_path):
     from tests.fakes.carla_fake.agents.navigation.local_planner import RoadOption
 

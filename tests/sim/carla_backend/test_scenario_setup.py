@@ -37,17 +37,48 @@ def test_route_converts_to_library_frame_and_uses_speed_cache(fake_carla):
     assert r.y[-1] > 0 and r.speed_limit[0] == pytest.approx(11.0)
 
 
-def test_route_rejects_lane_change(fake_carla):
-    fake_carla.planner_trace = fake_carla.straight_trace(n=50, spacing=1.0, lane_width=3.5, lane_change_at=20)
-    with pytest.raises(ValueError, match="lane change"):
-        build_route(fake_carla.last_or_new_world().get_map(), [0, 0, 0, 0], [50, 0, 0])
+def _lc_trace(fake_carla, jumps):
+    """60 m straight trace; `jumps` = [(index, dy)]: from that index on y steps by dy, labelled a lane change at
+    it and the point before (the planner's pair of labelled waypoints)."""
+    from tests.fakes.carla_fake.agents.navigation.local_planner import RoadOption
+
+    trace = fake_carla.straight_trace(n=60)
+    for i, dy in jumps:
+        for wp, _ in trace[i:]:
+            wp.transform.location.y += dy
+        trace[i - 1] = (trace[i - 1][0], RoadOption.CHANGELANELEFT)
+        trace[i] = (trace[i][0], RoadOption.CHANGELANELEFT)
+    return trace
 
 
-def test_route_ignores_leading_lane_change_label(fake_carla):
-    # GlobalRoutePlanner labels waypoint 0 CHANGELANE when the spawn sits beside the lane it routes on (pod: all 9 rig rows)
-    fake_carla.planner_trace = fake_carla.straight_trace(n=50, spacing=1.0, lane_width=3.5, lane_change_at=0)
-    r = build_route(fake_carla.last_or_new_world().get_map(), [0, 0, 0, 0], [50, 0, 0])
-    assert len(r.x) > 10
+def _wps(fake_carla, trace):
+    from hybrid_av.sim.carla_backend.scenario_setup import trace_waypoints
+
+    fake_carla.planner_trace = trace
+    return trace_waypoints(fake_carla.last_or_new_world().get_map(), [0, 0, 0, 0], [59, 0, 0])
+
+
+def test_route_smooths_lane_change_jump(fake_carla):
+    trace = _lc_trace(fake_carla, [(30, 3.5)])
+    wps = _wps(fake_carla, trace)
+    pts = np.array([[w.transform.location.x, w.transform.location.y] for w in wps])
+    assert wps[0] is trace[0][0] and wps[-1] is trace[-1][0]
+    d = np.diff(pts, axis=0)
+    # dropping leaves no intermediate points: the 3.5 m shift spreads over a ~21 m gap (slope 0.17), not a step
+    assert np.max(np.abs(d[:, 1]) / d[:, 0]) < 0.25
+    heading = np.degrees(np.arctan2(d[:, 1], d[:, 0]))
+    assert np.max(np.abs(np.diff(heading))) < 15.0
+
+
+def test_route_smooths_back_to_back_lane_changes(fake_carla):
+    wps = _wps(fake_carla, _lc_trace(fake_carla, [(25, 3.5), (33, -3.5)]))
+    pts = np.array([[w.transform.location.x, w.transform.location.y] for w in wps])
+    assert np.max(np.abs(np.diff(pts[:, 1]) / np.diff(pts[:, 0]))) < 0.5
+
+
+def test_route_without_lane_change_is_unchanged(fake_carla):
+    trace = fake_carla.straight_trace(n=60)
+    assert _wps(fake_carla, trace) == [w for w, _ in trace]
 
 
 def test_missing_agents_message(monkeypatch, fake_carla):
