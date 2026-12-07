@@ -136,7 +136,8 @@ def test_safety_off_commands_bit_identical_to_legacy():
             (), obs(0, 0).context, float("nan"), "ground_truth",
         )  # fmt: skip
         c = s.act(o, PolicyAction(1.0, 0.0, 0.0)).command
-        assert (c.steer, c.throttle, c.brake) == pytest.approx(g, abs=1e-9)
+        # gold recorded on arm64; amd64 (CI) differs by ~1.5e-9 in float rounding, a behaviour change is >> 1e-7
+        assert (c.steer, c.throttle, c.brake) == pytest.approx(g, abs=1e-7)
 
 
 def _safe_core(monkeypatch=None):
