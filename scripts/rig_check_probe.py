@@ -167,8 +167,11 @@ def case_radar_range(world, ticks=20):
         ego = s.ego()
         msgs = _radar(s, ego, range=150)
         car = _car(s, ego, 120.0)
-        e, c = ego.get_transform().location, car.get_transform().location
         s.tick(ticks)
+        e, c = (
+            ego.get_transform().location,
+            car.get_transform().location,
+        )  # after the ticks: spawn settles first
     depth = _detections(msgs)[:, 3]
     far = depth[(depth >= 100) & (depth <= 150)]
     return {
@@ -187,6 +190,16 @@ RADAR_WARMUP_TICKS = (
 )
 
 
+def gate_returns(raw, car_dist, mount_x, gate_m):
+    """Moving, in-FOV returns within `gate_m` of the car's CURRENT range (sensor-to-car = centre distance - mount_x)."""
+    return raw[
+        (abs(raw[:, 3] - (car_dist - mount_x)) <= gate_m)
+        & (abs(raw[:, 1]) < 0.15)
+        & (abs(raw[:, 2]) <= math.radians(5.0))
+        & (abs(raw[:, 0]) > 1.0)
+    ]
+
+
 def case_radar_sign(world, ticks=20, speed=8.0, gate_m=5.0):
     """A car approaches the stationary ego: through our converter and compensation the closing speed must be about -speed."""
     import carla
@@ -203,25 +216,26 @@ def case_radar_sign(world, ticks=20, speed=8.0, gate_m=5.0):
         car.apply_control(
             carla.VehicleControl(manual_gear_shift=True, gear=0)
         )  # neutral: locked wheels slowed it to 2.4 m/s
+        dist_by_frame = {}  # car-to-ego distance after each measured tick; the car closes 0.4 m per tick
         for i in range(RADAR_WARMUP_TICKS + ticks):
-            if i == RADAR_WARMUP_TICKS:
-                msgs.clear()  # keep only returns from after the warm-up
             e, c = ego.get_transform().location, car.get_transform().location
             n = math.hypot(e.x - c.x, e.y - c.y) or 1.0
             car.set_target_velocity(carla.Vector3D(speed * (e.x - c.x) / n, speed * (e.y - c.y) / n, 0.0))
-            world.tick()
+            frame = world.tick()
+            if i >= RADAR_WARMUP_TICKS:
+                e, c = ego.get_transform().location, car.get_transform().location
+                dist_by_frame[frame] = math.hypot(e.x - c.x, e.y - c.y)
         car_speed = car.get_velocity()
         car_speed = math.hypot(car_speed.x, car_speed.y)  # was it moving at the end?
         time.sleep(SETTLE_S)
-    raw = _detections(msgs)
-    # at rest, ground and building returns (v = 0) swamp the car: keep only moving returns near the car's range and bearing,
-    # within the sensor's vertical FOV (an off-FOV altitude near +-90 deg makes v / cos(altitude) blow up: 4460 m/s on the pod)
-    near = raw[
-        (abs(raw[:, 3] - (d - mount_x)) <= gate_m)
-        & (abs(raw[:, 1]) < 0.15)
-        & (abs(raw[:, 2]) <= math.radians(5.0))
-        & (abs(raw[:, 0]) > 1.0)
-    ]
+    # returns from warm-up frames (the ~4400 m/s transient) have no entry in dist_by_frame and are dropped; the rest are
+    # gated by the car's distance at their own frame (the gate must follow the approaching car, not the spawn distance)
+    kept = [(m, dist_by_frame[m.frame]) for m in msgs if m.frame in dist_by_frame]
+    raw = _detections([m for m, _ in kept])
+    near = np.concatenate(
+        [gate_returns(_detections([m]), dist, mount_x, gate_m) for m, dist in kept]
+        or [np.zeros((0, 4), np.float32)]
+    )
     nonphysical = int(
         (abs(near[:, 0]) > 3 * speed).sum()
     )  # reported, not hidden: no car closes at 3x its commanded speed
@@ -234,6 +248,8 @@ def case_radar_sign(world, ticks=20, speed=8.0, gate_m=5.0):
         "car_returns": len(v),
         "nonphysical_returns": nonphysical,
         "car_speed_mps": car_speed,
+        "car_distance_first": dist_by_frame[min(dist_by_frame)],
+        "car_distance_last": dist_by_frame[max(dist_by_frame)],
         "car_raw_velocities": [float(x) for x in near[:, 0]],
         "raw_median_velocity": float(np.median(raw[:, 0])) if len(raw) else None,  # about 0: clutter
         "expects": f"{-speed} +- 2 (negative toward the sensor)",
