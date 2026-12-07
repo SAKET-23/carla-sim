@@ -78,6 +78,11 @@ def test_watchdog_reports_stale_and_frozen():
     cam, rows = n.create_publisher(Image, "/test/camera", qos_profile_sensor_data), []
     n.create_subscription(NodeHealth, "/safety/health", lambda m: rows.append((m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, m.node)), rel)  # fmt: skip
     try:
+        ready = time.monotonic() + 60.0  # busy runners start the nodes late: publish only once they listen
+        while time.monotonic() < ready and not (
+            cam.get_subscription_count() > 0 and clock.get_subscription_count() > 0
+        ):
+            rclpy.spin_once(n, timeout_sec=0.05)
         for k in range(120):  # 6 s of sim time; the camera starts repeating its last frame at 1.0 s
             t = k * DT
             c = Clock()

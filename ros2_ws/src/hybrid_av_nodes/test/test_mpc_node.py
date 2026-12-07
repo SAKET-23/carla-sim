@@ -31,7 +31,7 @@ def generate_test_description():
     return launch.LaunchDescription(
         [
             _node("policy_node", policy="constant"),
-            _node("mpc_node", mode="ground_truth"),
+            _node("mpc_node", mode="ground_truth", peer_wait_s=30.0),
             _node("litesim_node", sim_time=False, scenario="nominal", seed=0, max_ticks=TICKS),
             launch_testing.actions.ReadyToTest(),
         ]
