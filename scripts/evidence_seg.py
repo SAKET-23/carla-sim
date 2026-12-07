@@ -22,6 +22,7 @@ from hybrid_av.viz.evidence.metrics import CLASSES, SURROUND_CAMS, seg_iou
 from hybrid_av.viz.evidence.pack import _NSEG, _SUB, SHARD, Pack, _save_image
 from hybrid_av.viz.evidence.tickmetrics import summarize
 
+ROAD = TRAIN_CLASSES.index("road")
 BEV_ID = np.zeros(256, np.uint8)  # train class -> BEV id
 BEV_ID[TRAIN_CLASSES.index("vehicle")], BEV_ID[TRAIN_CLASSES.index("person")] = 1, 4
 _SEG_CFG = Path(__file__).resolve().parents[1] / "configs/perception/segmentation.yaml"
@@ -48,10 +49,14 @@ def run(pack_dir: Path, model: Path, device: str = "cpu", cells: int = 200) -> d
         "device": device,
         "name": "pidnet_s",
     }
+    im = pack.image("raw", cams[0], pack.ticks()[0])
+    h, w = im.height, im.width
+    # native size (rounded to PIDNet's stride 8), as in training/eval; the config's 720x1280 upscales 800x450 and wrecks road
+    cfg["input_hw"] = [round(h / 8) * 8, round(w / 8) * 8]
     seg = build(cfg)
     rng, cols, bev, t0 = pack.manifest["bev_range"], {}, {}, time.time()
     for tick in pack.ticks():
-        pred_b, gt_b, row = {}, {}, {}
+        pred_b, gt_b, road_p, road_g, row = {}, {}, {}, {}, {}
         for cam in cams:
             img = pack.image("raw", cam, tick)
             if img is None:
@@ -67,8 +72,13 @@ def run(pack_dir: Path, model: Path, device: str = "cpu", cells: int = 200) -> d
                 np.nanmean(seg_iou(np.where(ok, pred, IGNORE_ID), gt, len(TRAIN_CLASSES)))
             )
             pred_b[cam], gt_b[cam] = BEV_ID[pred], np.where(ok, BEV_ID[gt], 0)
+            road_p[cam], road_g[cam] = (pred == ROAD).astype(np.uint8), (gt == ROAD).astype(np.uint8)
         if pred_b:
             c, g = (bev_from_cameras(x, mounts, cells, rng, fov) for x in (pred_b, gt_b))
+            rp, rg = (bev_from_cameras(x, mounts, cells, rng, fov) for x in (road_p, road_g))
+            row["iou_road"] = float(
+                seg_iou(rp, rg, 2)[1]
+            )  # flat-ground IPM is valid for road, not for objects
             bev.setdefault(tick // SHARD, {}).update({f"costmap@{tick}": c, f"bev_gt@{tick}": g})
             row.update({f"iou_{n}": v for n, v in zip(("bg", *CLASSES), seg_iou(c, g, _NSEG), strict=True)})
         cols[tick] = row
