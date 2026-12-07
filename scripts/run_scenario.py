@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import get_args, get_type_hints
 
 import numpy as np
 
@@ -92,9 +93,7 @@ class Measured:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument(
-        "--family", default="nominal", choices=["nominal", "wet_curve", "merge_deadlock", "cross_red"]
-    )
+    ap.add_argument("--family", default="nominal", choices=get_args(get_type_hints(make_scenario)["family"]))
     ap.add_argument("--seed", type=int, default=100000)
     ap.add_argument("--source", default="constant", help="constant | expert | policy:<path>")
     ap.add_argument("--out", type=Path, default=Path("runs"))

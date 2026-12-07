@@ -77,6 +77,10 @@ CARLA_ONLY = (
 )
 
 
+def _f3(v: float) -> str:
+    return "n/a" if np.isnan(v) else f"{v:.3f}"
+
+
 def _nr(pane_name, pack, tick, w, h, what) -> Pane:
     p = Pane(pane_name, w, h).header(pack, tick)
     if pack.manifest.get("backend") in ("litesim", "ros-litesim") and any(k in what for k in CARLA_ONLY):
@@ -258,7 +262,7 @@ def camera_pane(pack, tick, w, h, title="Front camera (3D boxes)") -> Pane:
 
 
 def seg_tile(pack, tick, w, h, cam, name) -> Pane:
-    title = f"{name} camera + segmentation"
+    title = f"{name} cam + seg"
     img = pack.image("raw", cam, tick)
     if img is None:
         return _nr(title, pack, tick, w, h, f"{cam} image and segmentation")
@@ -299,7 +303,7 @@ def iou_pane(pack, tick, w, h, title="BEV IoU per class") -> Pane:
         hist = pack.metric(f"iou_{c}")[: tick + 1]
         run = float(np.nanmean(hist)) if np.isfinite(hist).any() else float("nan")
         p.bar(
-            (170, y, w - 420, 22), 0.0 if np.isnan(v) else v, PALETTE[c], f"{c} IoU {v:.3f}  mean {run:.3f}"
+            (170, y, w - 420, 22), 0.0 if np.isnan(v) else v, PALETTE[c], f"{c} IoU {_f3(v)}  mean {_f3(run)}"
         )
         p.text((12, y), c, size=18)
         y += 46

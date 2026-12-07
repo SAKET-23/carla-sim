@@ -68,11 +68,24 @@ class Pane:
         return self
 
     def not_recorded(self, what: str) -> "Pane":
-        self.text((self.w // 2, self.h // 2), f"NOT RECORDED: {what}", fill=AMBER, size=22, anchor="mm")
+        msg = f"NOT RECORDED: {what}"
+        self.text(
+            (self.w // 2, self.h // 2),
+            msg,
+            fill=AMBER,
+            size=min(22, max(10, int(1.7 * self.w / len(msg)))),
+            anchor="mm",
+        )
         return self
 
     def not_available(self, msg: str) -> "Pane":
-        self.text((self.w // 2, self.h // 2), msg, fill=AMBER, size=20, anchor="mm")
+        self.text(
+            (self.w // 2, self.h // 2),
+            msg,
+            fill=AMBER,
+            size=min(20, max(10, int(1.7 * self.w / len(msg)))),
+            anchor="mm",
+        )
         return self
 
     def fit(self, img: Image.Image, rect=None) -> tuple[float, int, int]:
