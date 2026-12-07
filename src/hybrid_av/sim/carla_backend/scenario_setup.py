@@ -17,7 +17,7 @@ from hybrid_av.types import EgoState, ObjectClass
 
 _DEFAULT_SPEED_LIMIT = 30.0 / 3.6  # m/s, town default when the route cache has no limits
 _STOP_MATCH = 1.5  # m, a light's stop waypoint must lie this close to a route waypoint of the same lane
-_START_SNAP = 5.0  # m, the planner's first waypoint must lie this close to the start pose
+_START_SNAP = 5.0  # m, the planner's first waypoint must lie this close to the start pose (plus one lane width: see snap_start)
 _CROSS_ID = 1000  # ActorManager numbers cross-stream vehicles 1000 * actor_id + n
 _GROUND_CLEARANCE = 0.5  # m, spawn height above the road so a vehicle does not clip into it
 _BLUEPRINT = {
@@ -81,13 +81,23 @@ def trace_waypoints(world_map, start, goal, resolution: float = ROUTE_RESOLUTION
             drop |= np.abs(s_arc - s_arc[i]) < LC_HALF_WINDOW_M
     drop[0] = drop[-1] = False
     wps = [w for (w, _), d in zip(kept, drop, strict=True) if not d]
-    # IC-37: the ego spawns at `start`; a route that begins elsewhere (other road, other lane) is never reached
+    # IC-37: the ego spawns at `start` (or at the first waypoint, see snap_start); a route that begins on another
+    # road is never reached. One lane width more is allowed: the planner may start in the neighbouring lane.
     d = math.dist(start[:2], (wps[0].transform.location.x, wps[0].transform.location.y))
-    if d > _START_SNAP:
+    if d > _START_SNAP + wps[0].lane_width:
         raise ValueError(
             f"route starts {d:.1f} m from the start pose {list(start[:3])}: choose another start"
         )
     return wps
+
+
+def snap_start(start, wps) -> list:
+    """`start` if the route begins within _START_SNAP of it, else the first waypoint's pose [x, y, z, yaw]:
+    the ego must spawn ON its route."""
+    t = wps[0].transform
+    if math.dist(start[:2], (t.location.x, t.location.y)) <= _START_SNAP:
+        return list(start)
+    return [t.location.x, t.location.y, t.location.z, t.rotation.yaw]
 
 
 def spawn_point_route(world_map, seed: int, length=(300.0, 600.0)) -> dict:

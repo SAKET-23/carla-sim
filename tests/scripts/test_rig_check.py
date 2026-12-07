@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -186,6 +187,25 @@ def test_probe_radar_range_reads_car_distance_after_tick(fake_carla, monkeypatch
     monkeypatch.setattr(world, "tick", tick)
     r = probe.case_radar_range(fake_carla.last_world, ticks=3)
     assert abs(r["car_distance_m"] - 120.0) > 1.0  # not the spawn-time distance
+
+
+def _stale_ego_until_tick(fake_carla, monkeypatch):
+    """Real CARLA: a just-spawned actor reports location (0,0,0) until the next tick."""
+    vehicle, world, ticked = fake_carla.Vehicle, fake_carla.FakeWorld, []
+    get, tick = vehicle.get_transform, world.tick
+    monkeypatch.setattr(
+        vehicle, "get_transform", lambda self: get(self) if ticked else fake_carla.Transform()
+    )
+    monkeypatch.setattr(world, "tick", lambda self, seconds=None: (ticked.append(1), tick(self, seconds))[1])
+
+
+@pytest.mark.parametrize(("case", "d"), [(probe.case_radar_range, 120.0), (probe.case_radar_sign, 40.0)])
+def test_probe_car_is_placed_from_the_ego_spawn_not_a_stale_read(fake_carla, monkeypatch, case, d):
+    patch_radar(monkeypatch, fake_carla, [[0.0, 0.0, 0.0, d]])
+    monkeypatch.setattr(probe, "SETTLE_S", 0)
+    _stale_ego_until_tick(fake_carla, monkeypatch)
+    r = case(fake_carla.last_world, ticks=3)
+    assert abs(r["car_distance_spawn"] - d) < 1e-6
 
 
 def test_gate_returns_follows_current_car_distance():

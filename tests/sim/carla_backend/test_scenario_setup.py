@@ -229,10 +229,19 @@ def test_route_drops_planner_waypoints_that_step_backwards(fake_carla):
 
 
 def test_route_rejects_a_start_far_from_the_first_waypoint(fake_carla):
-    # IC-37: the planner snapped to a road 7 m from the spawn pose, so the ego never saw the route
-    fake_carla.planner_trace = _xs_trace(fake_carla, [7, 8, 9, 10])
+    # IC-37: the planner snapped to a road 9 m (> snap 5 + lane 3.5) from the spawn pose, so the ego never saw the route
+    fake_carla.planner_trace = _xs_trace(fake_carla, [9, 10, 11, 12])
     with pytest.raises(ValueError, match="start"):
-        build_route(fake_carla.last_or_new_world().get_map(), [0, 0, 0, 0], [10, 0, 0])
+        build_route(fake_carla.last_or_new_world().get_map(), [0, 0, 0, 0], [12, 0, 0])
+
+
+def test_start_within_one_lane_width_snaps_to_the_first_waypoint(fake_carla):
+    from hybrid_av.sim.carla_backend.scenario_setup import snap_start, trace_waypoints
+
+    fake_carla.planner_trace = _xs_trace(fake_carla, [7, 8, 9, 10])  # 7 m: past the snap, inside snap + lane
+    wps = trace_waypoints(fake_carla.last_or_new_world().get_map(), [0, 0, 0, 0], [10, 0, 0])
+    assert snap_start([0, 0, 0, 0], wps)[:2] == [7.0, 0.0]
+    assert snap_start([4, 0, 0, 0], wps) == [4, 0, 0, 0]  # within the snap: unchanged
 
 
 _LEAD = {"s0": 30.0, "v_cruise": 8.0, "brake_t": -1.0, "brake_to": 0.0, "brake_decel": 3.0}
