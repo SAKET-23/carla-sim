@@ -80,3 +80,41 @@ sensors:
   - {id: radar_rear_right, group: radars, frame: radar_rear_right, blueprint: sensor.other.radar,
      mount: {x: -2.0, y: -0.9, z: 0.7, yaw: -2.356194490192345},
      attributes: {horizontal_fov: "120", vertical_fov: "10", range: "70", points_per_second: "1500", sensor_tick: "0.0"}}
+  # surround group (X0 A20 evidence recorder): 6 RGB + 6 semantic GT cameras, off by default. Mount: roof centre, chosen here.
+  # Yaw is library frame (positive = left), so FL = +55 deg; the spec's -55 for FL is CARLA's clockwise-positive yaw.
+  - {id: cam_F, group: surround, enabled: false, frame: cam_F, blueprint: sensor.camera.rgb,
+     mount: {x: 0.0, y: 0.0, z: 1.8, yaw: 0.0},
+     attributes: {image_size_x: "800", image_size_y: "450", fov: "90", sensor_tick: "0.0"}}
+  - {id: sem_F, group: surround, enabled: false, frame: cam_F, blueprint: sensor.camera.semantic_segmentation,
+     mount: {x: 0.0, y: 0.0, z: 1.8, yaw: 0.0},
+     attributes: {image_size_x: "800", image_size_y: "450", fov: "90", sensor_tick: "0.0"}}
+  - {id: cam_FL, group: surround, enabled: false, frame: cam_FL, blueprint: sensor.camera.rgb,
+     mount: {x: 0.0, y: 0.0, z: 1.8, yaw: 0.9599310885968813},
+     attributes: {image_size_x: "800", image_size_y: "450", fov: "90", sensor_tick: "0.0"}}
+  - {id: sem_FL, group: surround, enabled: false, frame: cam_FL, blueprint: sensor.camera.semantic_segmentation,
+     mount: {x: 0.0, y: 0.0, z: 1.8, yaw: 0.9599310885968813},
+     attributes: {image_size_x: "800", image_size_y: "450", fov: "90", sensor_tick: "0.0"}}
+  - {id: cam_FR, group: surround, enabled: false, frame: cam_FR, blueprint: sensor.camera.rgb,
+     mount: {x: 0.0, y: 0.0, z: 1.8, yaw: -0.9599310885968813},
+     attributes: {image_size_x: "800", image_size_y: "450", fov: "90", sensor_tick: "0.0"}}
+  - {id: sem_FR, group: surround, enabled: false, frame: cam_FR, blueprint: sensor.camera.semantic_segmentation,
+     mount: {x: 0.0, y: 0.0, z: 1.8, yaw: -0.9599310885968813},
+     attributes: {image_size_x: "800", image_size_y: "450", fov: "90", sensor_tick: "0.0"}}
+  - {id: cam_R, group: surround, enabled: false, frame: cam_R, blueprint: sensor.camera.rgb,
+     mount: {x: 0.0, y: 0.0, z: 1.8, yaw: 3.141592653589793},
+     attributes: {image_size_x: "800", image_size_y: "450", fov: "90", sensor_tick: "0.0"}}
+  - {id: sem_R, group: surround, enabled: false, frame: cam_R, blueprint: sensor.camera.semantic_segmentation,
+     mount: {x: 0.0, y: 0.0, z: 1.8, yaw: 3.141592653589793},
+     attributes: {image_size_x: "800", image_size_y: "450", fov: "90", sensor_tick: "0.0"}}
+  - {id: cam_RL, group: surround, enabled: false, frame: cam_RL, blueprint: sensor.camera.rgb,
+     mount: {x: 0.0, y: 0.0, z: 1.8, yaw: 2.181661564992912},
+     attributes: {image_size_x: "800", image_size_y: "450", fov: "90", sensor_tick: "0.0"}}
+  - {id: sem_RL, group: surround, enabled: false, frame: cam_RL, blueprint: sensor.camera.semantic_segmentation,
+     mount: {x: 0.0, y: 0.0, z: 1.8, yaw: 2.181661564992912},
+     attributes: {image_size_x: "800", image_size_y: "450", fov: "90", sensor_tick: "0.0"}}
+  - {id: cam_RR, group: surround, enabled: false, frame: cam_RR, blueprint: sensor.camera.rgb,
+     mount: {x: 0.0, y: 0.0, z: 1.8, yaw: -2.181661564992912},
+     attributes: {image_size_x: "800", image_size_y: "450", fov: "90", sensor_tick: "0.0"}}
+  - {id: sem_RR, group: surround, enabled: false, frame: cam_RR, blueprint: sensor.camera.semantic_segmentation,
+     mount: {x: 0.0, y: 0.0, z: 1.8, yaw: -2.181661564992912},
+     attributes: {image_size_x: "800", image_size_y: "450", fov: "90", sensor_tick: "0.0"}}
