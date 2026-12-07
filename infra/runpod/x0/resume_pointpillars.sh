@@ -19,7 +19,7 @@ check_first_line() { # LOGFILE
   local line
   line=$(grep -m1 'INFO  Train:' "$1" || true)
   [ -n "$line" ] || die "no Train: line in $1"
-  echo "$line" | grep -Eq 'Train: +68/80 .*\[ *0/800 .*LR: 5\.1[0-9]{2}e-04 .*Acc_iter 53601( |$)' \
+  grep -Eq 'Train: +68/80 .*\[ *0/800 .*LR: 5\.1[0-9]{2}e-04 .*Acc_iter 53601( |$)' <<<"$line" \
     || die "first Train: line is not epoch 68/80 [0/800] LR ~5.110e-04 Acc_iter 53601: $line"
 }
 
