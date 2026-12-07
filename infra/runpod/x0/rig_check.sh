@@ -45,7 +45,7 @@ run_ladder_row() { # PROFILE RIG GROUPS
   local f=$OUT_DIR/ladder/$1.json
   rm -f "$f"
   if ! fresh_carla; then err_json "start_carla failed" "$f"; return 0; fi
-  timeout "$TIMEOUT" ros2 launch hybrid_av_bringup stack.launch.py sim:=carla "rig:=$2" "rig_groups:=$3" "town:=$TOWN" \
+  timeout "$TIMEOUT" ros2 launch hybrid_av_bringup stack.launch.py sim:=carla "rig:=$2" ${3:+"rig_groups:=$3"} "town:=$TOWN" \
     "seed:=0" "max_ticks:=$TICKS" "result_path:=$f" foxglove:=false > "$OUT_DIR/ladder/$1.log" 2>&1 || true
   [ -s "$f" ] || err_json "no result file (see ladder/$1.log)" "$f"
 }
