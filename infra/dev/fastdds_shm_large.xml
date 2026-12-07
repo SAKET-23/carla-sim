@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!-- Dev/CI container: 1-2 MB best-effort messages (stereo depth, point clouds) lose UDP fragments on a busy
-     4-vCPU host. Same-container traffic goes through a shared-memory segment big enough for them; UDP stays for
+     4-vCPU host. Same-container traffic goes through a shared-memory segment big enough for several of them
+     (one segment per participant: a test publishing 3.7 MB + 2 x 1.5 MB per loop filled 16 MB); UDP stays for
      discovery and anything the segment cannot carry. -->
 <profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
   <transport_descriptors>
     <transport_descriptor>
       <transport_id>shm_large</transport_id>
       <type>SHM</type>
-      <segment_size>16777216</segment_size>
+      <segment_size>67108864</segment_size>
     </transport_descriptor>
     <transport_descriptor>
       <transport_id>udp</transport_id>
