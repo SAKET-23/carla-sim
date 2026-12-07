@@ -230,13 +230,34 @@ On familiar-looking maps it is accurate. On Town10HD it fails under elevated rai
 
 Video of 500 test frames: [`town10hd_test_segmentation.mp4`](results/carla/g3/segmentation/town10hd_test_segmentation.mp4).
 
-**Detection, PointPillars** (OpenPCDet): trained 67 of 80 epochs (loss 1.65 → 0.16), then paused when the GPU budget ran low. The epoch-67 checkpoint is saved and training can resume from it; Car AP on Town10HD is still to evaluate. **Localisation, KISS-ICP:** unaligned ATE 0.34 m over the first 100 m (target < 0.15 m); RPE 0.21 %.
+**Detection, PointPillars** (OpenPCDet): trained to epoch 80. Test split (Town10HD, 1,000 frames), AP_R40: **Car 0.907**, **Cyclist 0.906**, Pedestrian 0.028 (too few pedestrian labels: most walkers were occluded from the LiDAR; a line-of-sight spawn fix is in). Per-class score thresholds are chosen at max F1 on a separate Town02 validation set (Car 0.53, Cyclist 0.51, Pedestrian 0.35). **Localisation, KISS-ICP:** unaligned ATE 0.34 m over the first 100 m (target < 0.15 m); RPE 0.21 %.
 
 | PointPillars training loss | PIDNet-S training loss |
 |---|---|
 | ![pointpillars](results/carla/g3/training/pointpillars_loss.png) | ![pidnet](results/carla/g3/training/pidnet_loss.png) |
 
 All G3 results, dataset samples and step logs: [`results/carla/README.md`](results/carla/README.md#g3-perception-paused-for-gpu-budget).
+
+### 3.4 Multi-pane evidence in CARLA (L3/L4 extension)
+
+Every CARLA run now records an evidence pack: the full sensor rig (6 surround cameras with semantic ground truth, LiDAR, 4 radars, IMU/GNSS), the stack outputs and the ground truth, rendered into synchronized multi-pane videos with the live numbers on every pane. Detection (PointPillars, epoch 80) and segmentation (PIDNet-S) run offline on the recorded data.
+
+| Pack (CARLA 0.9.16, RTX 4000 Ada) | Driving | Detection (Car) | Segmentation / BEV |
+|---|---|---|---|
+| Town10HD, full route, expert + MPC + safety | route 99.7 %, driving score 99.7, 0 infractions, cross-track RMSE 0.10 m | — | — |
+| Town10HD, 30 s, parked cars in ground truth | 0 infractions | **AP 0.75**, precision 0.84, recall 0.77 | 6-camera mIoU 0.31; BEV Car IoU 0.45, road 0.30 |
+| Town04 highway (first 120 s) | 0 infractions, cross-track RMSE 0.07 m | 218 false detections (no other traffic) | mIoU 0.63; BEV road IoU 0.83 |
+| Wet curve | route 99 %, driving score 99.0, 0 infractions | — | — |
+
+| Drive overview (L1) | 3-D perception (L2): camera boxes, LiDAR BEV, radar Doppler, TP/FP/FN | Surround segmentation + BEV (L3) |
+|---|---|---|
+| [![L1](results/carla/x0/evidence/town10hd_L1.jpg)](results/carla/x0/evidence/town10hd_L1.mp4) | [![L2](results/carla/x0/evidence/town10hd_L2.jpg)](results/carla/x0/evidence/town10hd_L2.mp4) | [![L3](results/carla/x0/evidence/town10hd_L3.jpg)](results/carla/x0/evidence/town10hd_L3.mp4) |
+
+Sensor rig checks: 7/7 probe cases pass (radar Doppler sign, LiDAR height, IMU rate, GNSS, semantic camera); the v1 rig runs at 5.3 ticks/s through the ROS 2 bridge (was 1.78). Chart: [`rig_check.png`](results/carla/x0/evidence/rig_check.png).
+
+Fixed on the way: the red scene (default weather), segmentation run at the wrong input size, parked map cars missing from the ground truth (they counted as false positives), uncalibrated detection thresholds, the ego body counted in segmentation and BEV, and object BEV from flat-ground projection (now from 3-D boxes).
+
+Open: ground-truth cars hidden inside buildings still count as misses (visibility filter in progress); segmentation reads Town10HD road as sidewalk or obstacle (domain gap, needs retraining on surround-camera data); MPC solves at 36 ms p50 in the Python stack on the pod (4.5 ms on a Mac; the timing study is queued).
 
 ## 4. Videos
 
@@ -257,7 +278,7 @@ LiteSim runs on a laptop CPU. Each scenario is evaluated on 50 development seeds
 
 ### 4.2 CARLA
 
-These are rendered CARLA episodes with the calibrated Model 3, the expert setting intent and the MPC driving. Each shows a chase camera with an inset bird's-eye view. The HUD shows speed, steering, throttle and brake, MPC solve time and route progress. CARLA renders at Low quality, which tints some building materials red. Click a preview for the MP4.
+These are rendered CARLA episodes with the calibrated Model 3, the expert setting intent and the MPC driving. Each shows a chase camera with an inset bird's-eye view. The HUD shows speed, steering, throttle and brake, MPC solve time and route progress. These earlier runs used a default weather with the sun on the horizon, which tints the scene red (fixed: the default is now ClearNoon). Click a preview for the MP4.
 
 | Nominal route (Town01) | Wet curve (friction drop, Town03) |
 |---|---|
