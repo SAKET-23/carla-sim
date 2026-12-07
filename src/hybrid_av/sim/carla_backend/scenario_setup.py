@@ -42,6 +42,7 @@ class FrictionNotApplied(RuntimeError):
 # --- route ----------------------------------------------------------------------------------------------------
 
 
+LC_HALF_WINDOW_M = 10.0  # m dropped on each side of a lane-change label (ECC-13)
 ROUTE_RESOLUTION = (
     1.0  # planner sampling (m) the simulator uses; scripts/pick_routes.py must validate with the same
 )
@@ -60,24 +61,26 @@ def trace_waypoints(world_map, start, goal, resolution: float = ROUTE_RESOLUTION
         ) from e
     planner = planner or GlobalRoutePlanner(world_map, resolution)
     trace = planner.trace_route(carla.Location(*start[:3]), carla.Location(*goal[:3]))
-    for i, (_, option) in enumerate(trace):
-        # ECC-13: lane changes make lateral jumps in the route; choose start/goal pairs that need none.
-        # Waypoint 0 is exempt: the planner labels it a lane change when the start is beside its lane; the
-        # start-snap check below still rejects a real jump
-        if i > 0 and option in (RoadOption.CHANGELANELEFT, RoadOption.CHANGELANERIGHT):
-            raise ValueError(
-                f"lane change in the route at waypoint {i}: choose a start/goal pair without one"
-            )
-    wps = []
-    for wp, _ in trace:
+    kept = []  # (waypoint, is_lane_change_label)
+    for wp, option in trace:
         loc, fwd = wp.transform.location, math.radians(wp.transform.rotation.yaw)
-        if wps:
+        if kept:
             # IC-17: drop waypoints the planner emits behind the last kept one (waypoint-forward test); they would
             # make the polyline double back and the heading jump by pi
-            prev = wps[-1].transform.location
+            prev = kept[-1][0].transform.location
             if (loc.x - prev.x) * math.cos(fwd) + (loc.y - prev.y) * math.sin(fwd) <= 0.0:
                 continue
-        wps.append(wp)
+        kept.append((wp, option in (RoadOption.CHANGELANELEFT, RoadOption.CHANGELANERIGHT)))
+    # ECC-13: the planner emits a lane change as an instant lateral jump of one lane width; smooth it by dropping
+    # the waypoints within LC_HALF_WINDOW_M before and after each labelled run (a 2x10 m diagonal), never the ends
+    xy = np.array([[w.transform.location.x, w.transform.location.y] for w, _ in kept])
+    s_arc = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+    drop = np.zeros(len(kept), bool)
+    for i, (_, lc) in enumerate(kept):
+        if lc:
+            drop |= np.abs(s_arc - s_arc[i]) < LC_HALF_WINDOW_M
+    drop[0] = drop[-1] = False
+    wps = [w for (w, _), d in zip(kept, drop, strict=True) if not d]
     # IC-37: the ego spawns at `start`; a route that begins elsewhere (other road, other lane) is never reached
     d = math.dist(start[:2], (wps[0].transform.location.x, wps[0].transform.location.y))
     if d > _START_SNAP:
@@ -88,7 +91,7 @@ def trace_waypoints(world_map, start, goal, resolution: float = ROUTE_RESOLUTION
 
 
 def spawn_point_route(world_map, seed: int, length=(300.0, 600.0)) -> dict:
-    """Fallback carla_route: spawn point 0 to a spawn point whose lane-change-free route is within `length` m,
+    """Fallback carla_route: spawn point 0 to a spawn point whose route is within `length` m,
     the seed picking among those candidates (deterministic)."""
     from agents.navigation.global_route_planner import GlobalRoutePlanner
 
@@ -102,7 +105,7 @@ def spawn_point_route(world_map, seed: int, length=(300.0, 600.0)) -> dict:
             wps = trace_waypoints(
                 world_map, [start.location.x, start.location.y, start.location.z], goal, planner=planner
             )
-        except ValueError:  # lane change in the route
+        except ValueError:  # start snap
             continue
         if length[0] <= chord_s(wps)[-1] <= length[1]:
             candidates.append(goal)

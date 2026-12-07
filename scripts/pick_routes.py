@@ -1,4 +1,4 @@
-"""Pick nominal CARLA start/goal routes (G2 Task 7 Step 2): 300-800 m, no lane change (ECC-13), start/goal >= 50 m apart.
+"""Pick nominal CARLA start/goal routes (G2 Task 7 Step 2): 300-800 m (lane changes are smoothed, ECC-13), start/goal >= 50 m apart.
 
 pick_routes.py --towns Town01,Town02,Town03_Opt,Town05 --n 10 --set train --seed 0 --out OUT.yaml
 (then `--towns Town10HD --set town10hd`). `--length-m LO,HI` replaces the 300-800 m window; `--loop` picks a goal
@@ -59,7 +59,7 @@ def town_routes(town: str, seed: int, length_m=LENGTH_M, loop: bool = False):
             and math.dist((s.location.x, s.location.y), (g.location.x, g.location.y)) < MIN_SEPARATION_M
         ):
             continue
-        try:  # the simulator's own checks: lane change, backward waypoints, start snap
+        try:  # the simulator's own checks (start snap)
             wps = trace_waypoints(
                 wmap,
                 [s.location.x, s.location.y, s.location.z, s.rotation.yaw],
