@@ -44,6 +44,12 @@ def test_policy_tick_gate():
     assert [g(12.30 + 0.05 * k) for k in range(5)] == [True, False, True, False, True]
 
 
+def test_policy_tick_gate_late_joiner_agrees_with_sim_phase():
+    # policy_node missed t=0.0: it must still answer exactly the ticks mpc_node waits on (0.0, 0.1, ...)
+    g = PolicyTickGate(dt=0.05, policy_period=2)
+    assert [g(0.05 * k) for k in range(1, 6)] == [False, True, False, True, False]
+
+
 def test_hot_swap(tmp_path):
     torch.manual_seed(0)
     save_policy(CompactPolicy(), tmp_path / "a.pt", {})

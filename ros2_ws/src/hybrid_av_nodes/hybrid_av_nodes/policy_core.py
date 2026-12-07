@@ -45,12 +45,11 @@ class PolicyCore:
 
 
 class PolicyTickGate:
-    """True on policy ticks; the first stamp seen is tick 0 (same rule as mpc_node)."""
+    """True on policy ticks; phase is a function of the absolute stamp (same rule as mpc_node), so a
+    policy_node that misses the first features message still agrees with mpc_node."""
 
     def __init__(self, dt: float = 0.05, policy_period: int = 2) -> None:
-        self.dt, self.period, self._t0 = dt, policy_period, None
+        self.dt, self.period = dt, policy_period
 
     def __call__(self, stamp: float) -> bool:
-        if self._t0 is None:
-            self._t0 = stamp
-        return round((stamp - self._t0) / self.dt) % self.period == 0
+        return round(stamp / self.dt) % self.period == 0
