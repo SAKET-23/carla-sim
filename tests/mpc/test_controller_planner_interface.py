@@ -160,8 +160,8 @@ def _run_iters(drop_dual: bool) -> int:
 
 
 @pytest.mark.xfail(
-    strict=True,
-    reason="23850 vs 16525 total OSQP iterations: shifted duals cost more than OSQP's own retained duals",
+    strict=False,  # OSQP iteration counts are platform-dependent: amd64 (CI) can come out the other way
+    reason="23850 vs 16525 total OSQP iterations (arm64): shifted duals cost more than OSQP's own retained duals",
 )
 def test_iterations_not_higher_than_primal_only():
     assert _run_iters(False) <= _run_iters(True)
