@@ -16,7 +16,12 @@ from pathlib import Path
 import yaml
 
 from hybrid_av.sim.carla_backend.client import CarlaSimConfig, connect
-from hybrid_av.sim.carla_backend.scenario_setup import ROUTE_RESOLUTION, route_lights, trace_waypoints
+from hybrid_av.sim.carla_backend.scenario_setup import (
+    ROUTE_RESOLUTION,
+    route_lights,
+    snap_start,
+    trace_waypoints,
+)
 
 LENGTH_M = (300.0, 800.0)
 MIN_SEPARATION_M = 50.0
@@ -76,7 +81,7 @@ def town_routes(town: str, seed: int, length_m=LENGTH_M, loop: bool = False):
             r = lambda *v: [round(float(x), 2) for x in v]
             yield {
                 "town": town,
-                "start": r(s.location.x, s.location.y, s.location.z, s.rotation.yaw),
+                "start": r(*snap_start([s.location.x, s.location.y, s.location.z, s.rotation.yaw], wps)),
                 "goal": r(g.location.x, g.location.y, g.location.z),
                 "length_m": round(length, 2),
             }

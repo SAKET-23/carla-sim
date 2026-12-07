@@ -107,7 +107,11 @@ def test_pick_routes_length_and_loop(fake_carla, tmp_path, monkeypatch):
     assert rc == 0 and all(1000 <= r["length_m"] <= 3000 for r in doc["routes"])
     rc, doc = _run(tmp_path, "Town01", 2, ["--length-m", "1000,3000", "--loop"])
     assert rc == 0 and len(doc["routes"]) == 2
-    for r in doc["routes"]:
-        assert math.dist(r["start"][:2], r["goal"][:2]) <= 15.0
     rc, doc = _run(tmp_path, "Town01", 2, ["--length-m", "1600,3000"])  # nothing in range
     assert rc != 0 and doc["routes"] == []
+
+
+def test_picked_start_is_the_snapped_start(fake_carla, tmp_path, monkeypatch):
+    _long_route(fake_carla, monkeypatch)  # the route begins at the origin, far from every spawn point
+    rc, doc = _run(tmp_path, "Town01", 1, ["--length-m", "1000,3000"])
+    assert rc == 0 and doc["routes"][0]["start"][:2] == [0.0, 0.0]

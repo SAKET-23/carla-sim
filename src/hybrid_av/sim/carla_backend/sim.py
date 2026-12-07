@@ -21,6 +21,7 @@ from hybrid_av.sim.carla_backend.scenario_setup import (
     chord_s,
     route_from_waypoints,
     route_lights,
+    snap_start,
     spawn_point_route,
     trace_waypoints,
 )
@@ -140,6 +141,7 @@ class CarlaSim:
                 rc["town"],
             )
         wps = trace_waypoints(wmap, rc["start"], rc["goal"])
+        rc = {**rc, "start": snap_start(rc["start"], wps)}  # the ego spawns on its route
         self._route = route_from_waypoints(wps, rc.get("cache"))
         if rc.get("time_from_route"):  # scenarios.md: time limit = length / (0.5 * speed limit) + slack
             lim = float(np.median(self._route.speed_limit))
