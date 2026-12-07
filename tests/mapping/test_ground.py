@@ -141,3 +141,12 @@ def planar_slope_scene(slope_deg, max_range=30.0, n_az=360, az_dir=0.0):
 def test_slope_10deg_is_ground_e3_planar_30m(deg, az_dir):
     p, r = planar_slope_scene(deg, az_dir=az_dir)
     assert segment_ground(p, r).mean() >= 0.99
+
+
+def test_ground_is_stable_under_ulp_noise_on_azimuth_bin_edges():
+    # planar_slope_scene puts every azimuth on a bin edge; 1-ulp noise (another libm) must not move points between columns
+    p, r = planar_slope_scene(10, az_dir=np.pi / 2)
+    base = segment_ground(p, r)
+    noise = np.random.default_rng(0)
+    for _ in range(10):
+        assert np.array_equal(segment_ground(p * (1 + noise.normal(0, 1e-15, p.shape)), r), base)

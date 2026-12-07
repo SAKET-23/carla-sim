@@ -177,10 +177,12 @@ def test_yield_line_is_never_behind_the_ego():
     out = _run(
         SPEC, lambda t: (car,), [3.0, 0, 0, 7.0, 0, 0], steps=40, ref_fn=lambda e: straight_reference(e, 3.0)
     )
-    bound = np.array(
-        [H[0, 0, 2] for H in out["H"]]
-    )  # s_a (straight reference, s = x); 1 cm: the reference starts vx dt ahead, vx is slightly < 0 in the raw plant
-    assert np.all(bound >= out["x"][:-1, 3] - 0.01), (bound - out["x"][:-1, 3]).min()
+    # s_a (straight reference, s = x). The reference starts vx dt ahead of the ego and vx is < 0 in the raw plant (no
+    # standstill hold; reversal speed is solver-rounding sensitive: 0.15 m/s arm64, 0.46 m/s amd64), so the line is
+    # exactly vx dt behind the ego then (measured to 3e-15) and never further.
+    bound = np.array([H[0, 0, 2] for H in out["H"]])
+    pos, vx = out["x"][:-1, 3], out["x"][:-1, 0]
+    assert np.all(bound >= pos + np.minimum(vx, 0.0) * CFG.dt - 1e-9), (bound - pos).min()
 
 
 def test_ego_inside_the_clearance_stops_without_reversing():
