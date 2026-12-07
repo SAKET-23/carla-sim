@@ -274,7 +274,9 @@ def seg_tile(pack, tick, w, h, cam, name) -> Pane:
         return p
     ov = Image.blend(img, Image.fromarray(SEG_RGB[seg % len(SEG_RGB)]).resize(img.size, Image.NEAREST), 0.5)
     p.fit(ov)
-    p.text((8, h - 20), f"{len(np.unique(seg))} classes in frame", fill=FG, size=13)
+    v = pack.at(f"seg_miou_{cam}", tick)
+    run = pack.summary(tick).get(f"seg_miou_{cam}", float("nan"))
+    p.text((8, h - 20), f"mIoU {_f3(v)}  mean {_f3(run)}  {len(np.unique(seg))} classes", fill=FG, size=13)
     return p
 
 

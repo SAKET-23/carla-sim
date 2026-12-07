@@ -5,7 +5,7 @@ import numpy as np
 from hybrid_av.eval.driving_score import driving_score
 from hybrid_av.eval.metrics import cross_track_rmse, heading_rmse_deg, solve_time_percentiles
 from hybrid_av.eval.runner import INFRACTION_KEYS
-from hybrid_av.viz.evidence.metrics import CLASSES, bar_met
+from hybrid_av.viz.evidence.metrics import CLASSES, SURROUND_CAMS, bar_met
 
 _G = 9.81
 TTC_CAP = 10.0  # s: shown as "10.0" when the nearest object is not closing or farther than that
@@ -81,6 +81,12 @@ def summarize(col, n: int, bars: dict) -> dict:
     seen = np.isfinite(ious).any(axis=1)  # ticks with at least one class present
     if seen.any():
         out["bev_iou"] = float(np.mean(np.nanmean(ious[seen], axis=1)))
+    for i, c in enumerate(CLASSES):
+        if np.isfinite(ious[:, i]).any():
+            out[f"bev_iou_{c}"] = float(np.nanmean(ious[:, i]))
+    seg = {c: float(np.nanmean(col(f"seg_miou_{c}"))) for c in SURROUND_CAMS if np.isfinite(col(f"seg_miou_{c}")).any()}
+    if seg:
+        out.update({f"seg_miou_{c}": v for c, v in seg.items()}, seg_miou=float(np.mean(list(seg.values()))))
     if np.isfinite(col("ate")).any():
         out["ate"] = float(col("ate")[-1])
     for name, bar in bars.items():
