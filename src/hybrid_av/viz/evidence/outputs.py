@@ -6,7 +6,7 @@ import numpy as np
 
 from hybrid_av.viz.evidence.render import critical_tick, render_frame
 
-PLOT_COLS = ("speed", "cross_track", "solve_ms", "ttc_min", "nearest_obj_m", "ate", "driving_score")
+PLOT_COLS = ("speed", "cross_track", "solve_ms", "ttc_closing", "nearest_obj_m", "ate", "driving_score")
 
 
 def key_ticks(pack, ticks: list[int]) -> dict[str, int]:

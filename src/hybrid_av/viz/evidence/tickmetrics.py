@@ -8,6 +8,17 @@ from hybrid_av.eval.runner import INFRACTION_KEYS
 from hybrid_av.viz.evidence.metrics import CLASSES, bar_met
 
 _G = 9.81
+TTC_CAP = 10.0  # s: shown as "10.0" when the nearest object is not closing or farther than that
+
+
+def closing_ttc(dx, dy, ovx, ovy, vx, vy, cap: float = TTC_CAP) -> float:
+    """Time to collision with the nearest object from its range and closing speed (all in the ego frame: object position
+    and velocity, ego velocity); `cap` when it is not closing. The stack's own lead-TTC feature saturates at 10 s."""
+    d = float(np.hypot(dx, dy))
+    if not np.isfinite(d) or d < 1e-6:
+        return cap if not np.isfinite(d) else 0.0
+    closing = -((dx * (ovx - vx)) + (dy * (ovy - vy))) / d
+    return min(cap, d / closing) if closing > 1e-3 else cap
 
 
 def per_tick_rows(frames, percep, trace, dt, route_length, speed_limit) -> list[dict]:
@@ -34,6 +45,7 @@ def per_tick_rows(frames, percep, trace, dt, route_length, speed_limit) -> list[
                 jerk=(ax[k] - ax[k - 1]) / dt if k else 0.0, solve_ms=float(tr["solve_ms"][k]),
                 mu_est=float(tr["mu_est"][k]), slack=float(tr["slack_f"][k]), ttc_min=float(tr["ttc_min"][k]),
                 nearest_obj_m=float(np.hypot(tr["obj_dx"][k], tr["obj_dy"][k])), infraction=code,
+                ttc_closing=closing_ttc(tr["obj_dx"][k], tr["obj_dy"][k], tr["obj_vx"][k], tr["obj_vy"][k], tr["vx"][k], tr["vy"][k]) if "obj_vx" in tr else np.nan,
                 decel_used=max(-float(ax[k]), 0.0), decel_avail=float(tr["mu_true"][k]) * _G,
                 route_completion=comp,
                 driving_score=driving_score(comp, {**inf, "off_road_m": 0}, route_length) if route_length else np.nan,
@@ -58,7 +70,7 @@ def summarize(col, n: int, bars: dict) -> dict:
     if np.isfinite(col("cross_track")).any():
         out.update(
             cross_track_rmse=cross_track_rmse(col("cross_track")), heading_rmse_deg=heading_rmse_deg(col("heading_err")),
-            mean_speed=float(np.nanmean(col("speed"))), min_ttc=_nanmin(col("ttc_min")),
+            mean_speed=float(np.nanmean(col("speed"))), min_ttc=_nanmin(col("ttc_closing")), min_ttc_stack=_nanmin(col("ttc_min")),
             min_nearest_obj_m=_nanmin(col("nearest_obj_m")), route_completion=float(col("route_completion")[-1]),
             driving_score=float(col("driving_score")[-1]), infraction_ticks=int(np.nansum(col("infraction") > 0)),
             **{f"solve_ms_{k}": v for k, v in solve_time_percentiles(col("solve_ms")).items()},

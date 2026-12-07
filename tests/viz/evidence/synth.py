@@ -67,7 +67,8 @@ def make_pack(root, streams=None, n=N, record_every=2):
         "vx": np.full(n, 15.0), "cross_track": 0.1 * np.arange(n), "heading_err": np.zeros(n), "steer": 0.01 * np.arange(n),
         "throttle": np.full(n, 0.3), "brake": np.zeros(n), "ax": np.zeros(n), "solve_ms": np.full(n, 4.0), "mu_est": np.full(n, 0.8),
         "mu_true": np.full(n, 0.8), "slack_f": np.zeros(n), "ttc_min": np.full(n, 9.0), "route_s": 1.5 * np.arange(n),
-        "infraction": np.zeros(n, int), "obj_dx": np.full(n, 20.0), "obj_dy": np.zeros(n),
+        "infraction": np.zeros(n, int), "obj_dx": np.linspace(20.0, 4.0, n), "obj_dy": np.zeros(n),
+        "obj_vx": np.zeros(n), "obj_vy": np.zeros(n), "vy": np.zeros(n),
     }  # fmt: skip
     w.finalize(
         {"scenario": "synthetic"}, trace=tr, route_length=100.0, speed_limit=20.0, bars={"bev_iou": 0.5}

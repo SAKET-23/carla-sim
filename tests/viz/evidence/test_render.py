@@ -80,3 +80,22 @@ def test_litesim_pack_marks_carla_only_panes_not_available(tmp_path):
     (tmp_path / "manifest.json").write_text(j.dumps({**m, "backend": "litesim", "host": "mac"}))
     texts = [t for _, t in render_frame(Pack(tmp_path), "L2", 2)[1]]
     assert any("not available on mac: needs CARLA (pod)" in t for t in texts) and p
+
+
+def test_ttc_is_from_closing_speed_and_drops(pack):
+    from hybrid_av.viz.evidence.tickmetrics import closing_ttc
+
+    assert closing_ttc(20.0, 0.0, 0.0, 0.0, 15.0, 0.0) == pytest.approx(20 / 15)
+    assert closing_ttc(20.0, 0.0, 15.0, 0.0, 15.0, 0.0) == 10.0  # same speed: not closing, capped
+    assert closing_ttc(20.0, 0.0, 30.0, 0.0, 15.0, 0.0) == 10.0  # receding
+    assert closing_ttc(np.nan, np.nan, 0.0, 0.0, 15.0, 0.0) == 10.0  # no object
+    ttc = pack.metric("ttc_closing")
+    assert (
+        ttc[0] > ttc[-1] and ttc[-1] < 0.5 and np.all(np.diff(ttc) <= 1e-9)
+    )  # object 20 m -> 4 m ahead at 15 m/s
+    blob = " | ".join(t for _, t in render_frame(pack, "L1", 10)[1])
+    assert (
+        f"TTC {pack.at('ttc_closing', 10):.2f} s" in blob
+        and f"min TTC {pack.summary(10)['min_ttc']:.2f} s" in blob
+    )
+    assert pack.summary(10)["min_ttc"] == pytest.approx(ttc[:11].min())

@@ -362,7 +362,7 @@ def hud_pane(pack, tick, w, h, title="HUD") -> Pane:
     sup = pack.get("supervisor", tick)
     state = "not recorded" if sup is None else f"{SUP_STATES[min(int(sup[0]), 3)]}{'  AEB' if sup[1] else ''}"
     for line in (
-        f"cross-track {a('cross_track'):+.2f} m   heading error {a('heading_err'):+.2f} rad",
+        f"cross-track {a('cross_track'):+.2f} m   heading error {a('heading_err'):+.2f} rad   TTC {a('ttc_closing'):.2f} s (cap 10)",
         f"MPC solve {a('solve_ms'):.1f} ms   supervisor {state}   ODD flag: not recorded",
         f"driving score {a('driving_score'):.1f}   route completion {a('route_completion'):.3f}   infraction code {int(a('infraction'))}",
     ):
@@ -689,7 +689,7 @@ LAYOUTS = {
                 w,
                 h,
                 "Clearance (m) and TTC (s)",
-                [("nearest_obj_m", "nearest obj m", BLUE), ("ttc_min", "TTC s", AMBER)],
+                [("nearest_obj_m", "nearest obj m", BLUE), ("ttc_closing", "TTC s (cap 10)", AMBER)],
             ),
         ),
         (
@@ -729,8 +729,12 @@ def critical_tick(pack: Pack) -> int:
     inf = np.flatnonzero(np.nan_to_num(m("infraction")) > 0) if "infraction" in pack.columns else []
     if len(inf):
         k = int(inf[0])
-    elif "ttc_min" in pack.columns and np.isfinite(m("ttc_min")).any() and np.nanmin(m("ttc_min")) < 9:
-        k = int(np.nanargmin(m("ttc_min")))
+    elif (
+        "ttc_closing" in pack.columns
+        and np.isfinite(m("ttc_closing")).any()
+        and np.nanmin(m("ttc_closing")) < 9.99
+    ):
+        k = int(np.nanargmin(m("ttc_closing")))
     elif "cross_track" in pack.columns and np.isfinite(m("cross_track")).any():
         k = int(np.nanargmax(np.abs(m("cross_track"))))
     else:
