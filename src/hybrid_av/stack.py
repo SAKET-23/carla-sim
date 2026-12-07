@@ -185,6 +185,7 @@ class AutonomyStack:
         safety: bool = False,
         nmpc_cfg: NMPCConfig | None = None,
         occlusion_cap: bool = False,
+        friction_cap_mu: float | None = None,
     ):
         """frenet mode only: `tracker` (anything with track_details(), i.e. Tracker with filter imm) replaces the
         constant-velocity predictions; mapping "local" feeds the lattice a costmap from the voxel grid."""
@@ -206,6 +207,9 @@ class AutonomyStack:
         )
         self.occlusion_cap = (
             occlusion_cap  # route mode: cap the speed so the car can stop before a parked car's shadow
+        )
+        self.friction_cap_mu = (
+            friction_cap_mu  # route mode: design mu for the curve speed cap while the wet cue is on
         )
         self.pred_cfg, self.map_cfg = pred_cfg or PredictionConfig(), map_cfg or MappingConfig()
         self.lattice_cfg, self.behavior_cfg = lattice_cfg or LatticeConfig(), behavior_cfg or BehaviorConfig()
@@ -370,7 +374,12 @@ class AutonomyStack:
                 line = max(feats.route_s + d_ped - OCC_MARGIN_M, feats.route_s + ego.vx * dt + 0.1)
                 stop_s = line if stop_s is None else min(stop_s, line)
         s0 = feats.route_s + ego.vx * dt  # aligns reference point 0 with the delay-compensated MPC state
-        ref = self.ref_gen.generate(self.route, ego, s0, action, feats.mu_est, stop_s, v_hard)
+        mu_ref = (
+            feats.mu_est
+        )  # the wet cue only lifts mu_est to its 0.6 prior; the curve cap uses the design value
+        if self.friction_cap_mu is not None and obs.wetness:
+            mu_ref = min(mu_ref, self.friction_cap_mu)
+        ref = self.ref_gen.generate(self.route, ego, s0, action, mu_ref, stop_s, v_hard)
         res = self._solve(
             ego,
             ref,

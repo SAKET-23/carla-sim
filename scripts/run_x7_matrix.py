@@ -106,6 +106,7 @@ def litesim_episode(
         planner=cfg["planner"],
         junction_yield=True,
         occlusion_cap=cfg.get("occlusion_cap", True),
+        friction_cap_mu=cfg.get("friction_cap_mu"),
     )
     source = TorchPolicySource(load_policy(policy)[0]) if policy else ConstantAction()
     sim = LiteSim(params, lm)
