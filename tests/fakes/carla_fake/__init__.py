@@ -536,6 +536,9 @@ class FakeWorld:
     def get_random_location_from_navigation(self):
         return Location(next(_ids) % 50, 3.0, 0.0)
 
+    def cast_ray(self, initial, final):
+        return []  # test hook: monkeypatch to return hits (an occluder between the two points)
+
     def get_map(self):
         return self._map
 

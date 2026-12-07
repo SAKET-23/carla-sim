@@ -14,6 +14,8 @@ WEATHER = ("ClearNoon", "CloudyNoon", "WetNoon", "HardRainNoon", "ClearSunset", 
 _WEATHER_YAML = Path(__file__).resolve().parents[4] / "configs" / "scenarios" / "weather.yaml"
 _SENSOR_TIMEOUT = 5.0  # s, wall clock per frame (ECC-11)
 FAR_WALKER_M = 60.0  # a walker farther than this from the ego is moved into the ring
+LIDAR_Z = 1.9  # m, the rig LiDAR height over the ego origin: occlusion rays start here
+MAX_RESPAWN = 20  # walkers moved per refresh (spawn cost); the rest wait for the next one
 _CYCLES = (
     "crossbike",
     "century",
@@ -36,6 +38,18 @@ def plan_walker_respawn(
     d = np.hypot(*(np.asarray(candidates, float).reshape(-1, 2) - ego).T)
     ring = rng.permutation(np.flatnonzero((d >= radius_m[0]) & (d <= radius_m[1])))
     return [(int(w), int(c)) for w, c in zip(far, ring, strict=False)], max(0, len(far) - len(ring))
+
+
+def _clear(world, eye, at) -> bool:
+    """No geometry between `eye` and chest height at `at` (the ray stops 1 m short, so a walker there does not block itself)."""
+    import carla
+
+    d = float(np.hypot(at.x - eye.x, at.y - eye.y))
+    if d <= 1.0:
+        return True
+    k = (d - 1.0) / d
+    end = carla.Location(eye.x + (at.x - eye.x) * k, eye.y + (at.y - eye.y) * k, at.z + 1.0)
+    return not world.cast_ray(eye, end)
 
 
 def keep_label(n_points: int, vis_frac: float | None, min_points: int = 10, min_vis: float = 0.05) -> bool:
@@ -80,10 +94,19 @@ class Collector:
             self._nav = (locs, np.array([[loc.x, loc.y] for loc in locs]).reshape(-1, 2))
         locs, xy = self._nav
         e = self.ego.get_transform().location
-        pos = np.array(
-            [[w.get_transform().location.x, w.get_transform().location.y] for w, _ in self.walker_pairs]
-        )
-        moves, short = plan_walker_respawn((e.x, e.y), pos, xy, radius_m, rng, far_m)
+        eye = carla.Location(e.x, e.y, e.z + LIDAR_Z)
+        at = [w.get_transform().location for w, _ in self.walker_pairs]
+        # a walker the LiDAR cannot see (behind a wall or car) yields no label: treat it as far (results/x0/walkers_diagnosis.md)
+        pos = np.array([[a.x, a.y] if _clear(world, eye, a) else [np.inf, np.inf] for a in at]).reshape(-1, 2)
+        cand = xy
+        if (np.hypot(pos[:, 0] - e.x, pos[:, 1] - e.y) > far_m).any():  # casts only when something will move
+            cand = xy.copy()
+            d = np.hypot(xy[:, 0] - e.x, xy[:, 1] - e.y)
+            for i in np.flatnonzero((d >= radius_m[0]) & (d <= radius_m[1])):
+                if not _clear(world, eye, locs[i]):
+                    cand[i] = np.inf  # hidden from the LiDAR: not a respawn point
+        moves, short = plan_walker_respawn((e.x, e.y), pos, cand, radius_m, rng, far_m)
+        moves = moves[:MAX_RESPAWN]
         bp_lib = world.get_blueprint_library()
         walkers, controller_bp = bp_lib.filter("walker.pedestrian.*"), bp_lib.find("controller.ai.walker")
         d = np.hypot(xy[:, 0] - e.x, xy[:, 1] - e.y)
