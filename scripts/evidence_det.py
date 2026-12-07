@@ -1,6 +1,9 @@
 """Offline pass over a CARLA evidence pack: PointPillars on every recorded LiDAR scan (L2 layout detections, TP/FP/FN).
 
-  evidence_det.py --pack DIR --checkpoint model.pth [--device cpu|mps] [--score 0.3]
+  evidence_det.py --pack DIR --checkpoint model.pth [--device cpu|mps] [--thresholds YAML] [--score 0.3]
+Per-class score thresholds come from --thresholds (default configs/perception/det_thresholds.yaml, written by
+select_det_thresholds.py on a validation set) else --score for every class; they are stored in metrics.json
+("det_thresholds"). Detections below their class threshold are neither drawn nor counted.
 Scans are (N,4) base_link x y z intensity, the frame the detector was trained on (gen_detection_dataset.lidar_in_base).
 Writes outputs/det_NNNN.npz ("detections@tick" = (D,9) x y z l w h yaw score cls, cls = CLASSES index) and updates
 manifest.json, metrics_per_tick.csv (tp/fp/fn, overall and per class) and metrics.json (tp/fp/fn, ap_r40_<class>).
@@ -29,6 +32,7 @@ RANGE_M = 50.0
 _CFG = Path(__file__).resolve().parents[1] / "configs/perception/detection3d.yaml"
 _OC = (OC.CAR, OC.CAR, OC.CYCLIST, OC.PEDESTRIAN)  # CLASSES index -> detector class
 _IDX = {OC.CAR: 0, OC.CYCLIST: 2, OC.PEDESTRIAN: 3}  # detector class -> CLASSES index
+_THR_FILE = Path(__file__).resolve().parents[1] / "configs/perception/det_thresholds.yaml"
 _THR = {OC.CAR: 0.5, OC.CYCLIST: 0.25, OC.PEDESTRIAN: 0.25}
 
 
@@ -58,8 +62,9 @@ def _counts(gt: list[Box3D], dets: list[Box3D]) -> dict[str, int]:
     return out
 
 
-def run(pack_dir: Path, detector, score: float = 0.3) -> dict:
-    """`detector(points) -> list[Box3D]` (TorchDetector)."""
+def run(pack_dir: Path, detector, score: float = 0.3, thresholds: dict | None = None) -> dict:
+    """`detector(points) -> list[Box3D]` (TorchDetector). `thresholds`: {class name: score}, else `score` for all."""
+    thr = {c: float((thresholds or {}).get(c, score)) for c in ("Car", "Cyclist", "Pedestrian")}
     pack = Pack(pack_dir)
     cols, shards, all_gt, all_det, t0 = {}, {}, [], [], time.time()
     for tick in pack.ticks():
@@ -67,7 +72,9 @@ def run(pack_dir: Path, detector, score: float = 0.3) -> dict:
         if pts is None or actors is None:
             continue
         dets = [
-            d for d in detector(pts.astype(np.float32)) if d.score >= score and np.hypot(d.x, d.y) <= RANGE_M
+            d
+            for d in detector(pts.astype(np.float32))
+            if d.score >= thr[CLASSES[_IDX[d.cls]]] and np.hypot(d.x, d.y) <= RANGE_M
         ]
         gt = _gt_boxes(actors)
         all_gt.append(gt), all_det.append([_flat(d) for d in dets])
@@ -83,12 +90,12 @@ def run(pack_dir: Path, detector, score: float = 0.3) -> dict:
         for c, i in _IDX.items()
         if any(b.cls == c for g in all_gt for b in g)
     }
-    _update(pack_dir, cols, ap)
+    _update(pack_dir, cols, ap, thr)
     print(f"{(time.time() - t0) / max(len(cols), 1):.2f} s per tick over {len(cols)} ticks")
     return cols
 
 
-def _update(pack_dir: Path, cols: dict, ap: dict) -> None:
+def _update(pack_dir: Path, cols: dict, ap: dict, thr: dict) -> None:
     f = pack_dir / "metrics_per_tick.csv"
     rows = list(csv.DictReader(f.open()))
     names = list(rows[0]) + [
@@ -110,6 +117,7 @@ def _update(pack_dir: Path, cols: dict, ap: dict) -> None:
         lambda c: pack._cols.get(c, np.full(len(pack.frames), np.nan)), len(pack.frames), m["bars"]
     )
     mj["summary"].update({k: new[k] for k in ("tp", "fp", "fn")}, **ap)
+    mj["det_thresholds"] = thr
     (pack_dir / "metrics.json").write_text(json.dumps(mj, indent=2))
 
 
@@ -118,13 +126,15 @@ def main(argv=None) -> None:
     ap.add_argument("--pack", type=Path, required=True)
     ap.add_argument("--checkpoint", type=Path, required=True)
     ap.add_argument("--device", default="cpu", choices=("cpu", "mps"))
-    ap.add_argument("--score", type=float, default=0.3)
+    ap.add_argument("--score", type=float, default=0.3, help="threshold for every class without --thresholds")
+    ap.add_argument("--thresholds", type=Path, default=_THR_FILE if _THR_FILE.exists() else None)
     a = ap.parse_args(argv)
     from hybrid_av.perception.detection_torch import build
 
     cfg = yaml.safe_load(_CFG.read_text())
-    cfg["pillars"]["score_thresh"] = min(cfg["pillars"]["score_thresh"], a.score)
-    run(a.pack, build({**cfg, "checkpoint": str(a.checkpoint), "device": a.device}), a.score)
+    thr = yaml.safe_load(a.thresholds.read_text())["thresholds"] if a.thresholds else None
+    cfg["pillars"]["score_thresh"] = min(cfg["pillars"]["score_thresh"], a.score, *(thr or {}).values())
+    run(a.pack, build({**cfg, "checkpoint": str(a.checkpoint), "device": a.device}), a.score, thr)
 
 
 if __name__ == "__main__":
