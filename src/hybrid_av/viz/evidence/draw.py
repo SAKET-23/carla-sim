@@ -13,7 +13,7 @@ PALETTE = {
     "Cyclist": (0xC0, 0x56, 0x21),
     "Pedestrian": (0xC5, 0x30, 0x30),
 }
-APPROACHING, RECEDING = (220, 50, 50), (43, 108, 176)
+APPROACHING, RECEDING, STATIC = (220, 50, 50), (43, 108, 176), (150, 150, 150)
 HDR = 30
 
 

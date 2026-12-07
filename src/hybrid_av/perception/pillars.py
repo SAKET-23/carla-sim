@@ -288,7 +288,7 @@ def load_openpcdet_state_dict(net: PointPillarsNet, ckpt_path: Path) -> None:
     Unverified until Phase G3: key names are assumed to be vfe.pfn_layers.0.*, backbone_2d.{blocks,deblocks}.*,
     dense_head.{conv_cls,conv_box,conv_dir_cls}.*.
     """
-    ck = torch.load(ckpt_path, map_location="cpu")
+    ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)  # OpenPCDet files hold numpy scalars
     sd = ck.get("model_state", ck)
     net.load_state_dict(
         {k: v for k, v in sd.items() if k.split(".")[0] in ("vfe", "backbone_2d", "dense_head")}
