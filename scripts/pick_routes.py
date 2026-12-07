@@ -2,7 +2,8 @@
 
 pick_routes.py --towns Town01,Town02,Town03_Opt,Town05 --n 10 --set train --seed 0 --out OUT.yaml
 (then `--towns Town10HD --set town10hd`). `--length-m LO,HI` replaces the 300-800 m window; `--loop` picks a goal
-within 15 m of the start (the planner then drives around a block), for the SLAM loop sequences. Needs a CARLA server (CARLA_PORT honoured). The YAML entries match the
+within 15 m of the start, for the SLAM loop sequences; the route then runs start -> 2-3 via-points (spawn points 150-350 m
+out, ~120 deg apart by bearing; written as `via: [[x, y, z], ...]`) -> goal, since the planner alone takes the direct path. Needs a CARLA server (CARLA_PORT honoured). The YAML entries match the
 `{town, start: [x, y, z, yaw_deg], goal: [x, y, z]}` format of configs/scenarios/carla_routes.yaml.
 """
 
@@ -29,6 +30,9 @@ MIN_SEPARATION_M = 50.0
 MIN_FIRST_STOP_M = 30.0  # a light's stop line nearer the start is an unavoidable red-light infraction
 MAX_ATTEMPTS = 400  # (start, goal) pairs tried per town
 LOOP_CLOSE_M = 15.0  # --loop: the goal is a spawn point this close to the start
+VIA_RING_M = (150.0, 350.0)  # --loop: via-points are spawn points this far from the start
+VIA_SPREAD_DEG = 120.0  # ... spread this far apart in bearing
+VIA_TRIES = 6  # via sets tried per (start, goal) pair
 
 
 def _route_length(wps) -> float:
@@ -51,6 +55,37 @@ def _pairs(pts, loop: bool):
         yield pts[k % n], pts[(k % n + 1 + k // n) % n]
 
 
+def _bearing(a, b) -> float:
+    return math.atan2(b.location.y - a.location.y, b.location.x - a.location.x)
+
+
+def _via_set(s, pts, rng):
+    """2-3 spawn points on the VIA_RING_M ring around `s`, VIA_SPREAD_DEG apart in bearing (None: ring too sparse)."""
+    ring = [
+        p
+        for p in pts
+        if VIA_RING_M[0]
+        <= math.dist((s.location.x, s.location.y), (p.location.x, p.location.y))
+        <= VIA_RING_M[1]
+    ]
+    if not ring:
+        return None
+    first = rng.choice(ring)
+    out = [first]
+    for k in range(1, rng.choice((2, 3))):
+        want = _bearing(s, first) + math.radians(VIA_SPREAD_DEG) * k
+        out.append(min(ring, key=lambda p: abs(math.remainder(_bearing(s, p) - want, math.tau))))
+    return out if len({id(p) for p in out}) == len(out) else None
+
+
+def _u_turn(wps) -> bool:
+    """True if a road is driven in both directions (lane ids of both signs on one road id)."""
+    signs = {}
+    for w in wps:
+        signs.setdefault(w.road_id, set()).add((w.lane_id > 0) - (w.lane_id < 0))
+    return any({1, -1} <= v for v in signs.values())
+
+
 def town_routes(town: str, seed: int, length_m=LENGTH_M, loop: bool = False, rejected=None):
     """Yield accepted routes for one town, stopping after MAX_ATTEMPTS pairs; `rejected` (a Counter) counts why
     the others failed."""
@@ -62,6 +97,7 @@ def town_routes(town: str, seed: int, length_m=LENGTH_M, loop: bool = False, rej
     pts = list(wmap.get_spawn_points())
     random.Random(seed).shuffle(pts)
     planner = GlobalRoutePlanner(wmap, ROUTE_RESOLUTION)
+    rng = random.Random(seed)
     for s, g in itertools.islice(_pairs(pts, loop), MAX_ATTEMPTS):
         if (
             not loop
@@ -69,31 +105,42 @@ def town_routes(town: str, seed: int, length_m=LENGTH_M, loop: bool = False, rej
         ):
             rejected["separation"] += 1
             continue
-        try:  # the simulator's own checks (start snap)
-            wps = trace_waypoints(
-                wmap,
-                [s.location.x, s.location.y, s.location.z, s.rotation.yaw],
-                [g.location.x, g.location.y, g.location.z],
-                planner=planner,
-            )
-        except ValueError:
-            rejected["start_snap"] += 1
-            continue
-        # stop signs are scenario controls (random route positions), not CARLA map objects: nothing to check
-        if any(lo.stop_s < MIN_FIRST_STOP_M for lo in route_lights(world, wps)):
-            rejected["first_stop"] += 1
-            continue
-        length = _route_length(wps)
-        if not length_m[0] <= length <= length_m[1]:
-            rejected["length_short" if length < length_m[0] else "length_long"] += 1
-        else:
+        for _ in range(VIA_TRIES if loop else 1):  # a loop retries other via sets for the same pair
+            via = _via_set(s, pts, rng) if loop else []
+            if via is None:
+                rejected["no_via"] += 1
+                break
+            try:  # the simulator's own checks (start snap; a leg the planner cannot trace)
+                wps = trace_waypoints(
+                    wmap,
+                    [s.location.x, s.location.y, s.location.z, s.rotation.yaw],
+                    [g.location.x, g.location.y, g.location.z],
+                    planner=planner,
+                    via=[[v.location.x, v.location.y, v.location.z] for v in via],
+                )
+            except (ValueError, RuntimeError):
+                rejected["trace_failed" if via else "start_snap"] += 1
+                continue
+            if via and _u_turn(wps):
+                rejected["u_turn"] += 1
+                continue
+            # stop signs are scenario controls (random route positions), not CARLA map objects: nothing to check
+            if any(lo.stop_s < MIN_FIRST_STOP_M for lo in route_lights(world, wps)):
+                rejected["first_stop"] += 1
+                continue
+            length = _route_length(wps)
+            if not length_m[0] <= length <= length_m[1]:
+                rejected["length_short" if length < length_m[0] else "length_long"] += 1
+                continue
             r = lambda *v: [round(float(x), 2) for x in v]
             yield {
                 "town": town,
                 "start": r(*snap_start([s.location.x, s.location.y, s.location.z, s.rotation.yaw], wps)),
                 "goal": r(g.location.x, g.location.y, g.location.z),
+                **({"via": [r(v.location.x, v.location.y, v.location.z) for v in via]} if via else {}),
                 "length_m": round(length, 2),
             }
+            break
 
 
 def main(argv=None) -> int:

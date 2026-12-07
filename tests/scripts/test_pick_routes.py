@@ -128,3 +128,51 @@ def test_picked_start_is_the_snapped_start(fake_carla, tmp_path, monkeypatch):
     _long_route(fake_carla, monkeypatch)  # the route begins at the origin, far from every spawn point
     rc, doc = _run(tmp_path, "Town01", 1, ["--length-m", "1000,3000"])
     assert rc == 0 and doc["routes"][0]["start"][:2] == [0.0, 0.0]
+
+
+def test_loop_routes_carry_via_points_on_the_ring(fake_carla, tmp_path, monkeypatch):
+    seen = []
+    wps = [fake_carla.Map("m").get_waypoint(fake_carla.Location(i * 10.0, 0, 0)) for i in range(101)]
+    monkeypatch.setattr(pick, "trace_waypoints", lambda *a, **k: (seen.append(k["via"]), wps)[1])
+    rc, doc = _run(tmp_path, "Town01", 1, ["--length-m", "900,1200", "--loop"])
+    r = doc["routes"][0]
+    assert rc == 0 and 2 <= len(r["via"]) <= 3 and 900 <= r["length_m"] <= 1200 and seen
+    for v in r["via"]:  # the goal is within 15 m of the start spawn point
+        assert pick.VIA_RING_M[0] - 15 <= math.dist(v[:2], r["goal"][:2]) <= pick.VIA_RING_M[1] + 15
+
+
+def test_non_loop_route_has_no_via(fake_carla, tmp_path):
+    rc, doc = _run(tmp_path, "Town01", 1)
+    assert rc == 0 and "via" not in doc["routes"][0]
+
+
+def test_u_turn_and_failed_leg_rejected_and_counted(fake_carla, tmp_path, monkeypatch, capsys):
+    wps = [fake_carla.Map("m").get_waypoint(fake_carla.Location(i * 10.0, 0, 0)) for i in range(101)]
+    for w, lane in zip(wps, [-1] * 50 + [1] * 51, strict=True):
+        w.road_id, w.lane_id = 7, lane
+    monkeypatch.setattr(pick, "trace_waypoints", lambda *a, **k: wps)
+    assert _run(tmp_path, "Town01", 1, ["--length-m", "900,1200", "--loop"])[0] != 0
+    assert "u_turn" in capsys.readouterr().err
+
+    def boom(*a, **k):
+        raise RuntimeError("no route")
+
+    monkeypatch.setattr(pick, "trace_waypoints", boom)
+    assert _run(tmp_path, "Town01", 1, ["--length-m", "900,1200", "--loop"])[0] != 0
+    assert "trace_failed" in capsys.readouterr().err
+
+
+def test_via_yaml_round_trips_into_the_scenario(tmp_path):
+    from hybrid_av.scenarios import make_scenario
+    from hybrid_av.sim.carla_backend.routes import carla_scenario
+
+    f = tmp_path / "routes.yaml"
+    route = {
+        "town": "Town10HD_Opt",
+        "start": [0, 0, 0, 0],
+        "goal": [1, 0, 0],
+        "via": [[100, 0, 0], [50, 90, 0]],
+    }
+    f.write_text(yaml.safe_dump({"nominal_urban": [route]}))
+    sc = carla_scenario(make_scenario("nominal", 1), "nominal", 1, None, f, route_set="urban")
+    assert sc.carla_route["via"] == route["via"]

@@ -145,7 +145,7 @@ class CarlaSim:
                 rc["goal"],
                 rc["town"],
             )
-        wps = trace_waypoints(wmap, rc["start"], rc["goal"])
+        wps = trace_waypoints(wmap, rc["start"], rc["goal"], via=rc.get("via", ()))
         rc = {**rc, "start": snap_start(rc["start"], wps)}  # the ego spawns on its route
         self._route = route_from_waypoints(wps, rc.get("cache"))
         if rc.get("time_from_route"):  # scenarios.md: time limit = length / (0.5 * speed limit) + slack

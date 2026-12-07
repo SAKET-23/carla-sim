@@ -3,6 +3,7 @@
 `carla` is imported lazily; the CARLA `agents` package comes from `$CARLA_ROOT/PythonAPI/carla` on PYTHONPATH.
 """
 
+import itertools
 import math
 import warnings
 from dataclasses import dataclass
@@ -48,8 +49,11 @@ ROUTE_RESOLUTION = (
 )
 
 
-def trace_waypoints(world_map, start, goal, resolution: float = ROUTE_RESOLUTION, planner=None) -> list:
-    """GlobalRoutePlanner waypoints from start [x, y, z, yaw] to goal [x, y, z] (CARLA coordinates)."""
+def trace_waypoints(
+    world_map, start, goal, resolution: float = ROUTE_RESOLUTION, planner=None, via=()
+) -> list:
+    """GlobalRoutePlanner waypoints from start [x, y, z, yaw] to goal [x, y, z] (CARLA coordinates), through the
+    optional `via` [x, y, z] points in order (each leg planned separately, then smoothed as one route)."""
     import carla
 
     try:
@@ -60,7 +64,13 @@ def trace_waypoints(world_map, start, goal, resolution: float = ROUTE_RESOLUTION
             "CARLA PythonAPI agents not on PYTHONPATH: set PYTHONPATH=$CARLA_ROOT/PythonAPI/carla"
         ) from e
     planner = planner or GlobalRoutePlanner(world_map, resolution)
-    trace = planner.trace_route(carla.Location(*start[:3]), carla.Location(*goal[:3]))
+    stops = [start, *via, goal]
+    # the joint waypoint repeats (leg end = next leg start); the IC-17 forward test below drops the repeat
+    trace = [
+        t
+        for a, b in itertools.pairwise(stops)
+        for t in planner.trace_route(carla.Location(*a[:3]), carla.Location(*b[:3]))
+    ]
     kept = []  # (waypoint, is_lane_change_label)
     for wp, option in trace:
         loc, fwd = wp.transform.location, math.radians(wp.transform.rotation.yaw)
