@@ -399,7 +399,11 @@ def test_label_boxes_include_parked_cars_with_the_same_rules(fake_carla):
 
 @pytest.mark.parametrize(
     "actor, n_pts, kept",
-    [("walker.pedestrian.0001", 6, True), ("walker.pedestrian.0001", 4, False), ("vehicle.audi.tt", 6, False)],
+    [
+        ("walker.pedestrian.0001", 6, True),
+        ("walker.pedestrian.0001", 4, False),
+        ("vehicle.audi.tt", 6, False),
+    ],
 )
 def test_min_points_is_per_class_and_reported(fake_carla, actor, n_pts, kept):
     from collections import Counter
@@ -410,7 +414,9 @@ def test_min_points_is_per_class_and_reported(fake_carla, actor, n_pts, kept):
     a = world.spawn_actor(
         fake_carla.ActorBlueprint(actor), fake_carla.Transform(fake_carla.Location(10.0, 0.0, 0.0))
     )
-    a.bounding_box = fake_carla.BoundingBox(fake_carla.Location(0, 0, 0.75), fake_carla.Vector3D(0.5, 0.5, 0.75))
+    a.bounding_box = fake_carla.BoundingBox(
+        fake_carla.Location(0, 0, 0.75), fake_carla.Vector3D(0.5, 0.5, 0.75)
+    )
     world.spawn_actor(
         fake_carla.ActorBlueprint(actor), fake_carla.Transform(fake_carla.Location(90.0, 0.0, 0.0))
     )
@@ -431,6 +437,29 @@ def test_points_floor_beats_a_lower_class_minimum(fake_carla, monkeypatch):
         fake_carla.ActorBlueprint("walker.pedestrian.0001"),
         fake_carla.Transform(fake_carla.Location(10.0, 0.0, 0.0)),
     )
-    w.bounding_box = fake_carla.BoundingBox(fake_carla.Location(0, 0, 0.75), fake_carla.Vector3D(0.5, 0.5, 0.75))
+    w.bounding_box = fake_carla.BoundingBox(
+        fake_carla.Location(0, 0, 0.75), fake_carla.Vector3D(0.5, 0.5, 0.75)
+    )
     pts = np.tile([10.0, 0.0, 0.75, 1.0], (2, 1)).astype(np.float32)
     assert gen.label_boxes(world, ego, world.get_snapshot(), pts) == []
+
+
+def test_walker_with_body_points_counts_them(fake_carla):
+    """The count logic is not what drops pedestrians: a walker (box centre 0.9 m up) with LiDAR points on its body keeps 5+."""
+    gen = _load("gen_detection_dataset")
+    world = fake_carla.last_world
+    ego = world.spawn_actor(fake_carla.ActorBlueprint("vehicle.tesla.model3"), fake_carla.Transform())
+    walker = world.spawn_actor(
+        fake_carla.ActorBlueprint("walker.pedestrian.0001"),
+        fake_carla.Transform(fake_carla.Location(20.0, 5.0, 0.0)),
+    )
+    walker.bounding_box = fake_carla.BoundingBox(
+        fake_carla.Location(0, 0, 0.9), fake_carla.Vector3D(0.2, 0.2, 0.9)
+    )
+    world.tick()
+    pts = np.array(
+        [[20.0, -5.0, z, 1.0] for z in (0.2, 0.6, 1.0, 1.4, 1.7)], np.float32
+    )  # lib y is left-positive
+    drops = __import__("collections").Counter()
+    boxes = gen.label_boxes(world, ego, world.get_snapshot(), pts, drops=drops)
+    assert [b.cls for b in boxes] == [ObjectClass.PEDESTRIAN] and drops["kept:PEDESTRIAN"] == 1

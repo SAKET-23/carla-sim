@@ -95,3 +95,37 @@ def test_destroy_actors_skips_dead_controllers(fake_carla):
     live.running = True
     destroy_actors(fake_carla.Client(), [c, live])
     assert c.running and not live.running  # no stop() on the dead one
+
+
+def _wall(monkeypatch, world, fake_carla, x):
+    """A wall at world x: any ray ending beyond it is blocked."""
+    monkeypatch.setattr(type(world), "cast_ray", lambda self, a, b: [object()] if max(a.x, b.x) > x else [])
+
+
+def test_refresh_respawns_occluded_walker_onto_visible_point(fake_carla, monkeypatch):
+    col, world, _ = _rig(fake_carla, monkeypatch, n=2)  # two far walkers; candidates are all at x=20
+    bp = fake_carla.ActorBlueprint
+    hidden = world.spawn_actor(
+        bp("walker.pedestrian.0001"), fake_carla.Transform(fake_carla.Location(30.0, 0, 0))
+    )
+    seen = world.spawn_actor(
+        bp("walker.pedestrian.0001"), fake_carla.Transform(fake_carla.Location(10.0, 0, 0))
+    )
+    for w in (hidden, seen):
+        c = world.spawn_actor(bp("controller.ai.walker"), fake_carla.Transform(), attach_to=w)
+        c.running = True
+        col.session.actors += [w, c]
+        col.walker_pairs.append((w, c))
+    _wall(monkeypatch, world, fake_carla, 25.0)  # x=30 is behind the wall, x=20 and x=10 are in front
+    col.refresh_walkers(np.random.default_rng(0), (8, 45), 60.0, 50)
+    ws = [w for w, _ in col.walker_pairs]
+    assert hidden.destroyed and seen in ws and not seen.destroyed  # hidden one replaced, visible one kept
+    assert all(w.transform.location.x < 25 for w in ws if w is not seen)  # new ones land in front of the wall
+
+
+def test_refresh_never_places_walker_without_line_of_sight(fake_carla, monkeypatch):
+    col, world, _ = _rig(fake_carla, monkeypatch)
+    old = list(col.walker_pairs)
+    _wall(monkeypatch, world, fake_carla, 5.0)  # every ring candidate (x=20) is hidden
+    short = col.refresh_walkers(np.random.default_rng(0), (8, 45), 60.0, 50)
+    assert short == 4 and col.walker_pairs == old

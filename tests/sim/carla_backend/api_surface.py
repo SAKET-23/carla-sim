@@ -121,6 +121,7 @@ API_SURFACE: frozenset[str] = frozenset(
         "get_actor",
         "get_actors",
         "get_random_location_from_navigation",
+        "cast_ray",
         "get_traffic_lights_in_junction",
         "set_weather",
         "unload_map_layer",
