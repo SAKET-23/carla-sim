@@ -143,7 +143,8 @@ def _nodes(context):
         node("hybrid_av_bringup", "static_tf", rig=rig),
         node("hybrid_av_nodes", "policy_node", policy=a["policy"]),
         node("hybrid_av_nodes", "mpc_node", mode=a["mode"], peer_wait_s=30.0, controller=a["controller"],
-             safety="on" if safety else "off", planner=a["planner"]),
+             safety="on" if safety else "off", planner=a["planner"],
+             **({"action_timeout": 0.15} if safety else {})),  # < the tick loop command_timeout (0.2 s)
     ]  # fmt: skip
     if frenet:
         actions.append(node("hybrid_av_nodes", "planner_node", mode=a["mode"], lane_graph=a["lane_graph"],
