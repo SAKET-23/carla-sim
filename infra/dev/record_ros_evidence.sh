@@ -4,6 +4,8 @@
 # 1. docker run --rm: build ros2_ws, `ros2 bag record -s mcap --max-bag-duration` + stack.launch.py sim:=litesim supervisor:=l4
 #    -> runs/evidence/ros_<scenario>_<seed>/bag (the worktree is mounted at /ws)
 # 2. on the host: bag_to_evidence.py -> pack in the same directory, render_evidence.py for each layout.
+# The container runs ROS_LOCALHOST_ONLY with a random domain id: other stacks on the shared docker network would otherwise
+# publish into the same topics (two odometry sources in one bag). bag_to_evidence.py reports duplicate stamps.
 # Needs docker with the prebuilt image carla-sim-ros-dev (infra/dev/Dockerfile.ros-dev) and `uv` on the host.
 set -euo pipefail
 SCENARIO=${1:?scenario}; SEED=${2:?seed}; TICKS=${3:?ticks}; LAYOUTS=${4:-L1,L5,L6,L7}
@@ -19,7 +21,8 @@ AVAIL_GB=$(df -g . | awk 'NR==2{print $4}')
 [ "$AVAIL_GB" -ge 30 ] || { echo "record_ros_evidence: only ${AVAIL_GB} GB free (need 30)" >&2; exit 1; }
 
 docker run --rm -v "$PWD":/ws -w /ws -e SCENARIO="$SCENARIO" -e SEED="$SEED" -e TICKS="$TICKS" \
-  -e OUT="$OUT" -e TOPICS="$TOPICS" -e BAG_SECONDS="$BAG_SECONDS" carla-sim-ros-dev bash -c '
+  -e OUT="$OUT" -e TOPICS="$TOPICS" -e BAG_SECONDS="$BAG_SECONDS" \
+  -e ROS_LOCALHOST_ONLY=1 -e ROS_DOMAIN_ID=$((100 + RANDOM % 100)) carla-sim-ros-dev bash -c '
 set -eo pipefail  # no -u: ROS setup.bash reads unset variables
 source /opt/ros/humble/setup.bash
 uv pip install -e . --no-deps -q

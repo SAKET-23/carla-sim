@@ -56,12 +56,28 @@ def _yaw(q) -> float:
     return float(np.arctan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
 
 
-def read(bag: Path) -> dict[str, list]:
-    """topic -> [(recv_s, msg)] in bag order, only the TOPICS."""
+def read(bag: Path, dups: dict | None = None) -> dict[str, list]:
+    """topic -> [(recv_s, msg)] in header-stamp order, one message per stamp (the first received), only the TOPICS.
+    Header-less topics (/clock, /safety/aeb) stay in bag order. `dups` collects how many duplicate stamps were dropped:
+    that means two publishers on one topic (two stacks on one DDS domain), and the pack is not trustworthy."""
     ts, out = typestore(), {t: [] for t in TOPICS}
     with Reader(bag) as r:
         for conn, t_ns, raw in r.messages(connections=[c for c in r.connections if c.topic in TOPICS]):
             out[conn.topic].append((t_ns * 1e-9, ts.deserialize_cdr(raw, conn.msgtype)))
+    for topic, lst in out.items():
+        if lst and hasattr(lst[0][1], "header") and topic != ROUTE:
+            seen, kept = set(), []
+            for recv, m in sorted(lst, key=lambda x: (_sec(x[1].header.stamp), x[0])):
+                key = (
+                    _sec(m.header.stamp),
+                    getattr(m, "node", None),
+                )  # health rows share a stamp across nodes
+                if key not in seen:
+                    seen.add(key)
+                    kept.append((recv, m))
+            if dups is not None and len(lst) - len(kept) > 0 and topic != "/safety/health":
+                dups[topic] = len(lst) - len(kept)
+            out[topic] = kept
     return out
 
 
@@ -99,7 +115,8 @@ def timing(msgs: dict[str, list], odom_recv: dict[float, float], dt: float) -> d
 
 
 def convert(bag: Path, out: Path, meta: dict | None = None, result: dict | None = None) -> Path:
-    msgs = read(bag)
+    dups: dict[str, int] = {}
+    msgs = read(bag, dups)
     odoms = msgs[ODOM]
     if not odoms:
         raise SystemExit(f"{bag}: no {ODOM} messages")
@@ -218,6 +235,7 @@ def convert(bag: Path, out: Path, meta: dict | None = None, result: dict | None 
             "source": "rosbag2",
             "bag": str(bag),
             "ros_timing": tm,
+            "duplicate_stamps": dups,
             "topics": sorted(t for t, lst in msgs.items() if lst),
             **(meta or {}),
             "outcome": {"infractions": result.get("infractions")} if result else {},

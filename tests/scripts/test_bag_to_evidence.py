@@ -21,7 +21,7 @@ def _load(name):
 N, DT = 30, 0.05
 
 
-def make_bag(path: Path, with_supervisor=True):
+def make_bag(path: Path, with_supervisor=True, second_source=False, shuffle=False):
     from rosbags.rosbag2 import StoragePlugin, Writer
 
     b, d = _load("bag_to_evidence"), _load("detect_bag")
@@ -56,6 +56,12 @@ def make_bag(path: Path, with_supervisor=True):
             )
             od.twist.twist.linear.x = 15.0
             put(w, b.ODOM, t, od)
+            if (
+                second_source
+            ):  # another stack on the same DDS domain publishing the same stamps from elsewhere
+                od2 = hdr(d.blank(ts, "nav_msgs/msg/Odometry"), t)
+                od2.pose.pose.position.x, od2.pose.pose.orientation.w = 500.0 + k, 1.0
+                put(w, b.ODOM, t, od2, 0.003)
             ta = hdr(d.blank(ts, "hybrid_av_msgs/msg/TrackArray"), t)
             tr = d.blank(ts, "hybrid_av_msgs/msg/Track")
             tr.id, tr.cls, tr.position.x, tr.position.y = 7, 1, 30.0 + 10 * k * DT, 1.0
@@ -156,3 +162,11 @@ def test_cli_main(tmp_path):
     make_bag(tmp_path / "bag")
     _load("bag_to_evidence").main([str(tmp_path / "bag"), "--out", str(tmp_path / "p"), "--host", "docker"])
     assert json.loads((tmp_path / "p/manifest.json").read_text())["host"] == "docker"
+
+
+def test_duplicate_publishers_are_deduped_and_reported(tmp_path):
+    make_bag(tmp_path / "bag", second_source=True)
+    p = Pack(_load("bag_to_evidence").convert(tmp_path / "bag", tmp_path / "pack"))
+    assert p.manifest["ticks"] == N and p.manifest["duplicate_stamps"][_load("bag_to_evidence").ODOM] == N
+    x = np.array([p.get("ego", k)[0] for k in range(N)])
+    assert (x < 100).all() and (np.diff(x) > 0).all()  # first source only, no zig-zag
