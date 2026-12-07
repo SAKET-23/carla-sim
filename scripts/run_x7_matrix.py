@@ -7,6 +7,7 @@ The carla backend runs on the pod (needs a running server); not exercised on the
 
 import argparse
 import json
+import platform
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +33,7 @@ from hybrid_av.sim.scripted_driver import ScriptedDriver
 from hybrid_av.stack import AutonomyStack
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
+from hybrid_av.viz.evidence.record import EvidenceRecorder, file_hashes
 
 ROOT = Path(__file__).resolve().parents[1]
 DEV = range(50000, 50050)
@@ -82,6 +84,7 @@ def litesim_episode(
     log_path: Path | None = None,
     trace_path: Path | None = None,
     policy: Path | None = None,
+    evidence: Path | None = None,
 ) -> dict:
     """One supervised LiteSim episode as a table row. Route planner; `policy` a checkpoint (the shipped base policy),
     None the neutral ConstantAction (mpc_only)."""
@@ -105,7 +108,17 @@ def litesim_episode(
         occlusion_cap=cfg.get("occlusion_cap", True),
     )
     source = TorchPolicySource(load_policy(policy)[0]) if policy else ConstantAction()
-    r = run_supervised_episode(LiteSim(params, lm), scn, stack, source, sup, driver, odd, faults=faults, log_path=log_path)  # fmt: skip
+    sim = LiteSim(params, lm)
+    rec = EvidenceRecorder(evidence, sim, sim.dt, 2, (), safety=True) if evidence else None
+    r = run_supervised_episode(sim, scn, stack, source, sup, driver, odd, faults=faults, log_path=log_path, on_tick=rec.on_tick if rec else None)  # fmt: skip
+    if rec:  # level = supervisor state (NOMINAL, DEGRADED, TOR/MANUAL, MRM/STOPPED), aeb = AEB engaged
+        rec.finish(
+            r.episode, sim.route(),
+            {"scenario": job["family"], "seed": job["seed"], "backend": "litesim", "source": "x7 supervised, " + (f"policy {policy.name}" if policy else "neutral"),
+             "planner": cfg["planner"], "mode": job["mode"], "occlusion_cap": cfg.get("occlusion_cap", True),
+             "config_hashes": file_hashes({"policy": policy, "supervisor": ROOT / "configs/safety/supervisor.yaml", "odd": ROOT / "configs/safety/odd.yaml"}),
+             "host": platform.node()},
+        )  # fmt: skip
     ep, tr = r.episode, r.episode.trace
     if trace_path:
         np.savez(trace_path, **tr)
@@ -146,6 +159,13 @@ def main(argv=None) -> None:
         default=[],
         help="save trace.npz + sup.jsonl of these seeds (for videos)",
     )
+    ap.add_argument(
+        "--evidence-seeds",
+        type=int,
+        nargs="*",
+        default=[],
+        help="write an evidence pack of these seeds to OUT/evidence/<job>",
+    )
     ap.add_argument("--policy", type=Path, help="base-policy checkpoint (default: neutral ConstantAction)")
     ap.add_argument("--no-occlusion-cap", action="store_true", help="baseline: stack flag off")
     ap.add_argument("--tables-only", action="store_true")
@@ -180,9 +200,15 @@ def main(argv=None) -> None:
                 keep = j["seed"] in a.trace_seeds
                 if keep:
                     d.mkdir(parents=True, exist_ok=True)
+                ev = a.out / "evidence" / d.name if j["seed"] in a.evidence_seeds else None
                 rows.append(
                     litesim_episode(
-                        j, cfg, d / "sup.jsonl" if keep else None, d / "trace.npz" if keep else None, a.policy
+                        j,
+                        cfg,
+                        d / "sup.jsonl" if keep else None,
+                        d / "trace.npz" if keep else None,
+                        a.policy,
+                        ev,
                     )
                 )
                 f.write(json.dumps(rows[-1]) + "\n")

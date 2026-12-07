@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 
 import yaml
@@ -11,7 +12,7 @@ BLUEPRINTS = {
     "sensor.camera.instance_segmentation", "sensor.lidar.ray_cast", "sensor.lidar.ray_cast_semantic",
     "sensor.other.radar", "sensor.other.imu", "sensor.other.gnss",
 }  # fmt: skip
-GROUPS = {"base", "stereo", "labels", "nav", "radars", "dvs"}
+GROUPS = {"base", "stereo", "labels", "nav", "radars", "dvs", "surround"}
 
 
 def _by_id(path):
@@ -81,3 +82,28 @@ def test_noise_numbers_have_provenance_comment():
     for ln in nums:
         comment = ln.partition("#")[2]
         assert any(k in comment for k in ("http", "unverified", "chosen here")), ln
+
+
+def test_surround_group_six_rgb_six_semantic_off_by_default():
+    specs = load_rig(V2, groups={"surround"})
+    assert len(specs) == 12
+    rgb = {s.id: s for s in specs if s.blueprint == "sensor.camera.rgb"}
+    sem = {s.id: s for s in specs if s.blueprint == "sensor.camera.semantic_segmentation"}
+    assert sorted(rgb) == sorted(f"cam_{n}" for n in ("F", "FL", "FR", "R", "RL", "RR"))
+    assert sorted(sem) == sorted(f"sem_{n}" for n in ("F", "FL", "FR", "R", "RL", "RR"))
+    # library frame: yaw positive = left, so FL is +55 deg (the spec's -55 is CARLA's clockwise-positive yaw)
+    yaws = {i[4:]: round(math.degrees(s.yaw)) for i, s in rgb.items()}
+    assert yaws == {"F": 0, "FL": 55, "FR": -55, "R": 180, "RL": 125, "RR": -125}
+    for s in specs:
+        assert s.attributes["fov"] == "90" and (
+            s.attributes["image_size_x"],
+            s.attributes["image_size_y"],
+        ) == ("800", "450")
+    for i, s in sem.items():
+        assert (s.x, s.y, s.z, s.yaw) == (
+            rgb["cam_" + i[4:]].x,
+            rgb["cam_" + i[4:]].y,
+            rgb["cam_" + i[4:]].z,
+            rgb["cam_" + i[4:]].yaw,
+        )
+    assert not {s.id for s in load_rig(V2)} & {s.id for s in specs}

@@ -36,6 +36,17 @@ class SupervisedResult:
     lateral_offset: float | None  # m, largest |cross-track| from the MRM start; None without MRM
 
 
+_LEVEL = {
+    "NOMINAL": 0,
+    "DEGRADED": 1,
+    "TOR": 2,
+    "MANUAL": 2,
+    "MRM": 3,
+    "MRM_IMMEDIATE": 3,
+    "STOPPED": 3,
+}  # StackOutput.level
+
+
 def jerk_aware_stop_distance(
     v0: float, a: float, jerk: float = 3.0, tau: float = 0.2, dt: float = 0.001
 ) -> float:
@@ -106,6 +117,9 @@ class _Supervised:
                 out, command=ActuatorCommand(out.command.steer, 0.0, max(out.command.brake, brake))
             )
         self.log[-1]["aeb"] = self.log[-1]["aeb"] or engaged
+        out = dataclasses.replace(
+            out, level=_LEVEL.get(self.out.state, 3), aeb=out.aeb or engaged
+        )  # for the evidence recorder
         if engaged and self.out.mrm_variant == "pull_over":  # "unless needed": braking wins
             self.sup.abort_pull_over()
             self.out = dataclasses.replace(self.out, mrm_variant="in_lane_stop")
@@ -161,12 +175,13 @@ def run_supervised_episode(
     faults: tuple[FaultEvent, ...] = (),
     dead_nodes_fn: Callable[[float], frozenset[str]] | None = None,
     log_path: Path | None = None,
+    on_tick=None,
 ) -> SupervisedResult:
     """Fault events: `faults` plus `scenario.faults`. Ends at the route end, a collision, the time limit, or shortly
     after STOPPED or MANUAL (that closing is not counted as a timeout or deadlock). `.log` rows are the A10 HUD's
     JSON lines (SupervisorOutput fields, `behavior`, `aeb`), written to `log_path` when given."""
     sv = _Supervised(stack, supervisor, driver, monitor, (*faults, *scenario.faults), dead_nodes_fn, scenario)
-    ep = run_episode(_Ending(sim, sv), scenario, sv, source)  # type: ignore[arg-type]
+    ep = run_episode(_Ending(sim, sv), scenario, sv, source, on_tick=on_tick)  # type: ignore[arg-type]
     if sv.end_tick is not None and ep.duration < scenario.time_limit - 1e-6:
         ep.infractions["timeout"], ep.deadlock = 0, False
     if log_path:
