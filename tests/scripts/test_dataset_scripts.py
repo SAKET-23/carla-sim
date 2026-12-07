@@ -365,3 +365,33 @@ def test_detection_summary_reports_pedestrian_labels(fake_carla, tmp_path, capsy
     cap = capsys.readouterr()
     assert "Town01 labels (boxes/frames):" in cap.out
     assert "0 pedestrian labels" in cap.err  # the fake LiDAR has no points on walkers
+
+
+def test_label_boxes_include_parked_cars_with_the_same_rules(fake_carla):
+    from collections import Counter
+
+    gen = _load("gen_detection_dataset")
+    world = fake_carla.last_world
+    ego = world.spawn_actor(fake_carla.ActorBlueprint("vehicle.tesla.model3"), fake_carla.Transform())
+    near = world.spawn_actor(
+        fake_carla.ActorBlueprint("vehicle.audi.tt"),
+        fake_carla.Transform(fake_carla.Location(10.0, 0.0, 0.0)),
+    )
+    near.bounding_box = fake_carla.BoundingBox(
+        fake_carla.Location(0, 0, 0.75), fake_carla.Vector3D(2.0, 1.0, 0.75)
+    )
+    box = lambda x, y: fake_carla.BoundingBox(
+        fake_carla.Location(x, y, 0.75), fake_carla.Vector3D(2.0, 1.0, 0.75), fake_carla.Rotation(yaw=90.0)
+    )
+    world.env_objects += [("Car", 5, box(20.0, 3.0)), ("Car", 6, box(30.0, 3.0))]  # the second has no points
+    pts = np.array([[10.0, 0.0, 0.75, 1.0]] * 12 + [[20.0, -3.0, 0.75, 1.0]] * 12, np.float32)
+    counts = Counter()
+    from hybrid_av.sim.carla_backend.static_gt import static_vehicle_boxes
+
+    boxes = gen.label_boxes(
+        world, ego, world.get_snapshot(), pts, static=static_vehicle_boxes(world), counts=counts
+    )
+    assert [b.cls for b in boxes] == [ObjectClass.CAR, ObjectClass.CAR]
+    assert (boxes[1].x, boxes[1].y, boxes[1].z) == pytest.approx((20.0, -3.0, 0.75))  # base_link, y flipped
+    assert boxes[1].yaw == pytest.approx(-np.pi / 2) and boxes[1].length == pytest.approx(4.0)
+    assert counts == {"dynamic": 1, "static": 1}
