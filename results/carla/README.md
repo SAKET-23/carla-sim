@@ -63,7 +63,7 @@ Results from the phases that need a GPU.
 | 7 Layouts | wet curve, merge deadlock and Town10HD all complete, driving score 100 | complete | Pass |
 | 8.1 Constant action + MPC, 10 routes | **10/10** complete, no collision | ≥ 9/10 | Pass |
 | 8.2 Expert + MPC, 10 routes | **9/10** complete with zero infractions | ≥ 9/10 | Pass |
-| 8.3 Trained policy in CARLA | not run: `run_scenario` has no policy source yet | no bar | Moved to G4 |
+| 8.3 Trained policy in CARLA | not run in G2 (`run_scenario --source policy:<path>` exists since X1) | no bar | Moved to G4 |
 | 9 ROS graph | parity with the in-process stack passes; a ground-truth ROS episode runs at 1–2 ticks/s | parity | Pass, slow |
 | 10 Latency | 10 late policy commands in 1200 ticks; a 2000-tick run did not finish in 30 min | measured | Measured |
 

@@ -95,7 +95,11 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--family", default="nominal", choices=get_args(get_type_hints(make_scenario)["family"]))
     ap.add_argument("--seed", type=int, default=100000)
-    ap.add_argument("--source", default="constant", help="constant | expert | policy:<path>")
+    ap.add_argument(
+        "--source",
+        default="constant",
+        help="constant | expert | policy:<path>, e.g. policy:results/litesim/heldout/policies/base_policy.pt (the X1 A7 base policy)",
+    )
     ap.add_argument("--out", type=Path, default=Path("runs"))
     ap.add_argument("--backend", choices=["litesim", "carla"], default="litesim")
     ap.add_argument("--vehicle", type=Path, help="VehicleParams YAML (default: the built-in defaults)")
