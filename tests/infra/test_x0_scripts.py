@@ -191,7 +191,9 @@ def test_mpc_timing_dry_run_matrix(tmp_path):
     cases = [ln.split() for ln in lines if ln.startswith("case:")]
     keys = {(c[1].split("_")[0], *(f.split("=")[1] for f in c[2:])) for c in cases}
     pins = {k[2] for k in keys}
-    assert len(cases) == len(keys) == 3 * 2 * len(pins) * 2  # bare/nmpc/node x 1/4 threads x pins x carla no/yes
+    assert (
+        len(cases) == len(keys) == 3 * 2 * len(pins) * 2
+    )  # bare/nmpc/node x 1/4 threads x pins x carla no/yes
     assert {k[1] for k in keys} == {"1", "4"} and {k[3] for k in keys} == {"no", "yes"}
     assert pins in ({"no", "yes"}, {"n/a"})
     assert {k[0] for k in keys} == {"bare", "nmpc", "node"}
