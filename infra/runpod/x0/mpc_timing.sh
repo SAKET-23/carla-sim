@@ -41,7 +41,9 @@ cases() { # prints "mode threads pinned carla"; the no-CARLA cases come first, C
 if [ "$DRY" = 1 ]; then
   echo "header: $HEADER"
   while read -r m t p c; do echo "case: ${m}_t${t}_pin-${p//\//}_carla-$c threads=$t pinned=$p carla=$c"; done < <(cases)
-  "${PY[@]}" -c "import numpy, osqp, acados_template" || die "python cannot import numpy, osqp and acados_template (set MPC_TIMING_PY; infra/runpod/install_acados.sh)"
+  "${PY[@]}" -c "import numpy, osqp" || die "python cannot import numpy and osqp (set MPC_TIMING_PY)"
+  # acados is pod-only (install_acados.sh); a real run's nmpc rows fail loudly without it
+  "${PY[@]}" -c "import acados_template" 2>/dev/null || echo "warning: acados_template missing: nmpc rows need infra/runpod/install_acados.sh"
   echo "prereqs ok"
   exit 0
 fi
