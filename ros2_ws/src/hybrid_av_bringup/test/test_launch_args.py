@@ -100,13 +100,31 @@ def test_launch_args_controller_and_safety_defaults():
     assert "watchdog_node" in _launch_executables(supervisor="l3")  # on is implied
 
 
-def test_watchdog_watches_only_launched_nodes():
+def _watch(**args):
     spec = importlib.util.spec_from_file_location("stack_launch", STACK)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert mod._watched(False, False) == ["localization_node", "mpc_node"]
-    assert mod._watched(True, False) == ["localization_node", "mpc_node", "detection_node", "tracker_node"]
-    assert mod._watched(True, True)[0] == "fusion_localization_node"
+    ctx = type("Ctx", (), {"launch_configurations": {**mod.ARGS, "foxglove": "false", **args}})()
+    nodes = mod._nodes(ctx)
+    (wd,) = [n for n in nodes if getattr(n, "node_executable", "") == "watchdog_node"]
+
+    def text(x):  # launch_ros normalises parameter keys/values to tuples of TextSubstitution
+        return "".join(i.text for i in x) if isinstance(x, tuple) else x
+
+    (watched,) = [text(v) for p in wd._Node__parameters for k, v in p.items() if text(k) == "watch"]
+    launched = {n.node_executable for n in nodes if hasattr(n, "node_executable")}
+    return set(watched.split(",")), launched
+
+
+def test_watchdog_watches_only_launched_nodes():
+    watch, launched = _watch(sim="litesim", mode="ground_truth", safety="on")
+    assert watch == {"localization_node", "mpc_node"} and watch <= launched
+    assert not {"detection_node", "tracker_node", "planner_node", "fusion_localization_node"} & watch
+    watch, launched = _watch(mode="perception", sim="carla", safety="on")
+    assert watch == {"localization_node", "mpc_node", "detection_node", "tracker_node"} <= launched
+    assert _watch(sim="litesim", safety="on", planner="frenet", localization="fused")[0] == {
+        "fusion_localization_node", "mpc_node", "planner_node",
+    }  # fmt: skip
 
 
 def test_launch_planner_args_default_route_and_frenet_starts_planner_node():
@@ -116,7 +134,6 @@ def test_launch_planner_args_default_route_and_frenet_starts_planner_node():
     assert mod.ARGS["planner"] == "route" and mod.ARGS["goal"] == "route"
     assert "planner_node" not in _launch_executables()
     assert "planner_node" in _launch_executables(planner="frenet", goal="10,2", lane_graph="g.json")
-    assert mod._watched(False, False, True)[-1] == "planner_node"
     with pytest.raises(RuntimeError):
         _launch_executables(planner="lattice")
 
@@ -128,7 +145,9 @@ def test_every_watched_node_has_a_watchdog_row_fused_matches_localization():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     rows = {s.node: s for s in load_specs(Path(STACK).parents[4] / "configs/safety/watchdog.yaml")}
-    assert set(mod._watched(True, True, True)) <= set(rows)
+    assert _watch(mode="perception", sim="carla", safety="on", planner="frenet", localization="fused")[
+        0
+    ] <= set(rows)
     fused, loc = rows["fusion_localization_node"], rows["localization_node"]
     assert (fused.topic, fused.period_ticks, fused.deadline_ms, fused.critical) == (
         loc.topic, loc.period_ticks, loc.deadline_ms, loc.critical,

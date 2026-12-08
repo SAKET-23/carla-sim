@@ -8,8 +8,17 @@ from hybrid_av.safety.watchdog import NodeSpec, Watchdog
 
 class WatchdogCore:
     def __init__(
-        self, specs: Sequence[NodeSpec], dt: float = 0.05, sensors: dict[str, int] | None = None
+        self,
+        specs: Sequence[NodeSpec],
+        dt: float = 0.05,
+        sensors: dict[str, int] | None = None,
+        watch: Sequence[str] | None = None,
     ) -> None:
+        """watch: the nodes this launch started (None: every row); other rows are ignored, unknown names raise."""
+        if watch is not None:
+            if unknown := set(watch) - {s.node for s in specs}:
+                raise ValueError(f"watch names without a watchdog.yaml row: {sorted(unknown)}")
+            specs = [s for s in specs if s.node in watch]
         self.dog, self.dt, self._tick = Watchdog(specs), dt, None
         self._known = {s.node for s in specs}
         self.stale_det, self.frozen_det, self._arrived = StaleDetector(sensors or {}), FrozenDetector(), set()
