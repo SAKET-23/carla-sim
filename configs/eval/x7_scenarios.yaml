@@ -2,6 +2,7 @@
 backend: carla
 planner: route
 friction_cap_mu: 0.2     # design mu of the curve speed cap while the wet cue is on (chosen on training seeds 0-49: 40/50 off, 45/50 at 0.2 and 0.15)
+gap_accept_a: 1.45       # launch acceleration (m/s2) of the stack gap test at an unsignalled junction, fitted on 7 launches (delay 0.25 s); see results/x7/l1_3_diagnosis.md
 l3_reaction_s: 3.0        # scripted driver takes over this long after the TOR in L3 episodes
 families:
   - {family: occluded_pedestrian, seeds: [50000, 50], modes: [l4]}   # S1

@@ -1,4 +1,5 @@
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -22,3 +23,11 @@ def test_run_nmpc_tests_prefers_host_then_container():
     assert os.access(ROOT / "infra/dev/run_nmpc_tests.sh", os.X_OK)
     assert 'python -c "import acados_template"' in text
     assert text.index('python -c "import acados_template"') < text.index("docker run")
+
+
+def test_install_acados_pod_dry_run():
+    path = ROOT / "infra/runpod/install_acados.sh"
+    r = subprocess.run([path, "--dry-run"], capture_output=True, text=True, check=False)
+    assert r.returncode == 0, r.stderr
+    assert "v0.6.1" in r.stdout and "/workspace/acados" in r.stdout and "/opt/venv" in r.stdout
+    assert subprocess.run([path, "--bogus"], capture_output=True, check=False).returncode == 1

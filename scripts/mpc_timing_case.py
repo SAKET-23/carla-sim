@@ -1,5 +1,5 @@
 """One MPC timing case for infra/runpod/x0/mpc_timing.sh; prints `n,p50_ms,p99_ms,max_ms` (first 50 ticks dropped).
-`bare`: BicycleMPC.solve in the bench_mpc closed loop. `node`: the mpc_node path (MpcCore.features + act = AutonomyStack),
+`bare`: BicycleMPC.solve in the bench_mpc closed loop. `nmpc`: the acados RTI BicycleNMPC.solve in the same loop (configs/mpc/nmpc.yaml). `node`: the mpc_node path (MpcCore.features + act = AutonomyStack),
 same MPCConfig (N=20), same 10 m/s start and 2000-step default."""
 
 import argparse
@@ -15,14 +15,16 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "ros2_ws/src/hybrid
 from bench_mpc import run_closed_loop
 from hybrid_av_nodes.mpc_core import MpcCore
 
+from hybrid_av.config import load_dataclass
 from hybrid_av.mpc.controller import BicycleMPC, MPCConfig
+from hybrid_av.mpc.nmpc import BicycleNMPC, NMPCConfig
 from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.planning.route import RouteBuilder
 from hybrid_av.stack import AutonomyStack
 from hybrid_av.types import EgoState, Observation, PolicyAction, TrafficContext, TrafficLightState
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.dynamics import rk4_step
-from hybrid_av.vehicle.params import VehicleParams
+from hybrid_av.vehicle.params import TyreParams, VehicleParams
 
 DISCARD, DT = 50, 0.05
 
@@ -47,14 +49,16 @@ def node_times(steps: int) -> np.ndarray:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("mode", choices=["bare", "node"])
+    ap.add_argument("mode", choices=["bare", "nmpc", "node"])
     ap.add_argument("--steps", type=int, default=2000)
     a = ap.parse_args()
-    t = (
-        run_closed_loop(BicycleMPC(VehicleParams(), MPCConfig()), "straight", a.steps)[0]
-        if a.mode == "bare"
-        else node_times(a.steps)
-    )
+    if a.mode == "nmpc":
+        cfg = load_dataclass(NMPCConfig, ROOT / "configs/mpc/nmpc.yaml")
+        t = run_closed_loop(BicycleNMPC(VehicleParams(), TyreParams(), cfg), "straight", a.steps, cfg.N)[0]
+    elif a.mode == "bare":
+        t = run_closed_loop(BicycleMPC(VehicleParams(), MPCConfig()), "straight", a.steps)[0]
+    else:
+        t = node_times(a.steps)
     ms = t[DISCARD:] * 1e3
     print(f"{len(ms)},{np.percentile(ms, 50):.3f},{np.percentile(ms, 99):.3f},{ms.max():.3f}")
 

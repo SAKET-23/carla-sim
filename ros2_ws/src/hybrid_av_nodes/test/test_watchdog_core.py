@@ -18,3 +18,17 @@ def test_unknown_node_ignored():
     c = WatchdogCore([NodeSpec("n", "/t", 1, 10.0, True)], dt=0.05)
     c.on_report("n:OK", 0.0, 0.0, 0)  # the watchdog's own table rows come back on the topic
     assert c.states() == {"n": "OK"}
+
+
+def test_watch_list_drops_other_rows_and_rejects_unknown():
+    import pytest
+
+    specs = [NodeSpec("a", "/t", 1, 10.0, True), NodeSpec("b", "/t", 1, 10.0, True)]
+    c = WatchdogCore(specs, dt=0.05, watch=["a"])
+    for k in range(8):
+        c.on_clock(k * 0.05)  # "b" never reports: it would be DEAD if watched
+    assert set(c.states()) == {"a"}
+    with pytest.raises(ValueError, match="nope"):
+        WatchdogCore(specs, watch=["a", "nope"])
+    with pytest.raises(ValueError, match="identifiers"):
+        WatchdogCore(specs, watch=["a\n...\n"])

@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, EmitEvent, OpaqueFunction, RegisterEventHandler
@@ -75,16 +76,6 @@ def _truthy(v: str) -> bool:
     return v.lower() in ("1", "true", "yes", "on")
 
 
-def _watched(perception: bool, fused: bool, planner: bool = False) -> list[str]:
-    """The watchdog.yaml nodes this launch starts (the config keeps their deadlines)."""
-    return [
-        "fusion_localization_node" if fused else "localization_node",
-        "mpc_node",
-        *(["planner_node"] if planner else []),
-        *(["detection_node", "tracker_node"] if perception else []),
-    ]
-
-
 def _nodes(context):
     a = {k: context.launch_configurations[k] for k in ARGS}
     if a["sim"] not in ("litesim", "carla"):
@@ -149,15 +140,6 @@ def _nodes(context):
     if frenet:
         actions.append(node("hybrid_av_nodes", "planner_node", mode=a["mode"], lane_graph=a["lane_graph"],
                             goal="" if a["goal"] == "route" else a["goal"]))  # fmt: skip
-    if safety:  # watch only what this launch starts: absent nodes would read DEAD (and can trigger an MRM)
-        actions.append(
-            node(
-                "hybrid_av_nodes",
-                "watchdog_node",
-                watch=",".join(_watched(perception, fused, frenet)),
-                sensors=a["sim"] == "carla",
-            )  # LiteSim has no sensor heartbeats: they would read lost
-        )
     if fused:  # publishes /localization/ego_state and the TF itself
         actions.append(node("hybrid_av_nodes", "fusion_localization_node"))
     else:
@@ -198,6 +180,18 @@ def _nodes(context):
                 ],
                 remappings=[("pointcloud_topic", "/carla/ego/lidar/points")],
             )
+        )
+    if (
+        safety
+    ):  # watch exactly the row nodes launched above: absent ones would read DEAD (and can trigger an MRM)
+        rows = {
+            r["node"]
+            for r in yaml.safe_load(Path(_repo_path("configs/safety/watchdog.yaml")).read_text())["nodes"]
+        }
+        watch = [x.node_executable for x in actions if getattr(x, "node_executable", None) in rows]
+        # LiteSim has no sensor heartbeats: they would read lost
+        actions.append(
+            node("hybrid_av_nodes", "watchdog_node", watch=",".join(watch), sensors=a["sim"] == "carla")
         )
     if _truthy(a["foxglove"]):
         actions += [
