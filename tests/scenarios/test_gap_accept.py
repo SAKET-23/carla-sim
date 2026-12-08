@@ -16,7 +16,20 @@ from tests.test_stack import _obs_on
 STOP = PolicyAction(0.0, 0.0, 1.0)  # what the shipped policy asks while it waits for a gap
 
 
-def _out(a, ttc, s=96.0, vx=0.0, stack=None, far_ttc=None, extra=(), light=None, dist=None, clen=4.7, t=0.0):
+def _out(
+    a,
+    ttc,
+    s=96.0,
+    vx=0.0,
+    stack=None,
+    far_ttc=None,
+    extra=(),
+    light=None,
+    dist=None,
+    clen=4.7,
+    t=0.0,
+    policy=None,
+):
     """Ego at s on a straight route, junction entry at 100, a car 10 m/s crossing the route at s = 105, `ttc` s away."""
     r = stack.route if stack else RouteBuilder.straight(200.0, 11.11)
     st = stack or AutonomyStack(
@@ -41,7 +54,7 @@ def _out(a, ttc, s=96.0, vx=0.0, stack=None, far_ttc=None, extra=(), light=None,
     if light:
         ctx = dataclasses.replace(ctx, light_state=light, dist_to_stop_line=1.0)
     obs = dataclasses.replace(obs, context=ctx, ego=dataclasses.replace(obs.ego, t=t))
-    return st, st.act(obs, STOP, None)
+    return st, st.act(obs, policy or STOP, None)
 
 
 def test_goes_in_a_gap_that_fits_a_launch_and_only_with_the_flag():
@@ -89,7 +102,9 @@ def test_no_go_with_a_lead_car_in_the_zone():
 def test_go_is_withdrawn_when_a_car_appears_while_still_before_the_line():
     st, out = _out(2.0, 5.5)
     assert out.action.alpha_v == 1.0
-    _, out = _out(2.0, 1.5, s=96.2, vx=0.5, stack=st)  # creeping, still stoppable: the new car cancels the go
+    _, out = _out(
+        2.0, 1.5, s=96.2, vx=0.5, stack=st, t=1.0
+    )  # creeping, still stoppable: the new car cancels the go
     assert out.action == STOP and not st._go
 
 
@@ -117,7 +132,9 @@ def test_margin_is_to_the_crossing_vehicles_front_not_the_egos():
 
 def test_go_is_retested_while_the_ego_can_still_stop_clear_of_the_swept_edge():
     st, _ = _out(2.0, 5.5)
-    _, out = _out(2.0, 1.5, s=96.0, vx=0.8, stack=st)  # 2.3 m from the entry at 0.8 m/s: stops 0.7 m clear
+    _, out = _out(
+        2.0, 1.5, s=96.0, vx=0.8, stack=st, t=1.0
+    )  # 2.3 m from the entry at 0.8 m/s: stops 0.7 m clear
     assert out.action == STOP and not st._go
     st, _ = _out(2.0, 5.5)
     _, out = _out(
@@ -134,11 +151,40 @@ def test_no_go_with_a_stopped_vehicle_in_the_conflict_zone():
     assert _out(2.0, 5.5, extra=(stuck,))[1].action == STOP
 
 
-def test_launch_delay_counts_down_after_the_go_so_a_shrinking_gap_does_not_stutter():
-    st, out = _out(2.0, 5.3)
+def test_a_go_withdrawn_near_the_entry_leaves_a_stop_line_for_a_creeping_policy():
+    creep = PolicyAction(0.2, 0.0, 0.0)
+    st, _ = _out(2.0, 5.5, policy=creep)
+    _, out = _out(
+        2.0, 1.5, s=96.4, vx=1.2, stack=st, policy=creep, t=1.0
+    )  # 1.9 m out at 1.2 m/s, a car appears
+    assert not st._go
+    v, s_ref = out.reference.v, out.reference.s
+    assert (
+        v[-1] < 0.3 and s_ref[-1] + 1.7 < 100.0 - 0.5
+    )  # the reference brakes the bumper to a halt before the swept edge
+
+
+def test_hysteresis_withdraws_below_08_s_not_below_10_s_once_committed():
+    st, _ = _out(2.0, 5.5)
+    _, out = _out(2.0, 4.6, vx=0.4, t=1.0, stack=st)  # margin ~0.82 s: a fresh go would need 1.0
     assert out.action.alpha_v == 1.0
-    _, out = _out(2.0, 5.1, vx=0.1, t=0.2, stack=st)  # 0.2 s into the 0.25 s delay: still a go
+    _, out = _out(2.0, 4.4, vx=0.4, t=1.05, stack=st)  # margin ~0.62 s
+    assert out.action == STOP and not st._go
+
+
+def test_a_new_go_is_not_withdrawn_in_its_first_half_second_at_standstill():
+    st, _ = _out(2.0, 5.3)
+    _, out = _out(2.0, 4.9, t=0.2, stack=st)  # the 0.25 s delay has eaten 0.2 s of the margin
     assert out.action.alpha_v == 1.0
+    _, out = _out(2.0, 4.9, t=0.6, stack=st)  # still not moving after the hold: the full delay applies again
+    assert out.action == STOP
+
+
+def test_a_stopped_cross_car_with_its_nose_in_the_lane_blocks_the_go():
+    nose_in = ObjectState(6, ObjectClass.CAR, 104.0, 3.15, 0.8, np.pi / 2, 4.7, 1.9, 1.6, 0.0, 0.0)
+    assert (
+        _out(2.0, 5.5, extra=(nose_in,))[1].action == STOP
+    )  # centre 3.15 m out, nose at 0.8 m < lane half 1.75
 
 
 def test_flag_off_crossing_picks_the_first_found_on_equal_ttc():
@@ -152,3 +198,12 @@ def test_flag_off_crossing_picks_the_first_found_on_equal_ttc():
     assert st.extractor._crossing(obs, 97.7)[0] == pytest.approx(
         50.0, abs=1e-6
     )  # first found, not the smaller dist
+
+
+def test_a_withdrawal_with_room_stops_at_the_junction_line_not_in_the_swept_edge():
+    creep = PolicyAction(0.2, 0.0, 0.0)
+    st, _ = _out(2.0, 5.5, policy=creep)
+    _out(2.0, 1.5, s=95.6, vx=0.2, stack=st, policy=creep, t=1.0)  # 2.7 m from the entry, nearly still
+    assert st._hold_line == pytest.approx(
+        95.6 + 1.7 + (2.7 - 2.0) + 2.0
+    )  # JUNCTION_STOP_M before the entry, plus the buffer
