@@ -21,6 +21,7 @@ from PIL import Image, ImageDraw
 
 from hybrid_av.perception.classes import CARLA_ACTOR_TO_CLASS, CARLA_TAG_TO_TRAIN
 from hybrid_av.perception.datasets.carla_kitti_writer import DetectionWriter, FrameExtras, append_meta
+from hybrid_av.perception.visibility import MIN_POINTS, POINTS_FLOOR, points_in_box
 from hybrid_av.sensors.calibration import Pinhole
 from hybrid_av.sensors.depth import decode_carla_depth
 from hybrid_av.sensors.thermal import class_id_from_instance
@@ -45,17 +46,6 @@ R_OPT = np.array(
 )  # base_link (x fwd, y left, z up) -> camera optical (x right, y down, z fwd)
 REGEN = Path(__file__).resolve().parents[1] / "configs/perception/dataset_regen.yaml"
 RANGE, BEV_M = 70.0, 80.0  # label range (m), BEV image extent (m)
-MIN_POINTS = {  # LiDAR points inside the box, per class (KITTI-like: small, far classes need fewer)
-    ObjectClass.CAR: 10, ObjectClass.TRUCK: 10, ObjectClass.CYCLIST: 5, ObjectClass.PEDESTRIAN: 5,
-}  # fmt: skip
-POINTS_FLOOR = 3  # no box with fewer points is ever labelled
-
-
-def points_in_box(pts: np.ndarray, b) -> int:
-    d = pts[:, :3] - [b.x, b.y, b.z]
-    c, s = math.cos(-b.yaw), math.sin(-b.yaw)
-    x, y = c * d[:, 0] - s * d[:, 1], s * d[:, 0] + c * d[:, 1]
-    return int(np.sum((abs(x) <= b.length / 2) & (abs(y) <= b.width / 2) & (abs(d[:, 2]) <= b.height / 2)))
 
 
 def lidar_in_base(datum, spec) -> np.ndarray:

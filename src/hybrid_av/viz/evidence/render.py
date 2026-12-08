@@ -7,6 +7,7 @@ A pane whose stream is absent is drawn as a labelled NOT RECORDED pane, never bl
 import numpy as np
 from PIL import Image
 
+from hybrid_av.perception.visibility import actors_visible
 from hybrid_av.sensors.calibration import Pinhole, project
 from hybrid_av.viz.evidence.draw import (
     AMBER,
@@ -81,6 +82,18 @@ CARLA_ONLY = (
 )
 
 
+HIDDEN = (110, 110, 110)  # GT boxes the LiDAR cannot see: drawn, not scored
+
+
+def _gt(pack, tick) -> list:
+    """[(actor row, colour)] of the GT actors: class colour when scored, grey when hidden (too few LiDAR points)."""
+    a, pts = pack.get("actors", tick), pack.get("lidar", tick)
+    if a is None:
+        return []
+    vis = actors_visible(pts, a) if pts is not None and len(a) else [True] * len(a)
+    return [(r, _cls_color(r[1]) if v else HIDDEN) for r, v in zip(a, vis, strict=True)]
+
+
 def _f3(v: float) -> str:
     return "n/a" if np.isnan(v) else f"{v:.3f}"
 
@@ -140,8 +153,8 @@ def lidar_bev_pane(pack, tick, w, h, title="LiDAR BEV +-50 m", range_m=50.0) -> 
     bev = Bev(p, (0, HDR, w, h - HDR), range_m)
     bev.grid()
     bev.points(pts.astype(np.float32))
-    for r in pack.get("actors", tick) if pack.has("actors") and pack.get("actors", tick) is not None else []:
-        bev.box(r[2], r[3], r[5], r[6], r[8], _cls_color(r[1]), dashed=True)
+    for r, c in _gt(pack, tick):
+        bev.box(r[2], r[3], r[5], r[6], r[8], c, dashed=True)
     tracks = pack.get("tracks", tick)
     for d in pack.get("detections", tick) if pack.get("detections", tick) is not None else []:
         tid = ""
@@ -160,7 +173,7 @@ def lidar_bev_pane(pack, tick, w, h, title="LiDAR BEV +-50 m", range_m=50.0) -> 
         (8, h - 20),
         f"{len(pts)} points  detections: "
         + ("not recorded" if n_det is None else str(n_det))
-        + "   dashed = GT, solid = detection",
+        + "   dashed = GT (grey = hidden, not scored), solid = detection",
         size=14,
     )
     return p
@@ -262,8 +275,8 @@ def camera_pane(pack, tick, w, h, title="Front camera (3D boxes)") -> Pane:
         if front[4:].any():
             p.text(tuple(uv[4:][front[4:]].min(0)), label, fill=color, size=14)
 
-    for r in pack.get("actors", tick) if pack.get("actors", tick) is not None else []:
-        draw((r[2], r[3], r[4], r[5], r[6], r[7], r[8]), _cls_color(r[1]), True, "")
+    for r, c in _gt(pack, tick):
+        draw((r[2], r[3], r[4], r[5], r[6], r[7], r[8]), c, True, "")
     tracks = pack.get("tracks", tick)
     for d in pack.get("detections", tick) if pack.get("detections", tick) is not None else []:
         tid = ""
@@ -271,7 +284,12 @@ def camera_pane(pack, tick, w, h, title="Front camera (3D boxes)") -> Pane:
             j = int(np.argmin(np.hypot(tracks[:, 1] - d[0], tracks[:, 2] - d[1])))
             tid = f" #{int(tracks[j, 0])}"
         draw((*d[:7],), _cls_color(d[8]), False, f"{CLASSES[int(d[8])]} {d[7]:.2f}{tid}")
-    p.text((8, h - 20), "dashed = GT, solid = detection (class colour)", fill=DIM, size=13)
+    p.text(
+        (8, h - 20),
+        "dashed = GT (grey = hidden, not scored), solid = detection (class colour)",
+        fill=DIM,
+        size=13,
+    )
     return p
 
 
@@ -374,6 +392,13 @@ def counters_pane(pack, tick, w, h, title="Per-frame counters") -> Pane:
         p.text(
             (12, y + 40),
             "AP@R40 (whole pack): " + "  ".join(f"{k[7:]} {v:.3f}" for k, v in ap.items()),
+            size=15,
+        )
+    if "gt_visible" in pack.metrics_summary():
+        ms = pack.metrics_summary()
+        p.text(
+            (12, y + 84),
+            f"GT visible {g('gt_visible')} / hidden {g('gt_hidden')} (pack: {ms['gt_visible']} / {ms['gt_hidden']})",
             size=15,
         )
     p.text((12, y + 62), "ADE/FDE, ID switches: not computed in this pack", fill=AMBER, size=15)

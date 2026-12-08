@@ -79,3 +79,25 @@ def test_per_class_thresholds_filter_and_are_recorded(tmp_path):
     assert mj["det_thresholds"] == {"Car": 0.4, "Cyclist": 0.3, "Pedestrian": 0.6}
     assert mj["summary"]["fp"] == n  # the car passes, the pedestrian (0.5 < 0.6) is dropped
     assert Pack(tmp_path).get("detections", 2).shape == (1, 9)
+
+
+def test_hidden_gt_is_dont_care_and_counts_match_render(tmp_path):
+    make_pack(tmp_path, streams=_KEEP, hide=(7,))  # the car has no LiDAR points, the pedestrian does
+    p = Pack(tmp_path)
+    gt = {t: p.get("actors", t) for t in p.ticks()}
+    ped_only = iter(gt[t][1:] for t in sorted(gt))
+    _mod().run(
+        tmp_path, lambda pts: [Box3D(*a[2:9], ObjectClass(_OC[int(a[1])]), 0.9) for a in next(ped_only)]
+    )
+    summ = json.loads((tmp_path / "metrics.json").read_text())["summary"]
+    n = len(gt)
+    assert (summ["tp"], summ["fp"], summ["fn"]) == (n, 0, 0)  # the hidden car is not an FN
+    assert (summ["gt_visible"], summ["gt_hidden"]) == (n, n)
+    # a detection on the hidden car is not an FP either
+    both = iter(gt[t] for t in sorted(gt))
+    _mod().run(tmp_path, lambda pts: [Box3D(*a[2:9], ObjectClass(_OC[int(a[1])]), 0.9) for a in next(both)])
+    summ = json.loads((tmp_path / "metrics.json").read_text())["summary"]
+    assert (summ["tp"], summ["fp"], summ["fn"]) == (n, 0, 0)
+    p = Pack(tmp_path)
+    texts = render_frame(p, "L2", p.ticks()[-1])[1]
+    assert any(t == f"GT visible 1 / hidden 1 (pack: {n} / {n})" for _, t in texts)

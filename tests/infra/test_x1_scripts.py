@@ -8,7 +8,14 @@ import pytest
 from tests.infra.g1util import ROOT
 
 X1 = ROOT / "infra" / "runpod" / "x1"
-NAMES = ("servers.sh", "restart_carla.sh", "b1_zero_shot.sh", "b7_matrix.sh", "latency_run.sh")
+NAMES = (
+    "servers.sh",
+    "restart_carla.sh",
+    "b1_zero_shot.sh",
+    "b7_matrix.sh",
+    "latency_run.sh",
+    "policy_vs_expert.sh",
+)
 
 
 def _run(name, args, **env):
@@ -66,3 +73,21 @@ def test_pipeline_scripts_record_media_and_hold_autostop():
 @pytest.mark.skipif(shutil.which("shellcheck") is None, reason="shellcheck not installed")
 def test_x1_scripts_shellcheck_clean():
     assert subprocess.run(["shellcheck", *[str(X1 / n) for n in NAMES]], check=False).returncode == 0
+
+
+def test_policy_vs_expert_dry_run_lists_both_sources_on_three_scenarios():
+    r = subprocess.run(
+        ["bash", str(X1 / "policy_vs_expert.sh"), "--dry-run", "2000"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    lines = r.stdout.splitlines()
+    assert (
+        r.returncode == 0 and len(lines) == 6 and len({ln.split("--out ")[1].split()[0] for ln in lines}) == 6
+    )
+    assert sum("--source policy:results/litesim/heldout/policies/base_policy.pt" in ln for ln in lines) == 3
+    assert (
+        sum("--route-set town10hd" in ln for ln in lines) == 2
+        and sum("wet_curve" in ln.split("--out")[0] for ln in lines) == 2
+    )

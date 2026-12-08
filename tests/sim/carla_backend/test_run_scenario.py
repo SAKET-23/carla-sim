@@ -102,3 +102,48 @@ def test_steady_state_metrics_use_the_carla_junction_intervals(fake_carla, tmp_p
     monkeypatch.setattr(mod.CarlaSim, "junction_intervals", lambda self: [(1.0, 2.0)], raising=False)
     mod.main()
     assert seen == [((1.0, 2.0),)]
+
+
+def test_policy_source_is_called_every_policy_period_with_the_litesim_feature_spec(
+    fake_carla, tmp_path, monkeypatch
+):
+    mod = _load()
+    routes = tmp_path / "routes.yaml"
+    routes.write_text(
+        yaml.safe_dump({"nominal": {"town": "Town03_Opt", "start": [0, 0, 0, 0], "goal": [200, 0, 0]}})
+    )
+    monkeypatch.setattr(mod, "ROUTES", routes)
+    calls, acts = [], []
+    real_act = mod.AutonomyStack.act
+
+    class Spy:
+        def __init__(self, policy):
+            pass
+
+        def __call__(self, z, frame):
+            calls.append((z.shape, frame))
+            return mod.ExpertPolicy()(z, frame)
+
+    monkeypatch.setattr(mod, "TorchPolicySource", Spy)
+    monkeypatch.setattr(mod.AutonomyStack, "act", lambda s, o, a, f: acts.append(a) or real_act(s, o, a, f))
+    monkeypatch.setattr(mod, "policy_hash", lambda p: "h")
+    ckpt = Path(__file__).resolve().parents[3] / "results/litesim/heldout/policies/base_policy.pt"
+    argv = ["run_scenario.py", "--backend", "carla", "--town", "Town03_Opt", "--ticks", "6", "--mode", "A"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--source", f"policy:{ckpt}", "--out", str(tmp_path / "o")])
+    mod.main()
+    assert len(calls) == 3 and {s for s, _ in calls} == {
+        (24,)
+    }  # 6 ticks / POLICY_PERIOD 2, same z as LiteSim
+    assert all(hasattr(f, "z") for _, f in calls)
+    assert acts[0] is acts[1] and acts[2] is acts[3] and acts[0] is not acts[2]  # held between policy steps
+
+
+def test_policy_source_missing_file_fails_fast_before_connecting(fake_carla, tmp_path, monkeypatch):
+    import pytest
+
+    mod = _load()
+    argv = ["run_scenario.py", "--backend", "carla", "--source", "policy:nope.pt", "--out", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit, match="policy checkpoint not found: nope.pt"):
+        mod.main()
+    assert fake_carla.last_world is None or fake_carla.last_world.frame == 0
