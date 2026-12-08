@@ -19,6 +19,7 @@ from hybrid_av.eval.plots import plot_episode
 from hybrid_av.eval.recorder import Recorder, write_rig
 from hybrid_av.eval.runner import run_episode
 from hybrid_av.mpc.controller import MPCConfig
+from hybrid_av.mpc.nmpc import NMPCConfig
 from hybrid_av.planning.lattice import LatticeConfig
 from hybrid_av.planning.reference import ReferenceConfig
 from hybrid_av.policy.io import load_policy, policy_hash
@@ -108,6 +109,12 @@ def main() -> None:
         "--reference-config", type=Path, help="ReferenceConfig YAML (default: the built-in defaults)"
     )
     ap.add_argument("--mpc-config", type=Path, help="MPCConfig YAML (default: the built-in defaults)")
+    ap.add_argument(
+        "--controller",
+        choices=["ltv", "nmpc"],
+        default="ltv",
+        help="ltv: OSQP LTV-MPC; nmpc: acados SQP-RTI NMPC (configs/mpc/nmpc.yaml; needs acados, infra/runpod/install_acados.sh)",
+    )
     ap.add_argument(
         "--planner",
         choices=["route", "frenet"],
@@ -215,7 +222,10 @@ def main() -> None:
         check_disk(a.evidence, ticks * estimate_bytes_per_tick(specs, a.record_every, sim.dt))
         rec = EvidenceRecorder(a.evidence, sim, sim.dt, a.record_every, specs, a.safety)
     try:
-        stack = AutonomyStack(params, lm, mpc, ref, a.planner, lattice, safety=a.safety)
+        nmpc = load_dataclass(NMPCConfig, _ROOT / "configs/mpc/nmpc.yaml") if a.controller == "nmpc" else None
+        stack = AutonomyStack(
+            params, lm, mpc, ref, a.planner, lattice, controller=a.controller, safety=a.safety, nmpc_cfg=nmpc
+        )
         res = run_episode(sim, sc, stack, source, on_tick=rec.on_tick if rec else None)
         route = sim.route()
     finally:
@@ -241,6 +251,7 @@ def main() -> None:
                 "backend": a.backend,
                 "policy_hash": phash,
                 "planner": a.planner,
+                "controller": a.controller,
             },
         },
         root=a.out,
@@ -275,7 +286,7 @@ def main() -> None:
         for name in ("trace.npz", "metrics.json"):
             shutil.copy(d / name, a.record / name)
     print(
-        f"{a.family} seed {a.seed} {a.source}: completion {res.route_completion:.3f} "
+        f"{a.family} seed {a.seed} {a.source} {a.controller}: completion {res.route_completion:.3f} "
         f"infractions { {k: v for k, v in res.infractions.items() if v} } "
         f"duration {res.duration:.1f}s DS {res.driving_score:.1f} -> {d}"
     )
