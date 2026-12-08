@@ -34,9 +34,16 @@ def build_engine(
     if fp16 and hasattr(trt.BuilderFlag, "FP16"):
         config.set_flag(trt.BuilderFlag.FP16)
     elif fp16:
-        # TensorRT >= 11 is strongly typed: precision comes from the ONNX, so FP16 needs an FP16 export
-        print("build_engine: TensorRT", trt.__version__, "has no FP16 flag; building as typed in the ONNX")
-        fp16 = False
+        # TensorRT >= 11 is strongly typed: precision comes from the ONNX (scripts/export_models.py exports it
+        # halved), so record what the ONNX holds.
+        import onnx
+
+        init = onnx.load(str(onnx_path), load_external_data=False).graph.initializer
+        fp16 = any(t.data_type == onnx.TensorProto.FLOAT16 for t in init)
+        if not fp16:
+            print(
+                "build_engine: TensorRT", trt.__version__, "has no FP16 flag; building as typed in the ONNX"
+            )
     if profiles:
         prof = builder.create_optimization_profile()
         for name, (lo, opt, hi) in profiles.items():
