@@ -16,6 +16,8 @@ class WatchdogCore:
     ) -> None:
         """watch: the nodes this launch started (None: every row); other rows are ignored, unknown names raise."""
         if watch is not None:
+            if bad := [w for w in watch if not w.isidentifier()]:
+                raise ValueError(f"watch names must be plain identifiers: {bad}")
             if unknown := set(watch) - {s.node for s in specs}:
                 raise ValueError(f"watch names without a watchdog.yaml row: {sorted(unknown)}")
             specs = [s for s in specs if s.node in watch]

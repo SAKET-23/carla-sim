@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import pytest
+import yaml
 
 pytestmark = pytest.mark.ros
 LAUNCH = ["ros2", "launch", "hybrid_av_bringup", "stack.launch.py"]
@@ -113,6 +114,7 @@ def _watch(**args):
 
     (watched,) = [text(v) for p in wd._Node__parameters for k, v in p.items() if text(k) == "watch"]
     launched = {n.node_executable for n in nodes if hasattr(n, "node_executable")}
+    watched = yaml.safe_load(watched)  # launch_ros yaml-dumps str parameter values; the node loads them back
     return set(watched.split(",")), launched
 
 

@@ -30,3 +30,5 @@ def test_watch_list_drops_other_rows_and_rejects_unknown():
     assert set(c.states()) == {"a"}
     with pytest.raises(ValueError, match="nope"):
         WatchdogCore(specs, watch=["a", "nope"])
+    with pytest.raises(ValueError, match="identifiers"):
+        WatchdogCore(specs, watch=["a\n...\n"])
