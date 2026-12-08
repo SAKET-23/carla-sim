@@ -29,6 +29,8 @@ def _out(
     clen=4.7,
     t=0.0,
     policy=None,
+    with_car=True,
+    width=1.9,
 ):
     """Ego at s on a straight route, junction entry at 100, a car 10 m/s crossing the route at s = 105, `ttc` s away."""
     r = stack.route if stack else RouteBuilder.straight(200.0, 11.11)
@@ -49,7 +51,7 @@ def _out(
         if far_ttc
         else []
     )
-    obs = _obs_on(r, s, vx, objects=(car, *far, *extra))
+    obs = _obs_on(r, s, vx, objects=(*([car] if with_car else []), *far, *extra))
     ctx = dataclasses.replace(obs.context, dist_to_junction=100.0 - s - 1.7 if dist is None else dist)
     if light:
         ctx = dataclasses.replace(ctx, light_state=light, dist_to_stop_line=1.0)
@@ -103,7 +105,7 @@ def test_go_is_withdrawn_when_a_car_appears_while_still_before_the_line():
     st, out = _out(2.0, 5.5)
     assert out.action.alpha_v == 1.0
     _, out = _out(
-        2.0, 1.5, s=96.2, vx=0.5, stack=st, t=1.0
+        2.0, 1.5, s=95.4, vx=0.5, stack=st, t=1.0
     )  # creeping, still stoppable: the new car cancels the go
     assert out.action == STOP and not st._go
 
@@ -130,38 +132,9 @@ def test_margin_is_to_the_crossing_vehicles_front_not_the_egos():
     assert _out(2.0, 5.4, clen=12.0)[1].action == STOP  # a 12 m bus's front arrives 0.36 s earlier
 
 
-def test_go_is_retested_while_the_ego_can_still_stop_clear_of_the_swept_edge():
-    st, _ = _out(2.0, 5.5)
-    _, out = _out(
-        2.0, 1.5, s=96.0, vx=0.8, stack=st, t=1.0
-    )  # 2.3 m from the entry at 0.8 m/s: stops 0.7 m clear
-    assert out.action == STOP and not st._go
-    st, _ = _out(2.0, 5.5)
-    _, out = _out(
-        2.0, 1.5, s=96.8, vx=1.5, stack=st
-    )  # 1.5 m out at 1.5 m/s: a stop would end in the swept edge
-    assert out.action.alpha_v == 1.0
-    st, _ = _out(2.0, 5.5)
-    _, out = _out(2.0, 1.5, s=98.0, vx=5.0, stack=st)  # 0.3 m from the entry at 5 m/s: committed
-    assert out.action.alpha_v == 1.0
-
-
 def test_no_go_with_a_stopped_vehicle_in_the_conflict_zone():
     stuck = ObjectState(5, ObjectClass.CAR, 104.0, 0.0, 0.8, np.pi / 2, 4.7, 1.9, 1.6, 0.0, 0.0)
     assert _out(2.0, 5.5, extra=(stuck,))[1].action == STOP
-
-
-def test_a_go_withdrawn_near_the_entry_leaves_a_stop_line_for_a_creeping_policy():
-    creep = PolicyAction(0.2, 0.0, 0.0)
-    st, _ = _out(2.0, 5.5, policy=creep)
-    _, out = _out(
-        2.0, 1.5, s=96.4, vx=1.2, stack=st, policy=creep, t=1.0
-    )  # 1.9 m out at 1.2 m/s, a car appears
-    assert not st._go
-    v, s_ref = out.reference.v, out.reference.s
-    assert (
-        v[-1] < 0.3 and s_ref[-1] + 1.7 < 100.0 - 0.5
-    )  # the reference brakes the bumper to a halt before the swept edge
 
 
 def test_hysteresis_withdraws_below_08_s_not_below_10_s_once_committed():
@@ -170,14 +143,6 @@ def test_hysteresis_withdraws_below_08_s_not_below_10_s_once_committed():
     assert out.action.alpha_v == 1.0
     _, out = _out(2.0, 4.4, vx=0.4, t=1.05, stack=st)  # margin ~0.62 s
     assert out.action == STOP and not st._go
-
-
-def test_a_new_go_is_not_withdrawn_in_its_first_half_second_at_standstill():
-    st, _ = _out(2.0, 5.3)
-    _, out = _out(2.0, 4.9, t=0.2, stack=st)  # the 0.25 s delay has eaten 0.2 s of the margin
-    assert out.action.alpha_v == 1.0
-    _, out = _out(2.0, 4.9, t=0.6, stack=st)  # still not moving after the hold: the full delay applies again
-    assert out.action == STOP
 
 
 def test_a_stopped_cross_car_with_its_nose_in_the_lane_blocks_the_go():
@@ -200,10 +165,51 @@ def test_flag_off_crossing_picks_the_first_found_on_equal_ttc():
     )  # first found, not the smaller dist
 
 
-def test_a_withdrawal_with_room_stops_at_the_junction_line_not_in_the_swept_edge():
-    creep = PolicyAction(0.2, 0.0, 0.0)
-    st, _ = _out(2.0, 5.5, policy=creep)
-    _out(2.0, 1.5, s=95.6, vx=0.2, stack=st, policy=creep, t=1.0)  # 2.7 m from the entry, nearly still
-    assert st._hold_line == pytest.approx(
-        95.6 + 1.7 + (2.7 - 2.0) + 2.0
-    )  # JUNCTION_STOP_M before the entry, plus the buffer
+CREEP = PolicyAction(0.2, 0.0, 0.0)  # a policy that creeps instead of asking for a stop
+
+
+def test_a_go_is_committed_once_the_2m_line_is_out_of_reach_even_if_a_car_appears():
+    st, _ = _out(2.0, 5.5, policy=CREEP)
+    _, out = _out(2.0, 1.5, s=96.4, vx=1.2, stack=st, policy=CREEP, t=1.0)  # 1.9 m out at 1.2 m/s
+    assert out.action.alpha_v == 1.0 and st._go
+
+
+def test_a_withdrawal_far_out_re_imposes_the_2m_line_and_the_ego_stops_there():
+    st, _ = _out(2.0, 5.5, s=95.0, policy=CREEP)
+    _, out = _out(2.0, 1.5, s=95.0, vx=0.5, stack=st, policy=CREEP, t=1.0)
+    assert not st._go
+    v, end = out.reference.v[-1], out.reference.s[-1] + 1.7
+    assert end + v**2 / (2 * 2.0) < 98.3  # the reference can still brake to the 2 m line (entry 100)
+    assert v < 0.5 * 2.2  # and is braking, not creeping at the policy's speed
+
+
+def test_the_last_decision_before_the_go_is_committed_needs_the_full_1s_margin():
+    st, _ = _out(2.0, 5.5, s=95.6)
+    _, out = _out(
+        2.0, 4.41, s=95.6, vx=1.0, stack=st, t=1.0
+    )  # margin 0.85: the next tick is no longer stoppable
+    assert out.action == STOP and not st._go
+    st, _ = _out(2.0, 5.5, s=94.8)
+    _, out = _out(
+        2.0, 4.6, s=94.8, vx=1.0, stack=st, t=1.0
+    )  # margin 0.93 with room left: hysteresis keeps it
+    assert out.action.alpha_v == 1.0
+
+
+def test_an_empty_junction_releases_a_held_ego():
+    assert _out(2.0, 5.5, with_car=False)[1].action.alpha_v == 1.0
+
+
+def test_a_stalled_ego_after_the_go_gets_the_full_launch_delay_back():
+    st, _ = _out(2.0, 5.3)
+    _, out = _out(2.0, 4.9, t=0.2, stack=st)  # delay counting down: 0.05 s left
+    assert out.action.alpha_v == 1.0
+    _, out = _out(2.0, 4.9, vx=0.1, t=0.6, stack=st)  # still not moving after the spin-up: full delay
+    assert out.action == STOP
+
+
+def test_a_crosswise_bus_spanning_the_lane_blocks_the_go():
+    bus = ObjectState(7, ObjectClass.TRUCK, 104.0, 3.0, 1.5, np.pi / 2, 12.0, 2.5, 3.0, 0.0, 0.0)
+    assert (
+        _out(2.0, 5.5, extra=(bus,))[1].action == STOP
+    )  # centre and corners are outside the lane, the body is not

@@ -57,15 +57,16 @@ JUNCTION_STOP_M = (
 )
 JUNCTION_STOP_DECEL = 3.0  # m/s2: a stop needing more than this is not attempted
 _YIELD_ALPHA = 0.3  # speed multiplier below which the policy is stopping
-_GAP_STOP_DECEL, _GAP_STOP_LAG_S, _SWEPT_EDGE_M = (
+_GAP_STOP_DECEL, _GAP_STOP_LAG_S = (
     1.45,
     0.3,
-    0.7,
-)  # m/s2 the MPC realises, s of lag, m before the entry the cross car sweeps
-GAP_WITHDRAW_MARGIN_S, GAP_HOLD_S = (
-    0.8,
-    0.5,
-)  # s: a committed go is withdrawn below this margin, and not within GAP_HOLD_S of the go
+)  # m/s2 the MPC realises, s of lag: when is the junction line still reachable
+GAP_WITHDRAW_MARGIN_S = (
+    0.8  # s: hysteresis, a go is withdrawn below this while the ego can still stop at the line
+)
+GAP_SPINUP_S = (
+    0.5  # s after the go in which the launch delay counts down; a still-stalled ego gets it back in full
+)
 GAP_MARGIN_S = 1.0  # s, slack between the cross car's FRONT arriving and the launch's clear time
 GAP_LAUNCH_DELAY_S = (
     0.25  # s, brake release to first motion (fitted on 7 launches, 6 s, with gap_accept_a = 1.45)
@@ -278,7 +279,7 @@ class AutonomyStack:
             self.extractor = FeatureExtractor(self.params, route)
         self.mpc.reset()
         self.last_control = Control(0.0, 0.0)
-        self._go, self._go_until, self._go_t, self._hold_line = False, 0.0, 0.0, None
+        self._go, self._go_until, self._go_t = False, 0.0, 0.0
         if self.safety:
             self.selector, self._aeb = FallbackSelector(self.params, self.fb_cfg), AebState()
 
@@ -380,8 +381,6 @@ class AutonomyStack:
             action = self._gap_accept(obs, feats, action, stop_s)
         if self.junction_yield and np.isfinite(feats.dist_to_junction):
             stop_s = self._junction_stop(ego, feats, action, stop_s)
-            if self._hold_line is not None:
-                stop_s = self._hold_line if stop_s is None else min(stop_s, self._hold_line)
         if stop_s is not None:
             stop_s -= self.params.a + BUMPER_EXTRA  # line is a bumper position; the reference s is the CG's
         v_hard = (
@@ -462,20 +461,26 @@ class AutonomyStack:
         return enter, near
 
     def _stopped_in_zone(self, obs: Observation, nose: float, zone: float) -> bool:
-        """A vehicle standing (under 0.1 m/s, so not in `crossings` and not a lead) with any corner of its yawed footprint
-        in the lane between the nose and `zone` m ahead: a queue, or a stalled cross car with its nose in the lane."""
+        """A vehicle standing (under 0.1 m/s, so not in `crossings` and not a lead) whose yawed rectangle, sampled every
+        0.5 m along its length and over its width, reaches into the lane between the nose and `zone` m ahead: a queue, a
+        stalled car with its nose in the lane, a crosswise bus."""
         for o in obs.objects:
             if o.cls == ObjectClass.PEDESTRIAN or np.hypot(o.vx, o.vy) >= 0.1:
                 continue
             c, sn = np.cos(o.yaw), np.sin(o.yaw)
-            for du, dv in ((0, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
-                x = o.x + du * o.length / 2 * c - dv * o.width / 2 * sn
-                y = o.y + du * o.length / 2 * sn + dv * o.width / 2 * c
-                p = self.route.project(x, y, s_hint=nose)
-                half = float(self.route.sample(np.array([p.s]))["lane_width"][0]) / 2
-                if abs(p.lateral) < half and p.s > nose and p.s - nose < zone:
-                    return True
+            us = np.linspace(-o.length / 2, o.length / 2, int(np.ceil(o.length / 0.5)) + 1)
+            for u in us:
+                for w in (-o.width / 2, 0.0, o.width / 2):
+                    p = self.route.project(o.x + u * c - w * sn, o.y + u * sn + w * c, s_hint=nose)
+                    half = float(self.route.sample(np.array([p.s]))["lane_width"][0]) / 2
+                    if abs(p.lateral) < half and p.s > nose and p.s - nose < zone:
+                        return True
         return False
+
+    @staticmethod
+    def _line_reachable(v: float, dist: float) -> bool:
+        """The normal junction line (JUNCTION_STOP_M before the entry) can still be stopped at."""
+        return _GAP_STOP_LAG_S * v + v**2 / (2 * _GAP_STOP_DECEL) < dist - JUNCTION_STOP_M
 
     def _gap_accept(
         self, obs: Observation, feats: FeatureFrame, action: PolicyAction, stop_s: float | None
@@ -484,53 +489,48 @@ class AutonomyStack:
         never offers a gap. While first in line at the entry (speed under GAP_WAIT_V, entry within GAP_WAIT_M) every
         crossing car is tested at its own conflict point (the turn crosses each lane further along): the launch (fitted
         delay, then `gap_accept_a`) must clear it by the car's length and 2 m, GAP_MARGIN_S before the car's FRONT arrives.
-        The test repeats every tick, also once moving, for as long as the ego can still stop clear of the swept edge before the
-        entry (realised decel 1.45 m/s2, 0.3 s lag): a go that stops passing is withdrawn. Past that it is committed until the nose passes the last conflict
-        point (`_go_until`). A committed go is withdrawn below GAP_WITHDRAW_MARGIN_S (not within GAP_HOLD_S of the go) and leaves a stop line before the swept
-        edge. The delay is the full one until the ego is seen moving. A vehicle standing in the zone blocks the go.
+        A go can be withdrawn only while the ego can still stop at the normal junction line (JUNCTION_STOP_M before the
+        entry), where `_junction_stop` then holds it as before any go; past that it is committed until the nose passes
+        the last conflict point (`_go_until`), so the decision made just before that point needs the full margin (the
+        0.8 s hysteresis applies only with room left). A held ego is re-tested every tick and an empty junction releases
+        it. The launch delay counts down for GAP_SPINUP_S after the go; an ego still not moving then gets it back in full.
+        A vehicle standing in the zone blocks the go.
         No go at a red/yellow light or a stop sign, behind a lead car in the zone, or with a pedestrian in or near it."""
         ego, nose = obs.ego, feats.route_s + self.params.a + BUMPER_EXTRA
         if self._go and nose > self._go_until:
             self._go = False
-        dist = feats.dist_to_junction
-        if not np.isfinite(dist):
-            self._hold_line = None
-        can_stop = (
-            _GAP_STOP_LAG_S * ego.vx + ego.vx**2 / (2 * _GAP_STOP_DECEL) + _SWEPT_EDGE_M < dist
-        )  # a stop ends clear of the cross car's swept edge
-        if (ego.vx < GAP_WAIT_V or self._go) and dist <= GAP_WAIT_M and can_stop:
-            was_go, self._go = self._go, False
+        dist, v, a, dt = feats.dist_to_junction, ego.vx, self.gap_accept_a, self.mpc_cfg.dt
+        stoppable = self._line_reachable(v, dist)
+        was_go = self._go
+        if dist <= GAP_WAIT_M and ((not was_go and v < GAP_WAIT_V) or (was_go and stoppable)):
+            self._go = False
             cars = self.extractor.crossings(obs, nose)
             reach = max((c[3] for c in cars), default=0.0) + self.params.length + 2.0
             ped = min(self._pedestrian_distance(obs, feats.route_s))
             blocked = (
                 stop_s is not None
                 or obs.context.light_state in (TrafficLightState.RED, TrafficLightState.YELLOW)
-                or (feats.lead is not None and feats.raw[I_LEAD_DIST] < feats.dist_to_junction + reach)
-                or ped <= feats.dist_to_junction + reach
+                or (feats.lead is not None and feats.raw[I_LEAD_DIST] < dist + reach)
+                or ped <= dist + reach
                 or self._stopped_in_zone(obs, nose, dist + reach)
             )
-            a, v = self.gap_accept_a, ego.vx
-            delay = (
-                GAP_LAUNCH_DELAY_S if v < 0.3 else 0.0
-            )  # observed motion: not yet moving, the full delay applies
-            margin = GAP_WITHDRAW_MARGIN_S if was_go else GAP_MARGIN_S  # hysteresis
-            fits = bool(cars) and all(
-                c[0] - c[4] / 2 / max(c[2], 0.1) - delay
-                - (np.sqrt(v**2 + 2 * a * (c[3] + self.params.length + 2.0)) - v) / a >= margin
+            elapsed = ego.t - self._go_t
+            delay = 0.0 if v >= 0.3 else GAP_LAUNCH_DELAY_S
+            if was_go and v < 0.3 and elapsed < GAP_SPINUP_S:
+                delay = max(GAP_LAUNCH_DELAY_S - elapsed, 0.0)
+            room = was_go and self._line_reachable(v + a * dt, dist - v * dt)  # still room next tick
+            margin = GAP_WITHDRAW_MARGIN_S if room else GAP_MARGIN_S
+            fits = all(
+                c[0]
+                - c[4] / 2 / max(c[2], 0.1)
+                - delay
+                - (np.sqrt(v**2 + 2 * a * (c[3] + self.params.length + 2.0)) - v) / a
+                >= margin
                 for c in cars
-            )  # fmt: skip
-            if (fits or (was_go and ego.t - self._go_t < GAP_HOLD_S)) and not blocked:
-                self._go, self._go_until, self._hold_line = True, nose + reach, None
+            )  # fmt: skip  (no crossing car in range: an empty junction is an acceptable gap)
+            if fits and not blocked:
+                self._go, self._go_until = True, nose + reach
                 self._go_t = ego.t if not was_go else self._go_t
-            elif (
-                was_go
-            ):  # withdrawn: the junction stop would not always re-impose a line this close, so leave one
-                stop_d = _GAP_STOP_LAG_S * v + v**2 / (2 * _GAP_STOP_DECEL)
-                room = (
-                    JUNCTION_STOP_M if stop_d <= dist - JUNCTION_STOP_M else _SWEPT_EDGE_M
-                )  # the line if reachable
-                self._hold_line = nose + max(dist - room, 0.1) + self.ref_cfg.stop_buffer
         return replace(action, alpha_v=max(action.alpha_v, 1.0), brake=0.0) if self._go else action
 
     def _junction_stop(
