@@ -14,7 +14,7 @@ def ego_row(k: int) -> np.ndarray:
     return np.array([d[c] for c in EGO_COLS])
 
 
-def make_pack(root, streams=None, n=N, record_every=2):
+def make_pack(root, streams=None, n=N, record_every=2, hide=()):
     """`streams`: names to leave out are removed by passing the complement; None = everything."""
     keep = (lambda s: True) if streams is None else (lambda s: s in streams)
     w = PackWriter(root, dt=DT, record_every=record_every)
@@ -29,6 +29,9 @@ def make_pack(root, streams=None, n=N, record_every=2):
         raw, out, rimg, oimg = {"ego": ego_row(k)}, {}, {}, {}
         if full:
             pts = rng.uniform(-40, 40, (500, 4)).astype(np.float32)
+            for i, a in enumerate(gt):  # 30 points inside each box the LiDAR sees (ids in `hide` get none)
+                if int(a[0]) not in hide:
+                    pts[30 * i : 30 * i + 30, :3] = a[2:5] + rng.uniform(-0.4, 0.4, (30, 3)) * a[5:8]
             raw.update(
                 lidar=pts, actors=gt, radar=np.array([[20.0, 0.0, 0.0, 3.0, 0], [15.0, 0.3, 0, -2.0, 1]])
             )
