@@ -27,7 +27,8 @@ while IFS= read -r t; do TOPICS+=("$t"); done < <(get topics)
 REGEX="^($(printf '%s\n' "${TOPICS[@]}" | sed 's/\*/.*/g' | paste -sd'|' -))\$"
 ROUTES=$BAG_ROOT/$SEQ.routes.yaml
 
-LAUNCH=(ros2 launch hybrid_av_bringup stack.launch.py sim:=carla "rig:=$RIG" "rig_groups:=$GROUPS_CSV" "town:=$TOWN"
+# an empty rig_groups (rig v1 sequences) is not a valid launch argument: pass it only when set
+LAUNCH=(ros2 launch hybrid_av_bringup stack.launch.py sim:=carla "rig:=$RIG" ${GROUPS_CSV:+"rig_groups:=$GROUPS_CSV"} "town:=$TOWN"
   "scenario:=$SCENARIO" "seed:=$SEED" "weather:=$WEATHER" "bg_vehicles:=$BG_V" "bg_walkers:=$BG_W"
   "max_ticks:=$TICKS" "routes:=$ROUTES" foxglove:=false)
 RECORD=(ros2 bag record -s "$STORAGE" -o "$BAG" -e "$REGEX")
