@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+EYE = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]  # all floats: ROS 2 rejects mixed int/double arrays
+
 # LIO-SAM ros2 src/imageProjection.cpp: velodyne `time` is a float in seconds from the scan start (timeScanEnd = start + points.back().time).
 LIO_SAM_TIME_UNIT = "seconds from scan start, float field `time`"
 
@@ -43,8 +45,8 @@ def make(program: str, *, rig=None, kitti_imu_calib=None) -> dict:
             "imuAccNoise": 3.9939570888238808e-03, "imuGyrNoise": 1.5636343949698187e-03,
             "imuAccBiasN": 6.4356659353532566e-05, "imuGyrBiasN": 3.5640318696367613e-05,
             "imuGravity": 9.80511, "imuRPYWeight": 0.01,
-            "extrinsicTrans": [-v for v in T], "extrinsicRot": [1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0],
-            "extrinsicRPY": [1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0],
+            "extrinsicTrans": [-v for v in T], "extrinsicRot": list(EYE),
+            "extrinsicRPY": list(EYE),
             "edgeThreshold": 1.0, "surfThreshold": 0.1, "edgeFeatureMinValidNum": 10, "surfFeatureMinValidNum": 100,
             "odometrySurfLeafSize": 0.4, "mappingCornerLeafSize": 0.2, "mappingSurfLeafSize": 0.4,
             "z_tollerance": 1000.0, "rotation_tollerance": 1000.0, "numberOfCores": 4,
@@ -64,7 +66,7 @@ def make(program: str, *, rig=None, kitti_imu_calib=None) -> dict:
         "common": {"lid_topic": "/velodyne_points", "imu_topic": "/imu", "time_sync_en": False, "time_offset_lidar_to_imu": 0.0},
         "preprocess": {"lidar_type": 2, "scan_line": lines, "scan_rate": rate, "timestamp_unit": FAST_LIO_TIME_UNIT, "blind": 1.0},
         "mapping": {"acc_cov": 0.1, "gyr_cov": 0.1, "b_acc_cov": 0.0001, "b_gyr_cov": 0.0001, "fov_degree": 360.0,
-                    "det_range": 100.0, "extrinsic_est_en": False, "extrinsic_T": T, "extrinsic_R": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]},
+                    "det_range": 100.0, "extrinsic_est_en": False, "extrinsic_T": T, "extrinsic_R": list(EYE)},
         "publish": {"path_en": False, "scan_publish_en": True, "dense_publish_en": False, "scan_bodyframe_pub_en": False},  # /cloud_registered feeds tum_recorder's PLY
         "pcd_save": {"pcd_save_en": False, "interval": -1},
     }}}  # fmt: skip

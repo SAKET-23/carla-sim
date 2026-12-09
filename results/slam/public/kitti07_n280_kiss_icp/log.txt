@@ -1,0 +1,11 @@
+method=kiss_icp bag=/Users/saketkohinkar/data/slam_public/x4/bags/kitti07_n280 gt=/Users/saketkohinkar/data/slam_public/gt/kitti07.tum
+Traceback (most recent call last):
+  File "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x4-slam-docker/scripts/slam_benchmark.py", line 169, in main
+    m.update(score(traj, gt, elapsed))
+  File "/Users/saketkohinkar/Desktop/Code/projects/carla-sim-wt/x4-slam-docker/scripts/slam_benchmark.py", line 139, in score
+    raise RuntimeError(f"only {len(i)} of {len(traj)} estimates match a ground-truth stamp")
+RuntimeError: only 0 of 280 estimates match a ground-truth stamp
+
+status=failed
+
+rescored: traj stamps shifted by -1.07 s (bag record time = ground-truth stamp + 1.07); ms_per_scan not measured on this run

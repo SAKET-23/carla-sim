@@ -23,18 +23,18 @@ case $M in
     ;;
   *) echo "unknown method $M"; exit 2;;
 esac
-sleep 3
+sleep 12  # nodes must be up before the first scan (a late start would make the rebased origin a later scan)
 T0=$(cpu)
-ros2 bag play /bag --clock --rate $R --topics /velodyne_points /imu > /out/play.log 2>&1
+ros2 bag play /bag -d 5 --clock --rate $R --topics /velodyne_points /imu > /out/play.log 2>&1
 sleep 3
 T1=$(cpu)
 N=$(wc -l < /out/raw.tum)
 echo "cpu_s $(( (T1 - T0) / 1000000 )) scans $N" > /out/cpu.txt
 case $M in
-  fast_lio2) kill -INT $REC; sleep 8; MAP="--ply /out/map_raw.ply /out/map.ply";;
+  fast_lio2) kill -INT $REC; sleep 8; MAP="--ply /out/map_raw.ply /out/map.ply"; SHIFT=0.0057;;  # FAST-LIO stamps a pose at header + time of the last point in cloud order (0.0443 s in KITTI order): GT stamp is header + 0.05
   lio_sam)
     ros2 service call /lio_sam/save_map lio_sam/srv/SaveMap "{resolution: 0.4, destination: /lio/}" > /out/save.log 2>&1 || true
-    MAP="--ply /out/home/lio/GlobalMap.pcd /out/map.ply";;
+    MAP="--ply /out/home/lio/GlobalMap.pcd /out/map.ply"; SHIFT=0.05;;  # sweep start -> mid-sweep ground-truth stamp
 esac
 kill $(jobs -p) 2>/dev/null || true
-python3 /opt/slam/rebase_tum.py /out/raw.tum /out/traj.tum $MAP
+python3 /opt/slam/rebase_tum.py /out/raw.tum /out/traj.tum --anchor /bag/gt.tum --shift $(awk "BEGIN{print ${SHIFT:-0} - $(cat /bag/stamp_offset.txt)}") $MAP

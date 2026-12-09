@@ -13,6 +13,7 @@ from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from rclpy.qos import QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, LaserScan, PointCloud2
 from sensor_msgs_py import point_cloud2
@@ -35,6 +36,9 @@ def main() -> None:
     ap.add_argument("--sim-time", action="store_true")
     a = ap.parse_args()
     rclpy.init()
+    qos = QoSProfile(
+        depth=1000, reliability=ReliabilityPolicy.BEST_EFFORT
+    )  # matches best-effort and reliable publishers
     n = Node("tum_recorder", parameter_overrides=[Parameter("use_sim_time", value=a.sim_time)])
     f = open(a.out, "w")  # noqa: SIM115 - lives as long as the node
 
@@ -44,7 +48,7 @@ def main() -> None:
             f.write(row(m.header.stamp, m.pose.pose.position, m.pose.pose.orientation))
             f.flush()
 
-        n.create_subscription(Odometry, a.odom, on_odom, 1000)
+        n.create_subscription(Odometry, a.odom, on_odom, qos)
     else:
         buf = Buffer()
         TransformListener(buf, n)
@@ -69,14 +73,14 @@ def main() -> None:
             {"info": CameraInfo, "scan": LaserScan}.get(a.on_type, PointCloud2),
             a.on,
             lambda m: queue.append(m.header.stamp),
-            1000,
+            qos,
         )
         n.create_timer(0.05, drain)
     pts = []
     if a.cloud:
         n.create_subscription(
             PointCloud2, a.cloud,
-            lambda m: pts.append(point_cloud2.read_points_numpy(m, ["x", "y", "z"])), 1000)  # fmt: skip
+            lambda m: pts.append(point_cloud2.read_points_numpy(m, ["x", "y", "z"])), qos)  # fmt: skip
     try:
         rclpy.spin(n)
     except (KeyboardInterrupt, ExternalShutdownException):

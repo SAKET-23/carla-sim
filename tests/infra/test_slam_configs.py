@@ -108,3 +108,12 @@ def test_lio_sam_config_time_and_extrinsic(tmp_path):
     assert (
         "seconds" in mk.LIO_SAM_TIME_UNIT
     )  # imageProjection.cpp: points.back().time added to the scan stamp
+
+
+def test_rebase_anchor_starts_at_ground_truth_pose():
+    rb = _load("infra/slam/rebase_tum.py")
+    est = np.array([[3.0, 5.0, 0, 0, 0, 0, 0, 1], [3.1, 6.0, 0, 0, 0, 0, 0, 1]])
+    gt = np.r_[3.0, [2.0, 1.0, 0], R.from_euler("z", 0.3).as_quat()]
+    out = rb.rebase(est, anchor=gt)
+    assert np.allclose(out[0, 1:], gt[1:], atol=1e-9)
+    assert np.allclose(np.linalg.norm(out[1, 1:4] - out[0, 1:4]), 1.0)  # motion length kept
