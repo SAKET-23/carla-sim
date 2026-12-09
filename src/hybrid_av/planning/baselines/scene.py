@@ -118,7 +118,7 @@ def scenes() -> dict[str, Scene]:
             Scene(
                 "parking",
                 row
-                + [(39, 28.5, 80, 1, 0.0), (20, 14, 8, 3, 0.0)],  # a tight bay (2.8 m) and a block in the lot
+                + [(20, 28.5, 40, 1, 0.0), (20, 14, 8, 3, 0.0)],  # a tight bay (2.8 m) and a block in the lot
                 xlim=(0, 40),
                 ylim=(0, 30),
                 start=(35, 5, np.pi),
