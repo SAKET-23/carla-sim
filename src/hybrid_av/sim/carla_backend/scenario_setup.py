@@ -147,6 +147,17 @@ def chord_s(wps) -> np.ndarray:
     return np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
 
 
+def junction_entries(scenario_junction_s, wp_is_junction, wp_s) -> list[float]:
+    """Route s of each junction entry the planner should yield at. The scenario places its cross traffic at its own
+    `junction_s` (shared with LiteSim), so those are the entries; the map's is_junction boxes (Town03 puts one ~10 m
+    past the stream's crossing) are only the fallback for scenarios without junctions."""
+    if scenario_junction_s:
+        return [float(e) for e, _ in scenario_junction_s]
+    return [
+        float(wp_s[i]) for i, j in enumerate(wp_is_junction) if j and (i == 0 or not wp_is_junction[i - 1])
+    ]
+
+
 def route_from_waypoints(wps, cache: dict | None = None) -> Route:
     # drop repeated points (the planner can emit zero-length steps); keep the lane width of the kept ones
     xy, lane_width = [], []

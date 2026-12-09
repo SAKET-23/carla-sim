@@ -19,6 +19,7 @@ from hybrid_av.sim.carla_backend.scenario_setup import (
     ActorDirector,
     FrictionController,
     chord_s,
+    junction_entries,
     route_from_waypoints,
     route_lights,
     snap_start,
@@ -157,7 +158,7 @@ class CarlaSim:
             np.radians([wp.transform.rotation.pitch for wp in wps])
         )  # CARLA reports 0..360, flat = ~360
         entry = [i for i, wp in enumerate(wps) if wp.is_junction and (i == 0 or not wps[i - 1].is_junction)]
-        self._junctions = [float(self._wp_s[i]) for i in entry]
+        self._junctions = junction_entries(sc.junction_s, [wp.is_junction for wp in wps], self._wp_s)
         # exit = first non-junction waypoint after the run (the route end if it ends inside one)
         self._junction_intervals = []
         for i in entry:
