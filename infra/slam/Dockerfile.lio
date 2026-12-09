@@ -1,0 +1,19 @@
+# FAST-LIO2 (GPLv2) and LIO-SAM (BSD-3) as external programs; separate from the dev image so GPL code never touches it.
+FROM ros:humble-ros-base-jammy
+RUN apt-get update && apt-get install -y --no-install-recommends git build-essential cmake libpcl-dev libeigen3-dev \
+    ros-humble-pcl-ros ros-humble-pcl-conversions ros-humble-tf2-ros ros-humble-tf2-eigen ros-humble-rosbag2-storage-default-plugins \
+    ros-humble-nav-msgs python3-numpy python3-scipy python3-colcon-common-extensions \
+    && rm -rf /var/lib/apt/lists/*
+COPY livox_ros_driver2 /ws/src/livox_ros_driver2
+RUN git clone https://github.com/Ericsii/FAST_LIO_ROS2 /ws/src/FAST_LIO_ROS2 && cd /ws/src/FAST_LIO_ROS2 \
+    && git checkout 2fffc570a25d0df172720bac034fbdb6a13d2162 && git submodule update --init --recursive
+RUN . /opt/ros/humble/setup.sh && cd /ws && MAKEFLAGS=-j4 colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release \
+    --parallel-workers 2 --packages-select livox_ros_driver2 fast_lio
+# LIO-SAM ros2 branch needs GTSAM; ros-humble-gtsam is 4.2.0 on arm64 (the plan assumed 4.1, so this build is the test of 4.2)
+RUN apt-get update && apt-get install -y --no-install-recommends ros-humble-gtsam libopencv-dev ros-humble-tf2-sensor-msgs \
+    ros-humble-tf2-geometry-msgs ros-humble-pcl-msgs ros-humble-visualization-msgs && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ros-humble-cv-bridge && rm -rf /var/lib/apt/lists/*
+RUN git clone -b ros2 https://github.com/TixiaoShan/LIO-SAM /ws/src/LIO-SAM && cd /ws/src/LIO-SAM \
+    && git checkout 237878d58de0e371b95cbcf2944d095a7bd1c70c
+RUN . /opt/ros/humble/setup.sh && cd /ws && MAKEFLAGS=-j1 colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release \
+    --parallel-workers 1 --packages-select lio_sam

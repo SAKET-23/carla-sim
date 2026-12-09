@@ -1,0 +1,6 @@
+# slam_toolbox (LGPL) and RTAB-Map (BSD) from apt, ORB-SLAM3 (GPLv3) source build; external programs only, never imported by our package.
+FROM ros:humble-ros-base-jammy
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ros-humble-slam-toolbox ros-humble-rtabmap-ros \
+    ros-humble-rosbag2-storage-default-plugins ros-humble-tf2-ros python3-numpy python3-scipy \
+    && rm -rf /var/lib/apt/lists/*

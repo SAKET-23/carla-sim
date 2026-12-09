@@ -36,6 +36,10 @@ def _external(name: str):
         )
         if r.returncode:
             raise RuntimeError(f"{script.name} exit {r.returncode}: {(r.stderr or r.stdout)[-300:]}")
+        if (
+            out / "cpu.txt"
+        ).exists():  # containers play the bag in real time: CPU seconds of the run, not wall time, give ms per scan
+            EXTRA["cpu_s"] = float((out / "cpu.txt").read_text().split()[1])
         return read_tum(out / "traj.tum")
 
     return run
@@ -121,7 +125,7 @@ METHODS = {
     "kiss_slam": _kiss_slam,
     "own_graph": _not_yet("own_graph", "A10/A16"),
     **{m: _external(m) for m in
-       ["genz_icp", "fast_lio2", "genz_lio", "lio_sam", "rtabmap_stereo", "rtabmap_rgbd", "rtabmap_lidar"]},
+       ["genz_icp", "slam_toolbox", "fast_lio2", "genz_lio", "lio_sam", "rtabmap_stereo", "rtabmap_rgbd", "rtabmap_lidar"]},
 }  # fmt: skip
 
 _NULLS = dict.fromkeys(
@@ -160,6 +164,7 @@ def main(argv=None) -> int:
         t0 = time.perf_counter()
         traj = np.asarray(METHODS[a.method](a.bag, gt), float)
         elapsed = time.perf_counter() - t0
+        elapsed = EXTRA.pop("cpu_s", elapsed)
         np.savetxt(a.out / "traj.tum", traj, fmt="%.9f")
         m.update(score(traj, gt, elapsed))
         if EXTRA:
