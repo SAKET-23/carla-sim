@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import yaml
 from PIL import Image, ImageDraw, ImageFont
 
 from hybrid_av.eval.metrics import ood_failed
@@ -37,6 +38,68 @@ def load_frames(run: Path, view: str, n_rows: int) -> list[tuple[Path, int, floa
             if r["view"] == view
         ]
     return sorted((r for r in rows if r[1] < n_rows), key=lambda r: r[1])
+
+
+LANE_HALF_WIDTH = 1.75  # m; approximation (3.5 m lane) around the route, real lane edges are not recorded
+_RIBBON, _CENTRE, _DRIVEN = (50, 150, 255), (255, 220, 40), (255, 80, 200)
+
+
+def load_cam(run: Path, view: str) -> dict:
+    """Pinhole camera of `view` from rig.yaml: mount (x, z, pitch down in the library frame) and focal length in px."""
+    s = next(s for s in yaml.safe_load((run / "rig.yaml").read_text())["sensors"] if s["id"] == view)
+    a, m = s["attributes"], s["mount"]
+    w, h = int(a["image_size_x"]), int(a["image_size_y"])
+    return {"x": m["x"], "z": m["z"], "pitch": m["pitch"], "w": w, "h": h, "f": w / 2 / np.tan(np.radians(float(a["fov"])) / 2)}
+
+
+def project_ground(pts, ego, cam, near: float = 1.0) -> np.ndarray:
+    """(n, 2) world points on the ground plane (z = ego origin height) -> (n, 2) pixels, NaN where the point is
+    closer than `near` m along the optical axis. Library frame: x forward, y left, psi counter-clockwise; the
+    camera is pitched down by cam['pitch'] (CARLA negates y and pitch, the rig stores the library values)."""
+    x, y, psi = ego
+    d = np.asarray(pts, float).reshape(-1, 2) - (x, y)
+    c, s = np.cos(psi), np.sin(psi)
+    fwd, left, up = c * d[:, 0] + s * d[:, 1] - cam["x"], -s * d[:, 0] + c * d[:, 1], np.full(len(d), -cam["z"])
+    sp, cp = np.sin(cam["pitch"]), np.cos(cam["pitch"])
+    depth = fwd * cp - up * sp
+    with np.errstate(divide="ignore", invalid="ignore"):
+        u = cam["w"] / 2 - cam["f"] * left / depth
+        v = cam["h"] / 2 - cam["f"] * (fwd * sp + up * cp) / depth
+    uv = np.column_stack([u, v])
+    uv[depth < near] = np.nan
+    return uv
+
+
+def draw_path_overlay(img, tr, i: int, cam, ahead_m: float = 60.0, behind_m: float = 40.0, alpha: float = 0.4):
+    """Alpha-composite the lane ribbon (route +- LANE_HALF_WIDTH), the route centreline ahead of the ego and the driven path."""
+    ego = (float(tr["x"][i]), float(tr["y"][i]), float(tr["psi"][i]))
+    route = np.asarray(tr["route_xy"], float)
+    j = int(np.argmin(np.hypot(*(route - ego[:2]).T)))
+    seg = np.hypot(*np.diff(route, axis=0).T)
+    cum = np.concatenate([[0], np.cumsum(seg)])
+    ahead = route[j : np.searchsorted(cum, cum[j] + ahead_m) + 1]
+    if len(ahead) > 1:
+        t = np.gradient(ahead, axis=0)
+        n = np.column_stack([-t[:, 1], t[:, 0]]) / np.maximum(np.hypot(*t.T), 1e-9)[:, None]
+        left, right = (project_ground(ahead + k * LANE_HALF_WIDTH * n, ego, cam) for k in (1, -1))
+    ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    d, a = ImageDraw.Draw(ov), int(255 * alpha)
+    if len(ahead) > 1:
+        for k in range(len(ahead) - 1):
+            quad = np.vstack([left[k], left[k + 1], right[k + 1], right[k]])
+            if np.isfinite(quad).all():
+                d.polygon([tuple(p) for p in quad], fill=(*_RIBBON, a))
+        line = project_ground(ahead, ego, cam)
+        for k in range(len(line) - 1):
+            if np.isfinite(line[k : k + 2]).all():
+                d.line([tuple(p) for p in line[k : k + 2]], fill=(*_CENTRE, min(255, a + 60)), width=max(3, img.width // 300))
+    past = np.column_stack([tr["x"][: i + 1], tr["y"][: i + 1]])[::-1]
+    past = past[np.cumsum(np.r_[0, np.hypot(*np.diff(past, axis=0).T)]) <= behind_m]
+    line = project_ground(past, ego, cam)
+    for k in range(len(line) - 1):
+        if np.isfinite(line[k : k + 2]).all():
+            d.line([tuple(p) for p in line[k : k + 2]], fill=(*_DRIVEN, min(255, a + 60)), width=max(3, img.width // 300))
+    return Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
 
 
 def _bar(d, x, y, w, h, frac, color, label, font):
@@ -411,9 +474,10 @@ def main(argv=None) -> None:
     ap.add_argument("--last-png", type=Path, help="--litesim: also save the last frame as a PNG")
     ap.add_argument("--supervisor-log", type=Path, help="--litesim: JSON-lines supervisor log, draws the HUD")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--view", default="chase")
+    ap.add_argument("--view", default="chase", help="chase, bev or side (chase + BEV side by side)")
     ap.add_argument("--speed", type=float, default=1.0, help="playback speed (1.0 = real time)")
     ap.add_argument("--preview-gif", type=Path)
+    ap.add_argument("--overlay", choices=["path"], help="draw the route lane ribbon, centreline and driven path")
     ap.add_argument("--title", help="title strip text (default: scenario, seed and run directory)")
     a = ap.parse_args(argv)
     if a.bev:
@@ -424,17 +488,31 @@ def main(argv=None) -> None:
         ap.error("one of --run, --litesim or --bev is required")
     tr = dict(np.load(a.run / "trace.npz"))
     meta = json.loads((a.run / "metrics.json").read_text())
-    frames = load_frames(a.run, a.view, len(tr["t"]))
+    frames = load_frames(a.run, "chase" if a.view == "side" else a.view, len(tr["t"]))
     if len(frames) < 2:
         raise SystemExit(f"fewer than 2 {a.view} frames with a trace row in {a.run}")
+    side = a.view == "side"  # chase and BEV next to each other
     bev = {t: f for f, t, _ in load_frames(a.run, "bev", len(tr["t"]))} if a.view != "bev" else {}
+    cams = {v: load_cam(a.run, v) for v in ("chase", "bev")} if a.overlay else {}
     title = a.title or f"{meta['scenario']} seed {meta['seed']} - {a.run.name}"
     final = f"completion {100 * meta['route_completion']:.0f}%   score {meta['driving_score']:.0f}"
     dt = float(np.median(np.diff([f[2] for f in frames])))
     with tempfile.TemporaryDirectory() as tmp:
         for n, (path, tick, _) in enumerate(frames):
-            pip = Image.open(bev[tick]) if tick in bev else None
-            draw_hud(Image.open(path), tr, tick, title, final, pip).save(f"{tmp}/{n:06d}.jpg", quality=92)
+            view = "chase" if side else a.view
+            im = Image.open(path).convert("RGB")
+            if a.overlay:
+                im = draw_path_overlay(im, tr, tick, cams[view])
+            pip = None
+            if tick in bev:
+                pip = Image.open(bev[tick]).convert("RGB")
+                if a.overlay:
+                    pip = draw_path_overlay(pip, tr, tick, cams["bev"])
+            out = draw_hud(im, tr, tick, title, final, None if side else pip)
+            if side and pip:
+                half = (out.width // 2, out.height // 2)
+                out = Image.fromarray(np.hstack([np.asarray(out.resize(half)), np.asarray(pip.resize(half))]))
+            out.save(f"{tmp}/{n:06d}.jpg", quality=92)
         a.out.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(ffmpeg_cmd(f"{tmp}/%06d.jpg", a.speed / dt, a.out), check=True)
     if a.preview_gif:

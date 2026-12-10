@@ -351,3 +351,22 @@ def test_litesim_cli_supervisor_log_draws_hud(tmp_path):
     img = Image.open(png)
     assert img.size == (720, 1008)
     assert np.asarray(img)[720:].any()  # HUD strip is not blank
+
+
+def test_project_ground_straight_ahead_and_behind():
+    cam = {"x": -6.5, "z": 2.8, "pitch": 0.2094, "w": 1280, "h": 720, "f": 640.0}
+    uv = mv.project_ground([[0.0, 0.0], [20.0, 0.0], [-30.0, 0.0]], (0.0, 0.0, 0.0), cam)
+    assert uv[1, 0] == pytest.approx(640) and uv[1, 1] > 360 - 640 * np.tan(0.2094)  # centre column, below the horizon
+    assert uv[0, 1] > uv[1, 1]  # nearer ground is lower in the image
+    assert np.isnan(uv[2]).all()  # behind the camera
+    left = mv.project_ground([[20.0, 2.0]], (0.0, 0.0, 0.0), cam)
+    assert left[0, 0] < 640  # library y is left
+
+
+def test_draw_path_overlay_changes_pixels_only_where_drawn():
+    cam = {"x": -6.5, "z": 2.8, "pitch": 0.2094, "w": 320, "h": 180, "f": 160.0}
+    xs = np.arange(0, 100.0, 0.5)
+    tr = {"x": np.array([0.0, 1.0]), "y": np.zeros(2), "psi": np.zeros(2), "route_xy": np.column_stack([xs, 0 * xs])}
+    img = Image.new("RGB", (320, 180), (100, 100, 100))
+    out = mv.draw_path_overlay(img, tr, 1, cam)
+    assert any(out.getpixel((160, y)) != (100, 100, 100) for y in range(180)) and out.getpixel((5, 5)) == (100, 100, 100)
