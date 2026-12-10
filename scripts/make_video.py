@@ -7,6 +7,8 @@ index equals the frame's tick.
 import argparse
 import csv
 import json
+import multiprocessing
+import os
 import shutil
 import subprocess
 import tempfile
@@ -483,6 +485,33 @@ def bev_main(a) -> None:
     print(f"{len(z['t'])} frames -> {a.out}")
 
 
+_CTX = None  # run-mode render context, set in main() before the frame loop (read by forked workers)
+
+
+def _render_run_frame(job) -> None:
+    n, (path, tick, _) = job
+    c = _CTX
+    view = "chase" if c.side else c.view
+    im = Image.open(path).convert("RGB")
+    if c.overlay:
+        im = draw_path_overlay(im, c.tr, tick, c.cams[view])
+    pip = None
+    if tick in c.bev:
+        pip = Image.open(c.bev[tick]).convert("RGB")
+        if c.overlay:
+            pip = draw_path_overlay(pip, c.tr, tick, c.cams["bev"])
+    out = draw_hud(im, c.tr, tick, c.title, c.final, None if c.side else pip)
+    if c.side and pip:
+        half = (out.width // 2, out.height // 2)
+        out = Image.fromarray(np.hstack([np.asarray(out.resize(half)), np.asarray(pip.resize(half))]))
+    out.save(f"{c.tmp}/{n:06d}.jpg", quality=92)
+
+
+def _render_run_frames(jobs) -> None:
+    for job in jobs:
+        _render_run_frame(job)
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--run", type=Path)
@@ -502,6 +531,9 @@ def main(argv=None) -> None:
         "--overlay", choices=["path"], help="draw the route lane ribbon, centreline and driven path"
     )
     ap.add_argument("--title", help="title strip text (default: scenario, seed and run directory)")
+    ap.add_argument(
+        "--workers", type=int, default=min(8, os.cpu_count() or 1), help="frame-drawing processes (run mode)"
+    )
     a = ap.parse_args(argv)
     if a.bev:
         return bev_main(a)
@@ -520,22 +552,24 @@ def main(argv=None) -> None:
     title = a.title or f"{meta['scenario']} seed {meta['seed']} - {a.run.name}"
     final = f"completion {100 * meta['route_completion']:.0f}%   score {meta['driving_score']:.0f}"
     dt = float(np.median(np.diff([f[2] for f in frames])))
+    global _CTX
     with tempfile.TemporaryDirectory() as tmp:
-        for n, (path, tick, _) in enumerate(frames):
-            view = "chase" if side else a.view
-            im = Image.open(path).convert("RGB")
-            if a.overlay:
-                im = draw_path_overlay(im, tr, tick, cams[view])
-            pip = None
-            if tick in bev:
-                pip = Image.open(bev[tick]).convert("RGB")
-                if a.overlay:
-                    pip = draw_path_overlay(pip, tr, tick, cams["bev"])
-            out = draw_hud(im, tr, tick, title, final, None if side else pip)
-            if side and pip:
-                half = (out.width // 2, out.height // 2)
-                out = Image.fromarray(np.hstack([np.asarray(out.resize(half)), np.asarray(pip.resize(half))]))
-            out.save(f"{tmp}/{n:06d}.jpg", quality=92)
+        _CTX = SimpleNamespace(tr=tr, side=side, view=a.view, overlay=a.overlay, bev=bev, cams=cams, title=title,
+                               final=final, tmp=tmp)  # fmt: skip
+        jobs = list(enumerate(frames))
+        if a.workers > 1:  # fork: children inherit _CTX and the function, nothing is pickled
+            ctx = multiprocessing.get_context("fork")
+            procs = [
+                ctx.Process(target=_render_run_frames, args=(jobs[w :: a.workers],)) for w in range(a.workers)
+            ]
+            for p in procs:
+                p.start()
+            for p in procs:
+                p.join()
+            if any(p.exitcode for p in procs):
+                raise SystemExit("a frame-drawing process failed")
+        else:
+            _render_run_frames(jobs)
         a.out.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(ffmpeg_cmd(f"{tmp}/%06d.jpg", a.speed / dt, a.out), check=True)
     if a.preview_gif:
