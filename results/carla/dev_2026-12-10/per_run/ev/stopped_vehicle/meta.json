@@ -1,0 +1,11 @@
+{
+ "controller": "not recorded",
+ "group": "ev",
+ "note": "evidence drive",
+ "planner": "frenet",
+ "pod": "RTX A4500 (saved copy of the a4500 folder)",
+ "safety": "not recorded",
+ "sensors": "rig v2 (6 cameras, LiDAR, radars, stereo, IMU/GNSS)",
+ "source_dir": "2026-12-10/saved/a2/ev/stopped_vehicle",
+ "start_utc": "20261210T023628"
+}

@@ -23,6 +23,7 @@ Results from the phases that need a GPU.
    - [3.7 Bugs found on real CARLA and fixed](#37-bugs-found-on-real-carla-and-fixed)
    - [3.8 Data files](#38-data-files)
 4. [G3: perception (paused for GPU budget)](#g3-perception-paused-for-gpu-budget)
+   - [G4 development runs: the trained policy in CARLA](#g4-development-runs-the-trained-policy-in-carla)
 5. [Appendix: how G2 was run](#4-appendix-how-g2-was-run)
 
 ## 1. Summary
@@ -31,8 +32,9 @@ Results from the phases that need a GPU.
 |---|---|---|---|
 | G1 pod bring-up | **Done (GO)** | 2.1 h | Headless CARLA renders with Vulkan on RunPod; smoke tests pass |
 | G2 integration check and calibration | **Done**, open issues logged | 13.2 h (about $3.70) | MPC drives 10/10 CARLA routes; 9/10 with zero infractions under the expert; vehicle model within 3 % of CARLA |
+| G4 development runs (trained policy in CARLA), 2026-12-09 to 12-10 | In progress | not summarised here | Policy + NMPC reaches driving score 100 on Town10HD, Town01, wet curve and highway on seeds 9900-9903; merge_deadlock passes 14/19 seeds with `--junction-gap`; see [G4 development runs](#g4-development-runs-the-trained-policy-in-carla) |
 
-> **Who is driving in G2.** Intent comes from a rule-based **expert** or a **constant** action, and the MPC drives. The trained neural policy is not run in CARLA until G4 (Task 8.3 below).
+> **Who is driving in G2.** Intent comes from a rule-based **expert** or a **constant** action, and the MPC drives. The trained neural policy was not run in CARLA during G2 (Task 8.3 below). It ran from 2026-12-09 on, during G4 development: see [G4 development runs](#g4-development-runs-the-trained-policy-in-carla).
 
 ## 2. G1: pod bring-up
 
@@ -63,7 +65,7 @@ Results from the phases that need a GPU.
 | 7 Layouts | wet curve, merge deadlock and Town10HD all complete, driving score 100 | complete | Pass |
 | 8.1 Constant action + MPC, 10 routes | **10/10** complete, no collision | ≥ 9/10 | Pass |
 | 8.2 Expert + MPC, 10 routes | **9/10** complete with zero infractions | ≥ 9/10 | Pass |
-| 8.3 Trained policy in CARLA | not run in G2 (`run_scenario --source policy:<path>` exists since X1) | no bar | Moved to G4 |
+| 8.3 Trained policy in CARLA | not run in G2 (`run_scenario --source policy:<path>` exists since X1); run from 2026-12-09 in G4 development, results in [`dev_2026-12-10/`](dev_2026-12-10/README.md) | no bar | Not run in G2; done later (G4 dev) |
 | 9 ROS graph | parity with the in-process stack passes; a ground-truth ROS episode runs at 1–2 ticks/s | parity | Pass, slow |
 | 10 Latency | 10 late policy commands in 1200 ticks; a 2000-tick run did not finish in 30 min | measured | Measured |
 
@@ -130,9 +132,11 @@ What CARLA's physics turned out to be:
 
 The cameras cause almost all of the slowdown, and only when their images go through the ROS bridge. The CPU and GPU are both mostly idle, so a bigger pod would not help.
 
-**MPC solve time** on the pod CPU, with BLAS pinned to one thread: **15.1 ms at the median** in the final runs (16.0 ms p50 / 20.5 ms p99 in the session 1 benchmark), against targets of 10 ms and 20 ms. This is a real miss.
+**MPC solve time** on the pod CPU, with BLAS pinned to one thread: **15.1 ms at the median** in the final runs (16.0 ms p50 / 20.5 ms p99 in the session 1 benchmark), against targets of 10 ms and 20 ms. This is a real miss. These are LTV-MPC figures. Solve times of every later configuration (NMPC, cameras on or off) are in one place: the [timing table](timing.md).
 
 ### 3.6 Open issues
+
+Status at the end of G2 (2026-11-29). Item 6 was resolved afterwards (see its row); the other items are as they stood then.
 
 | # | Issue | Impact | When |
 |---|---|---|---|
@@ -141,7 +145,7 @@ The cameras cause almost all of the slowdown, and only when their images go thro
 | 3 | The `target_curvature` range of ±0.1 1/m is too small for Town01's tight corners (−0.178) | One feature saturates | Not changed: the trained policy depends on the feature ranges |
 | 4 | Task 6 heading on route 3 is 1.74° against 1.5°; steering jerk misses its 0.5 rad/s³ target on every route | Tracking quality | Tuning |
 | 5 | The ROS bridge with full sensors runs at 1–2 ticks/s | Perception runs in G3 | G3 |
-| 6 | Task 8.3 needs a policy source in `run_scenario` | No trained-policy result in CARLA yet | G4 |
+| 6 | Task 8.3 needs a policy source in `run_scenario` | No trained-policy result in CARLA at the end of G2 | Resolved: the policy source exists and the policy has driven CARLA since 2026-12-09 ([G4 development runs](#g4-development-runs-the-trained-policy-in-carla)) |
 
 ### 3.7 Bugs found on real CARLA and fixed
 
@@ -224,7 +228,7 @@ The held-out town exposes a domain gap. Town10HD has elevated rail structures an
 
 Video of all 500 test frames: [`town10hd_test_segmentation.mp4`](g3/segmentation/town10hd_test_segmentation.mp4).
 
-**PointPillars detection:** trained 67 of 80 epochs (loss 1.65 → 0.16), then paused when the GPU budget ran low. The epoch-67 checkpoint is saved off the pod and training can resume from it. Car AP on Town10HD is still to evaluate.
+**PointPillars detection:** trained 67 of 80 epochs (loss 1.65 → 0.16), then paused when the GPU budget ran low. The epoch-67 checkpoint is saved off the pod and training can resume from it. Car AP on Town10HD is still to evaluate. (Status when G3 paused. Training was later resumed to epoch 80: Car AP_R40 0.907 and Cyclist 0.906 on Town10HD, Pedestrian 0.028; see the [main README](../../README.md).)
 
 | PointPillars loss | PIDNet-S loss |
 |---|---|
@@ -242,7 +246,7 @@ Video of all 500 test frames: [`town10hd_test_segmentation.mp4`](g3/segmentation
 | Wet curve | Town03 | 100 % | 100 | 0.042 | 1.50 | none |
 | Merge deadlock | Town03 | 100 % | 100 | 0.009 | 1.47 | none |
 
-The MPC solve time was 26–33 ms at p50 in these runs, against 15 ms in G2 without cameras: camera rendering competes for the same CPU.
+The MPC solve time (LTV-MPC) was 25.9-33.2 ms at p50 in these runs, against 15.3-16.3 ms in the G2 final runs without cameras; the run notes attribute the rise to camera rendering competing for the same CPU (not isolated by an experiment; see the [timing table](timing.md)).
 
 **KISS-ICP localisation** (Task 6, nominal route 0, ground-truth control):
 
@@ -265,6 +269,21 @@ Detection class counts in train are Car 9,533, Cyclist 775 and Pedestrian 12; pe
 | ![bev](g3/datasets/detection_bev_samples/town03_000008.png) | ![rgb](g3/datasets/segmentation_samples/rgb_000000.png) | ![lab](g3/datasets/segmentation_samples/label_000000_colour.png) |
 
 **Pod step logs:** every step's exit code and duration, in [`g3/sessions/`](g3/sessions/).
+
+## G4 development runs: the trained policy in CARLA
+
+From 2026-12-09 the trained base policy (and, for one experiment, a hand-edited copy of it) drove CARLA 0.9.16 in G4 development, on development seeds 9900-9903 and later seeds for the transfer, merge and probe runs. All per-run results, the generator script and the PASSED/FAILED rule are in [`dev_2026-12-10/`](dev_2026-12-10/README.md) ([`runs.csv`](dev_2026-12-10/runs.csv), 172 runs with a result: 143 PASSED, 29 FAILED, plus 19 runs that left no result). Solve times: [timing table](timing.md).
+
+| Run set | Result |
+|---|---|
+| Policy vs expert, LTV-MPC, safety off, seed 9900 (Town01-style nominal, wet curve, Town10HD) | all 6 runs PASSED, driving score 100 |
+| Policy, NMPC + safety, seeds 9900-9902 | Town10HD, Town01, wet curve and highway PASSED on every seed (seed 9900: Town10HD only); merge_deadlock FAILED on 9901 and 9902 (vehicle collision) |
+| merge_deadlock with `--junction-gap`, seeds 9901-9919 | 14/19 PASSED; the 5 failures are timeouts, no collision |
+| Base vs edited policy (wet curve, hard wet curve, Town10HD) | both policies pass the same runs; the CARLA wet curves do not separate them |
+| Scenario probes, evidence drives | passes: cut_in, friction_drop, lead_hard_brake (seed 9903), unprotected_left (route planner), lane_change_gap, gnss_denied_tunnel; failures (timeouts): cross_red, occluded_pedestrian, stopped_vehicle, sensor_failure and the other scenario-family seeds listed there |
+| Overtake attempts | none passed; 3 of 5 crashed |
+
+These are development-seed runs, not a held-out evaluation.
 
 ## 4. Appendix: how G2 was run
 

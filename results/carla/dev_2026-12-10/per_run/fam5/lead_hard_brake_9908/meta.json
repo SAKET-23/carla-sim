@@ -1,0 +1,9 @@
+{
+ "controller": "not recorded",
+ "group": "fam5",
+ "pod": "not recorded",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/saved/b/fam5/lead_hard_brake_9908",
+ "start_utc": "20261210T051237"
+}

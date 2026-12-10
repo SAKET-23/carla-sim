@@ -1,0 +1,9 @@
+{
+ "controller": "nmpc",
+ "group": "matrix_9901",
+ "pod": "L4 (n3 SUMMARY)",
+ "safety": "on",
+ "sensors": "no rendering, no sensors (mode A)",
+ "source_dir": "2026-12-09/n3/n3_matrix/nominal_highway_9901/20261209T104558Z_nominal_9901",
+ "start_utc": "20261209T104558"
+}

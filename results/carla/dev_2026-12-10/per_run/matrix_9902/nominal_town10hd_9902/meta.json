@@ -1,0 +1,12 @@
+{
+ "config_source": "config.json",
+ "controller": "nmpc",
+ "group": "matrix_9902",
+ "note": "",
+ "planner": "route",
+ "pod": "not recorded",
+ "safety": "on (README; not in run files)",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/a_matrix/a_matrix/nominal_town10hd_9902",
+ "start_utc": "20261209T221531"
+}

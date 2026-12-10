@@ -1,0 +1,9 @@
+{
+ "controller": "nmpc",
+ "group": "seed9900_n1",
+ "pod": "not recorded",
+ "safety": "on",
+ "sensors": "recording cameras on, Low quality (n1 SUMMARY)",
+ "source_dir": "2026-12-09/n1/nmpc_safety/expert_town10hd_nmpc_safety/20261209T044934Z_nominal_9900",
+ "start_utc": "20261209T044934"
+}

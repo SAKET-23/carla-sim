@@ -1,0 +1,9 @@
+{
+ "controller": "ltv",
+ "group": "seed9900_x1",
+ "pod": "RTX A5000 (x1 SUMMARY)",
+ "safety": "off",
+ "sensors": "chase camera + BEV inset, Low quality",
+ "source_dir": "2026-12-09/x1/runs/policy_vs_expert/policy_nominal_town10hd/20261209T023017Z_nominal_9900",
+ "start_utc": "20261209T023017"
+}

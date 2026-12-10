@@ -1,0 +1,12 @@
+{
+ "config_source": "config.json",
+ "controller": "ltv",
+ "group": "x6_cmp",
+ "note": "LTV vs NMPC comparison",
+ "planner": "route",
+ "pod": "RTX A4500 (folder name a4500, checklist)",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/a4500/x6_cmp/wet_curve_ltv",
+ "start_utc": "20261210T004454"
+}

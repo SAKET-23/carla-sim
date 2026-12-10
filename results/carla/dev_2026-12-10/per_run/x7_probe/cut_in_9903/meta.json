@@ -1,0 +1,11 @@
+{
+ "config_source": "config.json",
+ "controller": "nmpc",
+ "group": "x7_probe",
+ "planner": "route",
+ "pod": "RTX A4500 (folder name a4500, checklist)",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/a4500/x7_probe/cut_in_9903",
+ "start_utc": "20261210T005825"
+}

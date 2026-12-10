@@ -1,0 +1,11 @@
+{
+ "controller": "not recorded",
+ "date": "2026-12-10",
+ "group": "policy_e1hard",
+ "no_metrics": true,
+ "note": "NE-3, --route-set hard",
+ "pod": "RTX A4500 (checklist NE-3)",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/saved/a/e1hard/wet_hard_base_9923"
+}

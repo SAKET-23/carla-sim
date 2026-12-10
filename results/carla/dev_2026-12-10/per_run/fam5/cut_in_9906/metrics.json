@@ -1,0 +1,32 @@
+{
+  "scenario": "cut_in",
+  "seed": 9906,
+  "route_completion": 0.9868182056961308,
+  "infractions": {
+    "collision_pedestrian": 0,
+    "collision_vehicle": 0,
+    "collision_static": 0,
+    "red_light": 0,
+    "stop_sign": 0,
+    "off_road_m": 0,
+    "timeout": 1,
+    "blocked": 0
+  },
+  "driving_score": 70.48701469258077,
+  "cross_track_rmse": 0.10701884785143144,
+  "heading_rmse_deg": 1.3860061835475936,
+  "steering_jerk_rms": 365.3001857508782,
+  "mpc_solve_ms_p50": 8.59433296136558,
+  "mpc_solve_ms_p99": 25.987536082975566,
+  "mpc_fallbacks": 0,
+  "slack_friction_steps": 0,
+  "max_lat_accel_ratio": 0.499907647059566,
+  "min_ttc": 4.137084638861957,
+  "deadlock": false,
+  "duration": 60.00000089406967,
+  "cross_track_rmse_ss": 0.05571760046048101,
+  "heading_rmse_deg_ss": 0.41048207323843083,
+  "steering_jerk_rms_ss": 464.16927933499954,
+  "mask_fraction": 0.5633333333333334,
+  "policy_hash": "9c138d3a97d271e24523c71907712290bc7b365a08ff578481017190db6df4d8"
+}

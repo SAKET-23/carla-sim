@@ -1,0 +1,9 @@
+{
+ "controller": "not recorded",
+ "group": "x7_probe3",
+ "pod": "not recorded",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/saved/b/x7_probe3/gnss_denied_tunnel_9903",
+ "start_utc": "20261210T020215"
+}

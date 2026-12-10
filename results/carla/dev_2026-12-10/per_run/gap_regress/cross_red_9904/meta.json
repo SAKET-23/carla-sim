@@ -1,0 +1,10 @@
+{
+ "controller": "not recorded",
+ "group": "gap_regress",
+ "junction_gap": "yes (folder name gap_regress)",
+ "pod": "not recorded",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/saved/b/gap_regress/cross_red_9904",
+ "start_utc": "20261210T023600"
+}
