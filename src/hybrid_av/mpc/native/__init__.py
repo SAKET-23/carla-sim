@@ -1,5 +1,6 @@
-"""Compiled (C99, ctypes) linearize_horizon. build() compiles linearize.c with the system cc; load() returns the
-library or None (no compiler, build error), in which case callers use the pure-Python path."""
+"""Compiled (C99, ctypes) linearize_horizon. build() (`make native`) compiles linearize.c with the system cc; load()
+returns the library or None (not built, out of date, or fails to load), in which case callers use the pure-Python path.
+load() never compiles: it runs inside the control loop, and a compile there makes the first ticks late."""
 
 import ctypes
 import logging
@@ -30,13 +31,13 @@ def load():
     if _fn is False:
         try:
             if not _LIB.exists() or _LIB.stat().st_mtime < _SRC.stat().st_mtime:
-                build()
+                raise RuntimeError(f"{_LIB.name} missing or older than {_SRC.name}; run `make native`")
             f = ctypes.CDLL(str(_LIB)).linearize_horizon
             P = np.ctypeslib.ndpointer(np.float64, flags="C_CONTIGUOUS")
             f.argtypes = [ctypes.c_int, P, P, P, ctypes.c_double, P, P, P]
             f.restype = None
             _fn = f
-        except (OSError, RuntimeError, subprocess.CalledProcessError) as e:
+        except (OSError, RuntimeError) as e:
             _log.warning("compiled linearize unavailable, using Python: %s", getattr(e, "stderr", None) or e)
             _fn = None
     return _fn

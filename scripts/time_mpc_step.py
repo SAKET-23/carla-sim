@@ -80,6 +80,8 @@ def main():
         "",
     ]
     lines += ["| backend | episode | part | p50 ms | p99 ms |", "|---|---|---|---|---|"]
+    if a.backend != "python":
+        ctl.native.build()  # the controller never compiles on its own (mpc/native.load)
     for be in ("python", "compiled") if a.backend == "both" else (a.backend,):
         for fam, seed in EPISODES:
             r, _ = run(fam, seed, a.ticks, be == "compiled")
