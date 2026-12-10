@@ -1,6 +1,8 @@
-.PHONY: test lint ros-test litesim-bench report repro-check carla-bench showcase
+.PHONY: native test lint ros-test litesim-bench report repro-check carla-bench showcase
 CARLA_NEEDED = @test -n "$$CARLA_ROOT" || { echo "needs a CARLA server on the pod: set CARLA_ROOT"; exit 1; }
 
+native:
+	uv run python -c "from hybrid_av.mpc import native; print(native.build())"
 test:
 	CI=1 uv run pytest -q -m "not slow and not gpu"
 lint:
