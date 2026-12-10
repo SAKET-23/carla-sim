@@ -26,7 +26,7 @@ dev = ["pytest", "pytest-benchmark", "ruff", "onnx", "rosbags==0.11.11", "opencv
 llm = ["anthropic"]
 eval = ["trackeval @ git+https://github.com/JonathonLuiten/TrackEval@12c8791b303e0a0b50f753af204249e622d0281a"]
 slam = ["kiss-icp==1.3.0", "kiss-slam==0.0.2", "map-closures==2.0.2", "gtsam==4.2 ; sys_platform == 'darwin' or platform_machine == 'x86_64'"]
-o3d = ["open3d==0.19.0"]
+viz3d = ["pyvista"]  # Open3D offscreen is not supported on macOS (no EGL headless)
 nmpc = ["casadi==3.8.2"]
 gpu = [
     "carla==0.9.16",

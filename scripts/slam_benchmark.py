@@ -105,7 +105,15 @@ def _kiss_slam(bag: Path, gt: np.ndarray) -> np.ndarray:
         return np.linalg.norm(a[:, None] - b[None], axis=2).min()
 
     d = [float(near(i, j)) for i, j in slam.closures]
-    EXTRA.update(closures=len(d), false_closures=sum(x > 3.0 for x in d), closure_min_gt_dist_m=d)
+    scans = [
+        max(spans[i][1], spans[j][1]) for i, j in slam.closures
+    ]  # scan index at which the later map closed
+    EXTRA.update(
+        closures=len(d),
+        false_closures=sum(x > 3.0 for x in d),
+        closure_min_gt_dist_m=d,
+        closure_scan_idx=scans,
+    )
     return np.array([_tum_row(t, P) for t, P in zip(stamps, poses, strict=True)])
 
 
