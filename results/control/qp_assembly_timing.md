@@ -68,3 +68,16 @@ cd /workspace/carla-sim && uv sync --extra dev && make native && uv run python s
 Needs gcc (the pod image has build-essential). The library is also built on first use; `make native` makes a failure visible.
 On this Mac the default `cc` could not link (SDK 27.2 `libSystem.tbd` rejected by the linker); the library was built with
 `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk make native`. Without a working compiler the Python path is used.
+
+## Pod re-time (2026-12-10)
+
+`scripts/time_mpc_step.py --backend both --ticks 600` on a RunPod A5000 host (Linux x86_64, Python 3.10.22), commit 5a9aa34, with two CARLA servers running on the same CPU.
+
+| backend | episode | linearize p50 / p99 ms | total step p50 / p99 ms |
+|---|---|---|---|
+| python | nominal 50000 | 14.98 / 83.10 | 20.37 / 88.07 |
+| python | wet_curve 50001 | 15.41 / 80.89 | 19.39 / 86.76 |
+| compiled | nominal 50000 | 0.19 / 0.38 | 3.07 / 36.33 |
+| compiled | wet_curve 50001 | 0.19 / 0.37 | 2.42 / 33.67 |
+
+The compiled linearisation is about 80x faster on the pod. The remaining p99 tail sits in the "other" part of the step (CPU shared with the CARLA servers), not in the linearisation.

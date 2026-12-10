@@ -47,19 +47,21 @@ Strongest verified results first. "Dev seeds" were used during development; "hel
 
 | # | Result | Where | Status | What it means |
 |---|---|---|---|---|
-| 1 | Driving score **100**, 0 infractions on Town10HD, Town01, wet-curve and highway routes (seeds 9900-9902), trained policy + NMPC + safety layer | CARLA | **PASSED** (one seed per route) | The full control stack drives CARLA's vehicle physics end to end |
-| 2 | A 5-weight edit fixes the wet curve: **90/100** held-out runs pass (base policy, expert and MPC alone: **0/100**); nominal driving unchanged (98/100) | LiteSim, held-out | **PASSED** | A failing network was repaired by hand-editing weights, with no retraining |
-| 3 | PointPillars 3-D detection on an unseen town: AP_R40 **Car 0.907, Cyclist 0.906** | CARLA data | **PASSED** (Pedestrian 0.028: **FAILED**) | The LiDAR detector finds cars and cyclists reliably |
-| 4 | KISS-SLAM on KITTI 00/05: **12 loop closures, 0 false**; ATE 13.1 → 10.8 m and 5.1 → 3.4 m | public data | **PASSED** | Loop closure works and removes drift on real-world LiDAR |
-| 5 | Six SLAM systems on KITTI 07 in Docker: five run in real time, aligned ATE 0.14-0.50 m | public data | **PASSED** (LIO-SAM: **FAILED**) | 2-D, LiDAR, LiDAR-inertial and stereo SLAM integrated and scored on one track |
-| 6 | MPC tracks CARLA routes with cross-track error **0.001-0.052 m**; in-loop NMPC solve p99 **5.0-5.9 ms** with no cameras or rendering and **34.1-38.1 ms** with recording cameras on Town10HD (both < 40 ms; [timing table](results/carla/timing.md)) | CARLA | **PASSED** | The controller is accurate and fast enough for the 20 Hz loop |
-| 7 | Camera segmentation (PIDNet-S) mIoU **91.3 %** on a validation town | CARLA data | **PASSED** (unseen Town10HD 53.4 %: **FAILED**) | Accurate on familiar scenery; a domain gap on a new town |
-| 8 | Emergency braking: **0 missed, 0 false** triggers; every injected fault reaches its specified supervisor state | LiteSim | **PASSED** | The safety layer reacts correctly in every tested case |
-| 9 | IMM multi-object tracker: **53 vs 727** ID switches against the first tracker; p99 **2.9 ms** for 50 tracks | synthetic + LiteSim | **PASSED** | Tracks stay consistent within the real-time budget |
-| 10 | Busy-junction merge with the new gap acceptance (`--junction-gap`): seed 9901 completes with driving score 100 | CARLA | **PASSED** (one seed); LiteSim dev seeds 31/50: **FAILED** | The hardest scenario passes in CARLA, but not reliably yet |
-| 11 | LiDAR odometry on a CARLA Town10HD loop (327 m): ATE **0.96 m** against a 0.15 m bar | CARLA | **FAILED** | CARLA localisation is not accurate enough yet |
+| 1 | Held-out CARLA matrix, 150 runs (5 routes x seeds 100000-100009, run once): trained policy **40/47**, rule-based expert **38/46**, constant reference **41/46** passed; no paired difference between any two (McNemar, Holm p = 1.0) | CARLA, held-out | **PASSED** (measurement) | The policy carries over to CARLA at expert level, but on these routes it adds nothing over a constant reference: the MPC and safety layer do the driving ([report](results/carla/heldout/README.md)) |
+| 2 | Driving score **100**, 0 infractions on Town10HD, Town01, wet-curve and highway routes (seeds 9900-9902), trained policy + NMPC + safety layer | CARLA | **PASSED** (one seed per route) | The full control stack drives CARLA's vehicle physics end to end |
+| 3 | A 5-weight edit fixes the wet curve: **90/100** held-out runs pass (base policy, expert and MPC alone: **0/100**); nominal driving unchanged (98/100) | LiteSim, held-out | **PASSED** | A failing network was repaired by hand-editing weights, with no retraining |
+| 4 | PointPillars 3-D detection on an unseen town: AP_R40 **Car 0.907, Cyclist 0.906** | CARLA data | **PASSED** (Pedestrian 0.028: **FAILED**) | The LiDAR detector finds cars and cyclists reliably |
+| 5 | KISS-SLAM on KITTI 00/05: **12 loop closures, 0 false**; ATE 13.1 → 10.8 m and 5.1 → 3.4 m | public data | **PASSED** | Loop closure works and removes drift on real-world LiDAR |
+| 6 | Six SLAM systems on KITTI 07 in Docker: five run in real time, aligned ATE 0.14-0.50 m | public data | **PASSED** (LIO-SAM: **FAILED**) | 2-D, LiDAR, LiDAR-inertial and stereo SLAM integrated and scored on one track |
+| 7 | MPC tracks CARLA routes with cross-track error **0.001-0.052 m**; in-loop NMPC solve p99 **5.0-5.9 ms** with no cameras or rendering and **34.1-38.1 ms** with recording cameras on Town10HD (both < 40 ms; [timing table](results/carla/timing.md)); LTV-MPC linearisation moved to C: step p50 **20.4 → 3.1 ms** on a pod ([timing](results/control/qp_assembly_timing.md)) | CARLA | **PASSED** | The controller is accurate and fast enough for the 20 Hz loop |
+| 8 | Camera segmentation (PIDNet-S) mIoU **91.3 %** on a validation town | CARLA data | **PASSED** (unseen Town10HD 53.4 %: **FAILED**) | Accurate on familiar scenery; a domain gap on a new town |
+| 9 | Emergency braking: **0 missed, 0 false** triggers; every injected fault reaches its specified supervisor state | LiteSim | **PASSED** | The safety layer reacts correctly in every tested case |
+| 10 | IMM multi-object tracker: **53 vs 727** ID switches against the first tracker; p99 **2.9 ms** for 50 tracks | synthetic + LiteSim | **PASSED** | Tracks stay consistent within the real-time budget |
+| 11 | Busy-junction merge with the new gap acceptance (`--junction-gap`): **14/19** dev seeds pass in CARLA (9901-9919), 0 collisions, the other 5 stall; held-out merge: policy 7/10, expert 5/10 | CARLA | **FAILED** (pass-rate bar; LiteSim dev seeds 31/50) | The car no longer collides at the junction, but it still hesitates too long |
+| 12 | LiDAR odometry on a CARLA Town10HD loop (327 m): ATE **0.96 m** against a 0.15 m bar | CARLA | **FAILED** | CARLA localisation is not accurate enough yet |
+| 13 | MPC constraints are active on **14.6 %** of steps in nominal CARLA driving (LiteSim 0.7 %) and **39.6 %** when the lead car brakes hard | CARLA + LiteSim | reported | The MPC shield is doing real work in CARLA, not idling ([CARLA](results/control/active_constraints_carla.md), [LiteSim](results/control/active_constraints.md)) |
 
-Some results (part of rows 1, 5, 10 and 11) come from runs on 2026-12-10 whose result files are not yet committed to `results/`. They are marked "(2026-12-10)" below.
+CARLA driving runs of 2026-12-10 are in [`results/carla/dev_2026-12-10/`](results/carla/dev_2026-12-10/README.md) and [`results/carla/heldout/`](results/carla/heldout/README.md). The SLAM runs marked "(2026-12-10)" below have no committed result files yet.
 
 ## 2. How it works
 
@@ -103,7 +105,7 @@ The math (vehicle model, MPC, EKF, PPO) is in [EQUATIONS.md](EQUATIONS.md).
 
 **What we did.** Ran the full control stack in CARLA 0.9.16 on rented GPUs. The trained policy (or a rule-based expert) sets intent, the MPC drives the calibrated Model 3, and the safety layer watches. Bar: route complete, driving score 100, no at-fault infraction, MPC solve p99 < 40 ms.
 
-**What we achieved.** Every non-junction route drove perfectly on every seed tried. The busy-junction merge collided until a gap-acceptance rule was added; with it, the merge passes on one seed.
+**What we achieved.** On 150 held-out runs the trained policy passes 40 of 47 scored runs, level with the rule-based expert (38/46) and with a constant reference (41/46), so in CARLA the MPC and safety layer, not the policy, carry the driving on these routes. The busy-junction merge collided until a gap-acceptance rule was added; with it, 14 of 19 dev seeds pass and none collide.
 
 | Run | Routes | Result | Status |
 |---|---|---|---|
@@ -112,13 +114,29 @@ The math (vehicle model, MPC, EKF, PPO) is in [EQUATIONS.md](EQUATIONS.md).
 | Policy, NMPC + safety, seed 9901 | Town10HD, nominal, wet curve, highway | 100 each, NMPC p99 5.0-5.9 ms (no cameras or rendering) | **PASSED** |
 | Policy, NMPC + safety, seed 9902 (2026-12-10) | Town10HD, Town01, wet curve, highway | 100 each | **PASSED** |
 | merge_deadlock, seeds 9901 and 9902 | Town03 junction | vehicle collision (9901: driving score 43.9) | **FAILED** |
-| merge_deadlock + `--junction-gap`, seed 9901 (2026-12-10) | Town03 junction | completion 1.0, driving score 100 | **PASSED** |
+| merge_deadlock + `--junction-gap`, seeds 9901-9919 (2026-12-10) | Town03 junction | 14/19 pass, 0 collisions; 9902, 9905, 9909, 9914, 9916 stall until the time limit | **FAILED** (pass-rate bar) |
 | unprotected_left + `--junction-gap`, seed 9903 (2026-12-10) | junction | driving score 100 | **PASSED** |
 | Earlier: expert + LTV-MPC, 10 nominal routes | Town01 | 9/10 with 0 infractions; cross-track 0.001-0.052 m on routes 0-4 | **PASSED** (bar ≥ 9/10) |
 
 Why the NMPC p99 differs between the seed 9900 and 9901 rows: cameras and rendering were on in one and off in the other; the cause of the extra time is not isolated (see the [timing table](results/carla/timing.md)).
 
 Evidence: [`results/carla/README.md`](results/carla/README.md) (calibration, timing, sessions), [per-run results of the 2026-12-09 and 12-10 policy runs](results/carla/dev_2026-12-10/README.md) ([`runs.csv`](results/carla/dev_2026-12-10/runs.csv): 172 results, 143 PASSED, 29 FAILED), [timing table](results/carla/timing.md), [driving score per route](results/carla/g2/final/task8_driving_score.png).
+
+**Held-out CARLA matrix (2026-12-10).** Five routes (Town01, Town10HD, highway, wet curve, Town03 junction merge) x three intent sources x seeds 100000-100009, NMPC + safety layer, frozen commit (tag `sr1-heldout-freeze`), each run once; a second try only after a CARLA server crash. Pass = route complete, driving score 100, no infraction. Numbers are k/n with a Wilson 95 % interval.
+
+| Route | Trained policy | Rule-based expert | Constant reference |
+|---|---|---|---|
+| Town01 | 5/7 | 5/6 | 5/6 |
+| Town10HD | 10/10 | 10/10 | 9/10 |
+| Highway | 8/10 | 8/10 | 8/10 |
+| Wet curve | 10/10 | 10/10 | 10/10 |
+| Junction merge | 7/10 | 5/10 | 9/10 |
+| **All** | **40/47** [0.72, 0.93] | **38/46** [0.69, 0.91] | **41/46** [0.77, 0.95] |
+
+- No pair differs significantly on any route or pooled (paired McNemar, Holm-corrected p = 1.0).
+- 11 Town01 runs have no result: the CARLA 0.9.16 server segfaults at the same point of those episodes on every try (seeds 100003-100005, 100008). They count as neither pass nor fail.
+- Highway seeds 100000 and 100006 fail for all three sources the same way: the route CARLA builds turns into the roadside barrier a few metres after the start, and the car waits without crashing.
+- Every scored run has a video (chase and top-down with the planned path); they are kept outside the repo because of their size. Full table, paired tests and the failure list: [`results/carla/heldout/README.md`](results/carla/heldout/README.md).
 
 ### 3.2 Weight-space editing (the experiment)
 
@@ -136,6 +154,8 @@ Evidence: [`results/carla/README.md`](results/carla/README.md) (calibration, tim
 | LLM editor (3 runs, dev seeds) | - | not accepted: edited the speed output, never the brake | **FAILED** |
 | Merge deadlock, scripted and LLM editors | - | best success 0.55 (bar 0.80) | **FAILED** |
 | PPO fine-tuning at the same budget (4 variants) | retention 0.37-0.95 | no wet-curve fix | **FAILED** (negative baseline) |
+
+**In CARLA (2026-12-10).** The LiteSim wet-curve failure does not reproduce in CARLA with NMPC + safety layer: base and edited policies both pass all six wet-curve variants tried (entry 12.7-21.5 m/s, grip 0.20-0.35); the edit brakes earlier and stays closer to the lane centre (0.08-0.23 m vs 0.27 m). With the simpler LTV-MPC + safety layer most runs time out for both policies; that 20-seed comparison is still running. So the edit's benefit is shown in LiteSim, not yet in CARLA. The policy's lateral-offset output is near zero everywhere because the expert it imitates always outputs zero, not because of a bug ([E4 note](results/carla/transfer/e4_lateral_and_obs.md)).
 
 The frozen final benchmark (seeds 100000-100049, run once) agrees: edited wet-curve failure rate 0.20 against 1.00 for the base policy, nominal unchanged. Evidence: [held-out summary](results/litesim/heldout/README.md), [final benchmark](results/litesim/heldout/report.md), [edit details](results/litesim/phase4/README.md), [PPO diagnosis](results/litesim/m6/d1_diagnosis.md).
 
@@ -236,8 +256,10 @@ Other localisation results (synthetic): GNSS dropout and re-entry error 0.32 m (
 | L2 fallback steering, 40 handover cases | LQR + 8 m/s cap: max cross-track 0.56 m, 0 departures (Stanley 1.90 m, pure pursuit 2.44 m) | < 1.0 m, 0 departures | **PASSED** |
 | CARLA swerve bug (the MPC steered out of the lane instead of braking) | reproduced in LiteSim, fixed with yield rows and a steering lock; nominal driving unchanged | no swerve, RMSE within 10 % | **PASSED** |
 | LTV-MPC heading error, LiteSim routes 0, 2, 4 | 2.3-2.8° | < 1.5° | **FAILED** (no weight setting reaches it) |
+| LTV-MPC linearisation in C (ctypes, Python fallback) | step p50/p99 4.41/10.9 → 0.90/1.66 ms on the Mac; on a pod 20.4 → 3.1 ms p50 (p99 36 ms with two CARLA servers on the same CPU) | faster, same output | **PASSED** |
+| How often MPC constraints bind | LiteSim nominal 0.7 %; CARLA nominal 14.6 % (steering bound on tight corners), lead_hard_brake 39.6 %, stopped_vehicle 10.2 %; where they bind hard, OSQP passes its first 25-iteration check on only 37-49 % of steps | report | reported |
 
-Evidence: [`results/control/README.md`](results/control/README.md), [`results/litesim/x2/`](results/litesim/x2/).
+Evidence: [`results/control/README.md`](results/control/README.md), [`results/litesim/x2/`](results/litesim/x2/), [QP timing](results/control/qp_assembly_timing.md), [active constraints LiteSim](results/control/active_constraints.md) and [CARLA](results/control/active_constraints_carla.md).
 
 ## 4. Videos
 
@@ -273,7 +295,8 @@ More: [top-down CARLA replays](results/carla/g2/final/replays/) (including the [
 ## 5. What failed and limitations
 
 **Open failures** (each measured against a bar set before the run):
-- **Busy-junction merge**: passes in CARLA on one seed with gap acceptance, but 31/50 in LiteSim (the rest stall); without it the car collided in CARLA.
+- **Busy-junction merge**: with gap acceptance 14/19 dev seeds pass in CARLA and none collide, but the rest stall; 31/50 in LiteSim. Without it the car collided in CARLA.
+- **The trained policy adds nothing over a constant reference in CARLA** (held-out 40/47 vs 41/46); the weight edit's wet-curve gain is shown in LiteSim only.
 - **CARLA localisation**: 0.96 m ATE on a 327 m loop against 0.15 m; LIO-SAM loses tracking on KITTI 07.
 - **Pedestrian detection** (AP 0.028) from a label shortage; retraining on a set with 2.9× the labels.
 - **Segmentation domain gap**: mIoU 53 % on the unseen town against 91 % on validation.
@@ -281,7 +304,8 @@ More: [top-down CARLA replays](results/carla/g2/final/replays/) (including the [
 - **Prediction** beyond 2 s and under tracker noise; **occluded pedestrian** keeps 1 at-fault seed; **long-range dead reckoning** drifts.
 
 **Limitations of the evidence:**
-- **CARLA runs are one seed per route.** The held-out CARLA matrix has not been run yet; the LiteSim held-out results are the statistically solid ones.
+- **The held-out CARLA matrix is 10 seeds per route**, so the intervals are wide (a 10/10 cell has a lower bound of 0.72). Other CARLA results use one to twenty dev seeds.
+- **CARLA 0.9.16 server crashes** cost 11 held-out runs (deterministic segfault on some Town01 seeds), and a slow host (10-vCPU pod) made every run time out: the controller missed its 40 ms deadline (solve p50 39 ms vs about 5 ms on the other pods) and the safety layer held the car. Those runs are excluded.
 - **LiteSim tests logic only**: no sensor model and simplified physics. A LiteSim pass says the decision logic works, not that the vehicle would.
 - **Radar is CARLA's 4-value radar**, thermal is a proxy, and the KITTI 07 SLAM comparison used 280 frames because of download speed.
 - **Nothing is certified.** The handover pattern borrows from UN R157; no safety standard is claimed. CARLA 0.9.16 is pinned, and results may not carry to newer versions.
