@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -354,7 +355,8 @@ def make_acados_solver(cfg: NMPCConfig, tyre: TyreParams, params: VehicleParams)
         2,
     )  # RK4, 2 steps per interval
     o.qp_solver, o.hessian_approx, o.nlp_solver_type = "PARTIAL_CONDENSING_HPIPM", "GAUSS_NEWTON", "SQP_RTI"
-    out = Path(__file__).resolve().parents[3] / "build/acados" / m.name
+    # per process: acados regenerates and recompiles (json included) on every build; parallel workers must not share it
+    out = Path(__file__).resolve().parents[3] / "build/acados" / f"{m.name}_{os.getpid()}"
     out.mkdir(parents=True, exist_ok=True)
     ocp.code_export_directory = str(out / "c_generated_code")
     return AcadosOcpSolver(ocp, verbose=False)
