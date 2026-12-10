@@ -1,0 +1,10 @@
+{
+  "ate_unaligned": 1.0973061172908531,
+  "ate_aligned": 0.5037442575442657,
+  "rpe_trans_pct": 1.7407075586006127,
+  "rpe_rot_deg_per_100m": 0.7273277352619563,
+  "drift_per_km": 8.357895280429009,
+  "ms_per_scan": 49.05660377358491,
+  "status": "ok",
+  "failure_reason": null
+}

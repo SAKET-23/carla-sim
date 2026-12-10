@@ -1,0 +1,2 @@
+method=slam_toolbox bag=/Users/saketkohinkar/data/slam_public/x4/bags/kitti07_n280 gt=/Users/saketkohinkar/data/slam_public/gt/kitti07.tum
+status=ok
