@@ -1,0 +1,32 @@
+{
+  "scenario": "overtake_platoon",
+  "seed": 50009,
+  "route_completion": 0.010711989979781794,
+  "infractions": {
+    "collision_pedestrian": 0,
+    "collision_vehicle": 0,
+    "collision_static": 0,
+    "red_light": 0,
+    "stop_sign": 0,
+    "off_road_m": 0,
+    "timeout": 1,
+    "blocked": 0
+  },
+  "driving_score": 0.7651421414129853,
+  "cross_track_rmse": 1.5450501586885905,
+  "heading_rmse_deg": 1.5624339496424997,
+  "steering_jerk_rms": 212.94237436341965,
+  "mpc_solve_ms_p50": 6.768364575691521,
+  "mpc_solve_ms_p99": 19.73012432921678,
+  "mpc_fallbacks": 0,
+  "slack_friction_steps": 0,
+  "max_lat_accel_ratio": 0.7821862408530792,
+  "min_ttc": 10.0,
+  "deadlock": true,
+  "duration": 90.00000134110451,
+  "cross_track_rmse_ss": 1.5579989674890007,
+  "heading_rmse_deg_ss": 1.2590441989898316,
+  "steering_jerk_rms_ss": 0.7058607444076808,
+  "mask_fraction": 0.05555555555555558,
+  "policy_hash": "9c138d3a97d271e24523c71907712290bc7b365a08ff578481017190db6df4d8"
+}

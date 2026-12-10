@@ -1,0 +1,11 @@
+{
+ "controller": "not recorded",
+ "date": "2026-12-10",
+ "group": "ev",
+ "no_metrics": true,
+ "note": "evidence drive",
+ "pod": "RTX A4500 (saved copy of the a4500 folder)",
+ "safety": "not recorded",
+ "sensors": "rig v2 (6 cameras, LiDAR, radars, stereo, IMU/GNSS)",
+ "source_dir": "2026-12-10/saved/a2/ev/frenet_highway"
+}

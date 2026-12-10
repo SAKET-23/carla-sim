@@ -1,0 +1,9 @@
+{
+ "date": "2026-12-10",
+ "group": "x7_probe",
+ "no_metrics": true,
+ "pod": "RTX A4500 (folder name a4500, checklist)",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/a4500/x7_probe/stopped_vehicle_9903"
+}

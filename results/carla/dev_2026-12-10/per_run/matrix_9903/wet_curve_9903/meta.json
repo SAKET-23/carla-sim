@@ -1,0 +1,11 @@
+{
+ "config_source": "config.json",
+ "controller": "nmpc",
+ "group": "matrix_9903",
+ "planner": "route",
+ "pod": "RTX A4500 (folder name a4500, checklist)",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/a4500/a_matrix_9903/wet_curve_9903",
+ "start_utc": "20261210T011646"
+}

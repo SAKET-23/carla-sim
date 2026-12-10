@@ -1,0 +1,10 @@
+{
+ "controller": "not recorded",
+ "date": "2026-12-10",
+ "group": "overtake",
+ "no_metrics": true,
+ "pod": "not recorded",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/saved/b/ov/overtake_50018"
+}

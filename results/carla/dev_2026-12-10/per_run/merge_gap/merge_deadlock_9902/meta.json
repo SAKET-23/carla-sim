@@ -1,0 +1,10 @@
+{
+ "controller": "not recorded",
+ "group": "merge_gap",
+ "junction_gap": "yes (folder name merge_gap)",
+ "pod": "RTX A4500 (saved copy of the a4500 session)",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/saved/a2/merge_gap/merge_deadlock_9902",
+ "start_utc": "20261210T013837"
+}

@@ -1,0 +1,12 @@
+{
+ "config_source": "config.json",
+ "controller": "nmpc",
+ "group": "ev",
+ "note": "evidence drive",
+ "planner": "frenet",
+ "pod": "RTX A4500 (folder name a4500, checklist)",
+ "safety": "not recorded",
+ "sensors": "rig v2 (6 cameras, LiDAR, radars, stereo, IMU/GNSS)",
+ "source_dir": "2026-12-10/a4500/unprotected_left",
+ "start_utc": "20261210T001812"
+}

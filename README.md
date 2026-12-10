@@ -52,7 +52,7 @@ Strongest verified results first. "Dev seeds" were used during development; "hel
 | 3 | PointPillars 3-D detection on an unseen town: AP_R40 **Car 0.907, Cyclist 0.906** | CARLA data | **PASSED** (Pedestrian 0.028: **FAILED**) | The LiDAR detector finds cars and cyclists reliably |
 | 4 | KISS-SLAM on KITTI 00/05: **12 loop closures, 0 false**; ATE 13.1 → 10.8 m and 5.1 → 3.4 m | public data | **PASSED** | Loop closure works and removes drift on real-world LiDAR |
 | 5 | Six SLAM systems on KITTI 07 in Docker: five run in real time, aligned ATE 0.14-0.50 m | public data | **PASSED** (LIO-SAM: **FAILED**) | 2-D, LiDAR, LiDAR-inertial and stereo SLAM integrated and scored on one track |
-| 6 | MPC tracks CARLA routes with cross-track error **0.001-0.052 m**; in-loop NMPC solve p99 **34-38 ms** (< 40 ms) | CARLA | **PASSED** | The controller is accurate and fast enough for the 20 Hz loop |
+| 6 | MPC tracks CARLA routes with cross-track error **0.001-0.052 m**; in-loop NMPC solve p99 **5.0-5.9 ms** with no cameras or rendering and **34.1-38.1 ms** with recording cameras on Town10HD (both < 40 ms; [timing table](results/carla/timing.md)) | CARLA | **PASSED** | The controller is accurate and fast enough for the 20 Hz loop |
 | 7 | Camera segmentation (PIDNet-S) mIoU **91.3 %** on a validation town | CARLA data | **PASSED** (unseen Town10HD 53.4 %: **FAILED**) | Accurate on familiar scenery; a domain gap on a new town |
 | 8 | Emergency braking: **0 missed, 0 false** triggers; every injected fault reaches its specified supervisor state | LiteSim | **PASSED** | The safety layer reacts correctly in every tested case |
 | 9 | IMM multi-object tracker: **53 vs 727** ID switches against the first tracker; p99 **2.9 ms** for 50 tracks | synthetic + LiteSim | **PASSED** | Tracks stay consistent within the real-time budget |
@@ -108,15 +108,17 @@ The math (vehicle model, MPC, EKF, PPO) is in [EQUATIONS.md](EQUATIONS.md).
 | Run | Routes | Result | Status |
 |---|---|---|---|
 | Policy vs expert, LTV-MPC, seed 9900 | nominal, wet curve, Town10HD | driving score 100 for both, 0 infractions | **PASSED** (MPC p99 57-81 ms, too slow for safety mode) |
-| Policy, NMPC + safety, seed 9900 | Town10HD | 100, 0 fallbacks, MPC p99 38.1 ms | **PASSED** |
-| Policy, NMPC + safety, seed 9901 | Town10HD, nominal, wet curve, highway | 100 each, NMPC p99 5-6 ms | **PASSED** |
+| Policy, NMPC + safety, seed 9900 | Town10HD | 100, 0 fallbacks, MPC p99 38.1 ms (recording cameras on) | **PASSED** |
+| Policy, NMPC + safety, seed 9901 | Town10HD, nominal, wet curve, highway | 100 each, NMPC p99 5.0-5.9 ms (no cameras or rendering) | **PASSED** |
 | Policy, NMPC + safety, seed 9902 (2026-12-10) | Town10HD, Town01, wet curve, highway | 100 each | **PASSED** |
 | merge_deadlock, seeds 9901 and 9902 | Town03 junction | vehicle collision (9901: driving score 43.9) | **FAILED** |
 | merge_deadlock + `--junction-gap`, seed 9901 (2026-12-10) | Town03 junction | completion 1.0, driving score 100 | **PASSED** |
 | unprotected_left + `--junction-gap`, seed 9903 (2026-12-10) | junction | driving score 100 | **PASSED** |
 | Earlier: expert + LTV-MPC, 10 nominal routes | Town01 | 9/10 with 0 infractions; cross-track 0.001-0.052 m on routes 0-4 | **PASSED** (bar ≥ 9/10) |
 
-Evidence: [`results/carla/README.md`](results/carla/README.md) (calibration, timing, sessions), [driving score per route](results/carla/g2/final/task8_driving_score.png).
+Why the NMPC p99 differs between the seed 9900 and 9901 rows: cameras and rendering were on in one and off in the other; the cause of the extra time is not isolated (see the [timing table](results/carla/timing.md)).
+
+Evidence: [`results/carla/README.md`](results/carla/README.md) (calibration, timing, sessions), [per-run results of the 2026-12-09 and 12-10 policy runs](results/carla/dev_2026-12-10/README.md) ([`runs.csv`](results/carla/dev_2026-12-10/runs.csv): 172 results, 143 PASSED, 29 FAILED), [timing table](results/carla/timing.md), [driving score per route](results/carla/g2/final/task8_driving_score.png).
 
 ### 3.2 Weight-space editing (the experiment)
 

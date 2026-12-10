@@ -1,0 +1,10 @@
+{
+ "controller": "not recorded",
+ "group": "gap_regress",
+ "junction_gap": "yes (folder name gap_regress)",
+ "pod": "RTX A4500 (saved copy of the a4500 session)",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/saved/a2/gap_regress/unprotected_left_9903",
+ "start_utc": "20261210T014521"
+}

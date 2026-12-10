@@ -1,0 +1,49 @@
+{
+  "summary": {
+    "ticks": 75,
+    "cross_track_rmse": 0.07328816145109958,
+    "heading_rmse_deg": 1.8731098425812889,
+    "mean_speed": 9.250099729708712,
+    "min_ttc": 0.40938754451670284,
+    "min_ttc_stack": 1.3780695800698772,
+    "min_nearest_obj_m": 3.920667129629528,
+    "route_completion": 0.011548798267823006,
+    "driving_score": 0.6793410745778239,
+    "infraction_ticks": 1,
+    "solve_ms_p50": 9.878539014607668,
+    "solve_ms_p99": 59.61920610163371
+  },
+  "bars": {},
+  "episode": {
+    "scenario": "overtake_platoon",
+    "seed": 50001,
+    "route_completion": 0.011667169630854124,
+    "infractions": {
+      "collision_pedestrian": 0,
+      "collision_vehicle": 1,
+      "collision_static": 0,
+      "red_light": 0,
+      "stop_sign": 0,
+      "off_road_m": 0,
+      "timeout": 0,
+      "blocked": 0
+    },
+    "driving_score": 0.6863040959325956,
+    "cross_track_rmse": 0.07328816145109958,
+    "heading_rmse_deg": 1.8731098425812889,
+    "steering_jerk_rms": 624.5298492902255,
+    "mpc_solve_ms_p50": 9.878539014607668,
+    "mpc_solve_ms_p99": 59.61920610163371,
+    "mpc_fallbacks": 4,
+    "slack_friction_steps": 9,
+    "max_lat_accel_ratio": 0.8418851853658719,
+    "min_ttc": 1.3780695800698772,
+    "deadlock": false,
+    "duration": 3.7500000558793545,
+    "cross_track_rmse_ss": NaN,
+    "heading_rmse_deg_ss": NaN,
+    "steering_jerk_rms_ss": NaN,
+    "mask_fraction": 1.0,
+    "policy_hash": "9c138d3a97d271e24523c71907712290bc7b365a08ff578481017190db6df4d8"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "scenario": "sensor_failure",
+  "seed": 9903,
+  "route_completion": 0.7524662924658957,
+  "infractions": {
+    "collision_pedestrian": 0,
+    "collision_vehicle": 0,
+    "collision_static": 0,
+    "red_light": 0,
+    "stop_sign": 0,
+    "off_road_m": 0,
+    "timeout": 1,
+    "blocked": 0
+  },
+  "driving_score": 53.747592318992545,
+  "cross_track_rmse": 0.04454685379454012,
+  "heading_rmse_deg": 0.6662050443428144,
+  "steering_jerk_rms": 33.88723462983164,
+  "mpc_solve_ms_p50": 5.201754975132644,
+  "mpc_solve_ms_p99": 12.889323823619632,
+  "mpc_fallbacks": 0,
+  "slack_friction_steps": 0,
+  "max_lat_accel_ratio": 0.18095955238298933,
+  "min_ttc": 10.0,
+  "deadlock": false,
+  "duration": 40.00000059604645,
+  "cross_track_rmse_ss": 0.045912024574646035,
+  "heading_rmse_deg_ss": 0.25555643424040814,
+  "steering_jerk_rms_ss": 24.908627092531248,
+  "mask_fraction": 0.30000000000000004,
+  "policy_hash": "9c138d3a97d271e24523c71907712290bc7b365a08ff578481017190db6df4d8"
+}

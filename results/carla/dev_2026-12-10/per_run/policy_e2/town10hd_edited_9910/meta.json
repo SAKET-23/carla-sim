@@ -1,0 +1,11 @@
+{
+ "controller": "not recorded",
+ "date": "2026-12-10",
+ "group": "policy_e2",
+ "no_metrics": true,
+ "note": "NE-4",
+ "pod": "RTX A4500 (checklist NE-4)",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/saved/a/e2/town10hd_edited_9910"
+}

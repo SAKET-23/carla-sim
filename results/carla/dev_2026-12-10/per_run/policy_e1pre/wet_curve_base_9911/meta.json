@@ -1,0 +1,10 @@
+{
+ "controller": "not recorded",
+ "group": "policy_e1pre",
+ "note": "NE-1",
+ "pod": "RTX A4500 (checklist NE-1)",
+ "safety": "not recorded",
+ "sensors": "2 RGB cameras 1280x720 (chase, bev)",
+ "source_dir": "2026-12-10/saved/a/e1pre/wet_curve_base_9911",
+ "start_utc": "20261210T025922"
+}
