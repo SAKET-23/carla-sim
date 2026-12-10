@@ -8,6 +8,7 @@ import numpy as np
 import osqp
 
 from hybrid_av.geometry import unwrap_near
+from hybrid_av.mpc import native
 from hybrid_av.mpc.constraints import (
     friction_rows,
     obstacle_halfplanes,
@@ -86,6 +87,7 @@ class MPCConfig:
     a_comfort: float = 3.0
     spec_prob_min: float = 0.15
     dual_warm_start: bool = False  # off: measured more OSQP iterations than primal-only (A9, C1-08 set)
+    compiled_assembly: bool = True  # C linearize_horizon (mpc/native) when it builds, else the Python path
     yield_slack_brake: float = 0.3  # m of yield-row slack that requests a planned stop on the next tick
 
 
@@ -251,7 +253,8 @@ class BicycleMPC:
         ):  # steering has no first-order effect at v = 0: linearise as if creeping so it can steer out
             x_lin = x_bar.copy()
             x_lin[:, 0] = np.maximum(x_lin[:, 0], _V_LIN)
-        A, B, cc = linearize_horizon(x_lin, u_bar, p, c.dt)
+        lin = native.linearize_horizon(x_lin, u_bar, p, c.dt) if c.compiled_assembly else None
+        A, B, cc = lin if lin is not None else linearize_horizon(x_lin, u_bar, p, c.dt)
         fric = friction_rows(x_bar, mu, c)
         yield_slots: list[int] = []
         lock_steer = False

@@ -13,3 +13,4 @@ ros2_ws/log/
 build/acados/
 maps/
 .venv-evo/
+src/hybrid_av/mpc/native/*.so

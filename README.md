@@ -290,6 +290,7 @@ Requires Python 3.10 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync --extra dev
+make native                                       # optional: C linearize_horizon (4-5x faster MPC step); built on first use otherwise
 CI=1 uv run pytest -q -m "not slow and not gpu"   # fast suite, CPU only
 ```
 
