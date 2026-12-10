@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 import yaml
 
@@ -40,3 +42,18 @@ def test_route_sets_pick_seed_mod_size_and_overrides(tmp_path):
     assert pick(route_index=7).carla_route["start"][0] == 7
     assert pick(route_set="town10hd").carla_route["start"][0] == 101
     assert pick(route_set="town10hd", route_index=2).carla_route["start"][0] == 102
+
+
+def test_wet_curve_hard_route_set_puts_the_zone_on_the_arc():
+    routes = Path(__file__).resolve().parents[3] / "configs/scenarios/carla_routes.yaml"
+    sc = make_scenario("wet_curve", 50000)
+    base = carla_scenario(sc, "wet_curve", 50000, None, routes)
+    hard = carla_scenario(sc, "wet_curve", 50000, None, routes, route_set="hard")
+    z = hard.friction_zones[0]
+    assert (z.s_start, z.s_end, z.mu) == (23.0, 89.0, 0.35)  # the 111 m route's arc is s 38-89
+    assert hard.ego_start_speed == 13.0
+    assert hard.carla_route["tire_friction_scale"] == 0.1127 and hard.carla_route["wetness_cue"]
+    assert hard.carla_route["start"] == base.carla_route["start"]
+    assert (
+        "wetness_cue" not in base.carla_route and base.friction_zones == sc.friction_zones
+    )  # defaults untouched

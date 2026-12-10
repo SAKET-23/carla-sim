@@ -5,6 +5,8 @@ from pathlib import Path
 
 import yaml
 
+from hybrid_av.sim.base import FrictionZone
+
 
 def carla_scenario(
     sc,
@@ -41,7 +43,15 @@ def carla_scenario(
     route["town"] = town or route["town"]
     # the LiteSim time limit was computed for LiteSim's route; CarlaSim redoes it for the planned CARLA route
     route["time_from_route"] = True
-    return dataclasses.replace(sc, route=None, carla_route=route)
+    # optional wet-curve variant (E1): the zone in CARLA-route s (LiteSim's zone lies past the end of a short CARLA route),
+    # the entry speed, the calibrated tire scale and the LiteSim wetness cue
+    route |= {k: entry[k] for k in ("tire_friction_scale", "wetness_cue") if k in entry}
+    changes = {}
+    if "friction_zone" in entry:
+        changes["friction_zones"] = (FrictionZone(*entry["friction_zone"]),)
+    if "start_speed" in entry:
+        changes["ego_start_speed"] = float(entry["start_speed"])
+    return dataclasses.replace(sc, route=None, carla_route=route, **changes)
 
 
 def plain_scenario(carla_route: dict, ego_start_speed: float = 0.0, friction_zones=()):

@@ -70,6 +70,17 @@ wet_curve:
   town: Town03_Opt
   start: [-11.97, -204.81, 0.0, -178.6]
   goal: [-84.97, -151.12, 0.0]
+# E1 variant (--route-set hard): the same Town03 route (38 m straight, ~50 m 90 deg arc of R ~32 m, 22 m straight) with the
+# wet zone placed on the arc in CARLA-route s (wet_curve's LiteSim zone, s 100-167, lies past this 111 m route: the curve
+# is dry). mu 0.35 with the calibrated tire scale (calibration.md), entry 13 m/s, LiteSim's wetness cue on.
+wet_curve_hard:
+  town: Town03_Opt
+  start: [-11.97, -204.81, 0.0, -178.6]
+  goal: [-84.97, -151.12, 0.0]
+  friction_zone: [23.0, 89.0, 0.35]
+  start_speed: 13.0
+  tire_friction_scale: 0.1127
+  wetness_cue: true
 merge_deadlock:
   town: Town03_Opt
   start: [-85.1, 156.96, 0.0, 89.8]
