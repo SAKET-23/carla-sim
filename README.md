@@ -59,7 +59,7 @@ Strongest verified results first. "Dev seeds" were used during development; "hel
 | 10 | IMM multi-object tracker: **53 vs 727** ID switches against the first tracker; p99 **2.9 ms** for 50 tracks | synthetic + LiteSim | **PASSED** | Tracks stay consistent within the real-time budget |
 | 11 | Busy-junction merge with the new gap acceptance (`--junction-gap`): **14/19** dev seeds pass in CARLA (9901-9919), 0 collisions, the other 5 stall; held-out merge: policy 7/10, expert 5/10 | CARLA | **FAILED** (pass-rate bar; LiteSim dev seeds 31/50) | The car no longer collides at the junction, but it still hesitates too long |
 | 12 | LiDAR odometry on a CARLA Town10HD loop (327 m): ATE **0.96 m** against a 0.15 m bar | CARLA | **FAILED** | CARLA localisation is not accurate enough yet |
-| 13 | MPC constraints are active on **14.6 %** of steps in nominal CARLA driving (LiteSim 0.7 %) and **39.6 %** when the lead car brakes hard | CARLA + LiteSim | reported | The MPC shield is doing real work in CARLA, not idling ([CARLA](results/control/active_constraints_carla.md), [LiteSim](results/control/active_constraints.md)) |
+| 13 | MPC constraints are active on **14.6 %** of steps in nominal CARLA driving (LiteSim 0.7 %) and **39.6 %** when the lead car brakes hard; the acados NMPC in LiteSim **30.8 %** nominal and **89.5 %** in the cut-in, mostly its terminal speed cap before a stop line | CARLA + LiteSim | reported | The MPC shield is doing real work in CARLA, not idling ([CARLA](results/control/active_constraints_carla.md), [LiteSim](results/control/active_constraints.md), [NMPC](results/control/active_constraints_nmpc.md)) |
 
 CARLA driving runs of 2026-12-10 are in [`results/carla/dev_2026-12-10/`](results/carla/dev_2026-12-10/README.md) and [`results/carla/heldout/`](results/carla/heldout/README.md). The SLAM runs marked "(2026-12-10)" below have no committed result files yet.
 
@@ -258,8 +258,9 @@ Other localisation results (synthetic): GNSS dropout and re-entry error 0.32 m (
 | LTV-MPC heading error, LiteSim routes 0, 2, 4 | 2.3-2.8° | < 1.5° | **FAILED** (no weight setting reaches it) |
 | LTV-MPC linearisation in C (ctypes, Python fallback) | step p50/p99 4.41/10.9 → 0.90/1.66 ms on the Mac; on a pod 20.4 → 3.1 ms p50 (p99 36 ms with two CARLA servers on the same CPU) | faster, same output | **PASSED** |
 | How often MPC constraints bind | LiteSim nominal 0.7 %; CARLA nominal 14.6 % (steering bound on tight corners), lead_hard_brake 39.6 %, stopped_vehicle 10.2 %; where they bind hard, OSQP passes its first 25-iteration check on only 37-49 % of steps | report | reported |
+| How often NMPC (acados) constraints bind, LiteSim, 7 scenarios x 20 seeds | nominal 30.8 % (12.9 % without the terminal speed cap before a stop line), cut_in 89.5 % (69.3 %), wet_curve friction 25.8 % vs LTV 19.4 %; median 9 solver iterations, fallback on 14 of 175,860 steps | report | reported |
 
-Evidence: [`results/control/README.md`](results/control/README.md), [`results/litesim/x2/`](results/litesim/x2/), [QP timing](results/control/qp_assembly_timing.md), [active constraints LiteSim](results/control/active_constraints.md) and [CARLA](results/control/active_constraints_carla.md).
+Evidence: [`results/control/README.md`](results/control/README.md), [`results/litesim/x2/`](results/litesim/x2/), [QP timing](results/control/qp_assembly_timing.md), [active constraints LiteSim](results/control/active_constraints.md), [CARLA](results/control/active_constraints_carla.md) and [NMPC](results/control/active_constraints_nmpc.md).
 
 ## 4. Videos
 
