@@ -4,6 +4,7 @@ import argparse
 import dataclasses
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -259,6 +260,7 @@ def main() -> None:
             nmpc_cfg=nmpc,
             **gap,
         )
+        stack.mpc.diagnostics = bool(os.environ.get("HYBRID_MPC_DIAG"))  # mpc_act_* / mpc_iter trace columns, as benchmark._episode
         res = run_episode(sim, sc, stack, source, on_tick=rec.on_tick if rec else None)
         route = sim.route()
     finally:
