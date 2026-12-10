@@ -344,9 +344,13 @@ class CarlaSim:
         self._s = s = proj.s
         self._director.tick(t, s, state)
         front = s + self._front
-        sid = {a.id: i for i, a in self._director._spawned.items()}  # scenario id (cones included): pass rules and metrics key on it
+        sid = {
+            a.id: i for i, a in self._director._spawned.items()
+        }  # scenario id (cones included): pass rules and metrics key on it
         objects = tuple(
-            self._object(actor, sid.get(actor.id)) for actor in self._director.actors if actor.id in sid or self._is_traffic(actor)
+            self._object(actor, sid.get(actor.id))
+            for actor in self._director.actors
+            if actor.id in sid or self._is_traffic(actor)
         )
 
         d = route.sample([s])

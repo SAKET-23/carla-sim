@@ -49,7 +49,14 @@ def load_cam(run: Path, view: str) -> dict:
     s = next(s for s in yaml.safe_load((run / "rig.yaml").read_text())["sensors"] if s["id"] == view)
     a, m = s["attributes"], s["mount"]
     w, h = int(a["image_size_x"]), int(a["image_size_y"])
-    return {"x": m["x"], "z": m["z"], "pitch": m["pitch"], "w": w, "h": h, "f": w / 2 / np.tan(np.radians(float(a["fov"])) / 2)}
+    return {
+        "x": m["x"],
+        "z": m["z"],
+        "pitch": m["pitch"],
+        "w": w,
+        "h": h,
+        "f": w / 2 / np.tan(np.radians(float(a["fov"])) / 2),
+    }
 
 
 def project_ground(pts, ego, cam, near: float = 1.0) -> np.ndarray:
@@ -59,7 +66,11 @@ def project_ground(pts, ego, cam, near: float = 1.0) -> np.ndarray:
     x, y, psi = ego
     d = np.asarray(pts, float).reshape(-1, 2) - (x, y)
     c, s = np.cos(psi), np.sin(psi)
-    fwd, left, up = c * d[:, 0] + s * d[:, 1] - cam["x"], -s * d[:, 0] + c * d[:, 1], np.full(len(d), -cam["z"])
+    fwd, left, up = (
+        c * d[:, 0] + s * d[:, 1] - cam["x"],
+        -s * d[:, 0] + c * d[:, 1],
+        np.full(len(d), -cam["z"]),
+    )
     sp, cp = np.sin(cam["pitch"]), np.cos(cam["pitch"])
     depth = fwd * cp - up * sp
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -70,7 +81,9 @@ def project_ground(pts, ego, cam, near: float = 1.0) -> np.ndarray:
     return uv
 
 
-def draw_path_overlay(img, tr, i: int, cam, ahead_m: float = 60.0, behind_m: float = 40.0, alpha: float = 0.4):
+def draw_path_overlay(
+    img, tr, i: int, cam, ahead_m: float = 60.0, behind_m: float = 40.0, alpha: float = 0.4
+):
     """Alpha-composite the lane ribbon (route +- LANE_HALF_WIDTH), the route centreline ahead of the ego and the driven path."""
     ego = (float(tr["x"][i]), float(tr["y"][i]), float(tr["psi"][i]))
     route = np.asarray(tr["route_xy"], float)
@@ -92,13 +105,21 @@ def draw_path_overlay(img, tr, i: int, cam, ahead_m: float = 60.0, behind_m: flo
         line = project_ground(ahead, ego, cam)
         for k in range(len(line) - 1):
             if np.isfinite(line[k : k + 2]).all():
-                d.line([tuple(p) for p in line[k : k + 2]], fill=(*_CENTRE, min(255, a + 60)), width=max(3, img.width // 300))
+                d.line(
+                    [tuple(p) for p in line[k : k + 2]],
+                    fill=(*_CENTRE, min(255, a + 60)),
+                    width=max(3, img.width // 300),
+                )
     past = np.column_stack([tr["x"][: i + 1], tr["y"][: i + 1]])[::-1]
     past = past[np.cumsum(np.r_[0, np.hypot(*np.diff(past, axis=0).T)]) <= behind_m]
     line = project_ground(past, ego, cam)
     for k in range(len(line) - 1):
         if np.isfinite(line[k : k + 2]).all():
-            d.line([tuple(p) for p in line[k : k + 2]], fill=(*_DRIVEN, min(255, a + 60)), width=max(3, img.width // 300))
+            d.line(
+                [tuple(p) for p in line[k : k + 2]],
+                fill=(*_DRIVEN, min(255, a + 60)),
+                width=max(3, img.width // 300),
+            )
     return Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
 
 
@@ -477,7 +498,9 @@ def main(argv=None) -> None:
     ap.add_argument("--view", default="chase", help="chase, bev or side (chase + BEV side by side)")
     ap.add_argument("--speed", type=float, default=1.0, help="playback speed (1.0 = real time)")
     ap.add_argument("--preview-gif", type=Path)
-    ap.add_argument("--overlay", choices=["path"], help="draw the route lane ribbon, centreline and driven path")
+    ap.add_argument(
+        "--overlay", choices=["path"], help="draw the route lane ribbon, centreline and driven path"
+    )
     ap.add_argument("--title", help="title strip text (default: scenario, seed and run directory)")
     a = ap.parse_args(argv)
     if a.bev:

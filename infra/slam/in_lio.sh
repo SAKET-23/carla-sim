@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Runs inside carla-sim-slam-lio: in_lio.sh METHOD  (bag at /bag, infra/slam at /opt/slam, results to /out)
-set -eo pipefail
+# shellcheck disable=SC1091,SC2046,SC2086  # ROS setup files exist only in the image; flag lists ($MAP, $PLAY, ...) are split on purpose
+set -euo pipefail
+set +u  # ROS setup scripts read unset variables
 source /opt/ros/humble/setup.bash
 source /ws/install/setup.bash
-M=$1; R=${RATE:-1.0}; C=/opt/slam/conf
+set -u
+M=$1; R=${RATE:-1.0}
 cpu() { awk '/usage_usec/{print $2}' /sys/fs/cgroup/cpu.stat; }
 case $M in
   fast_lio2)
