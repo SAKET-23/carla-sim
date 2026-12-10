@@ -68,3 +68,30 @@ def test_wet_curve_constant_run_off_road_is_recorded(tmp_path):
     )
     m = json.loads((next(tmp_path.iterdir()) / "metrics.json").read_text())
     assert m["infractions"]["off_road_m"] > 0
+
+
+def test_cli_refuses_heldout_seed_without_purpose(tmp_path):
+    r = run_cli("--family", "nominal", "--seed", "100100", "--ticks", "5", "--out", str(tmp_path))
+    assert r.returncode != 0 and "held out" in r.stderr
+    assert not any(tmp_path.iterdir())
+
+
+def test_cli_heldout_seed_with_purpose_is_ledgered(tmp_path):
+    ledger = tmp_path / "ledger.jsonl"
+    r = run_cli(
+        "--family",
+        "nominal",
+        "--seed",
+        "100100",
+        "--ticks",
+        "5",
+        "--out",
+        str(tmp_path / "runs"),
+        "--heldout-purpose",
+        "test",
+        "--heldout-ledger",
+        str(ledger),
+    )
+    assert r.returncode == 0, r.stderr
+    row = json.loads(ledger.read_text().splitlines()[0])
+    assert row["purpose"] == "test" and row["seed_min"] == row["seed_max"] == 100100

@@ -18,6 +18,7 @@ from hybrid_av.eval.metrics import steady_state_metrics
 from hybrid_av.eval.plots import plot_episode
 from hybrid_av.eval.recorder import Recorder, write_rig
 from hybrid_av.eval.runner import run_episode
+from hybrid_av.eval.seeds import LEDGER, HeldoutSeedError, guard_seeds
 from hybrid_av.mpc.controller import MPCConfig
 from hybrid_av.mpc.nmpc import NMPCConfig
 from hybrid_av.planning.lattice import LatticeConfig
@@ -95,7 +96,7 @@ class Measured:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--family", default="nominal", choices=get_args(get_type_hints(make_scenario)["family"]))
-    ap.add_argument("--seed", type=int, default=100000)
+    ap.add_argument("--seed", type=int, default=50000)  # a dev seed: the old default 100000 is held out
     ap.add_argument(
         "--source",
         default="constant",
@@ -170,7 +171,20 @@ def main() -> None:
     ap.add_argument(
         "--layouts", default="", help="--evidence: render these layouts after the run, e.g. L1,L5,L6"
     )
+    ap.add_argument(
+        "--heldout-purpose", help="required for seeds >= 100000 (held out); appends a ledger line"
+    )
+    ap.add_argument("--heldout-ledger", type=Path, default=LEDGER, help="held-out use ledger (JSON lines)")
     a = ap.parse_args()
+    try:
+        guard_seeds(
+            [a.seed],
+            heldout_ok=a.heldout_purpose is not None,
+            purpose=a.heldout_purpose or "",
+            ledger_path=a.heldout_ledger,
+        )
+    except HeldoutSeedError as e:
+        ap.error(f"{e} (held out: pass --heldout-purpose)")
     views = a.record_views.split(",")
     if a.record and a.backend != "carla":
         ap.error("--record needs --backend carla")
