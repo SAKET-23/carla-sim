@@ -26,6 +26,10 @@ Each preview is an animated GIF; click it for the full-quality MP4. CARLA clips 
 | Wet curve (seed 9902), NMPC: **PASSED**, driving score 100. | Planner comparison on a blocked lane (LiteSim): Hybrid A*, informed RRT*, potential fields and Frenet lattice. Potential fields **FAILED** (stuck); the other three succeed. Shown at 4x. |
 | [![slam_kitti07](media/sim/slam_kitti07.gif)](media/sim/mp4/slam_kitti07.mp4) | [![slam_carla_failed](media/sim/slam_carla_failed.gif)](media/sim/mp4/slam_carla_failed.mp4) |
 | KISS-SLAM on KITTI 07 (3-D map, route, error vs bar): **PASSED** on the pre-set drift bar (RPE 0.63 %/100 m against 1.0); ATE 0.81 m over 695 m, no ATE bar. Shown at 2x. | KISS-ICP on a CARLA Town10HD loop (327 m): **FAILED**, ATE 0.96 m against the 0.15 m plan bar. The on-screen PASSED badge uses a looser drift bar (RPE 0.51 %/100 m), not the ATE bar. |
+| [![town10hd_9902](media/sim/town10hd_9902.gif)](media/sim/mp4/town10hd_9902.mp4) | [![slam_kitti07_compare](media/sim/slam_kitti07_compare.gif)](media/sim/mp4/slam_kitti07_compare.mp4) |
+| Nominal route, Town10HD (seed 9902), trained policy + NMPC + safety layer, with the lane ribbon (blue), planned route (yellow) and driven path (magenta): **PASSED**, driving score 100. Shown at 7x. | KISS-ICP vs KISS-SLAM on KITTI 07, side by side: KISS-SLAM closes the loop at the end of the drive (ATE 0.81 m vs 0.83 m). Reported, no pass bar. |
+| [![slam_carla_compare](media/sim/slam_carla_compare.gif)](media/sim/mp4/slam_carla_compare.mp4) | |
+| KISS-ICP vs KISS-SLAM on the CARLA Town10HD loop (327 m): ATE 0.96 m and 1.02 m against the 0.15 m bar: **FAILED**. The route never revisits a place, so no loop closes. The on-screen badge uses a looser drift bar. | |
 
 ## Contents
 
