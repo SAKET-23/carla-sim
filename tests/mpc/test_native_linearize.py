@@ -1,5 +1,7 @@
 """The C linearize_horizon reproduces the Python one: A, B, c, the QP (P, q, A, l, u) built from them, and closed-loop controls."""
 
+import subprocess
+
 import numpy as np
 import pytest
 
@@ -14,7 +16,23 @@ from hybrid_av.stack import AutonomyStack
 from hybrid_av.vehicle.actuation import LongitudinalMap
 from hybrid_av.vehicle.params import VehicleParams
 
-pytestmark = pytest.mark.skipif(native.load() is None, reason="no C compiler")
+
+def _built() -> bool:
+    try:
+        native.build()  # tests may compile; the control loop never does (see test_load_never_compiles)
+    except (OSError, RuntimeError, subprocess.CalledProcessError):
+        return False
+    return native.load() is not None
+
+
+def test_load_never_compiles(tmp_path, monkeypatch):
+    monkeypatch.setattr(native, "_LIB", tmp_path / "missing.so")
+    monkeypatch.setattr(native, "_fn", False)
+    monkeypatch.setattr(native, "build", lambda: pytest.fail("load() must not compile"))
+    assert native.load() is None
+
+
+needs_lib = pytest.mark.skipif(not _built(), reason="no C compiler")
 CASES = (("nominal", 50000), ("wet_curve", 50001), ("cross_red", 50002), ("stopped_vehicle", 50003))
 
 
@@ -35,6 +53,7 @@ def _episode(family, seed, ticks, compiled, spy=None):
     return np.array(cmds)
 
 
+@needs_lib
 @pytest.mark.parametrize("family,seed", CASES)
 def test_matrices_match_on_recorded_steps(family, seed, monkeypatch):
     rec = []
@@ -67,6 +86,7 @@ def test_matrices_match_on_recorded_steps(family, seed, monkeypatch):
             np.testing.assert_allclose(np.where(both_inf, 0, g), np.where(both_inf, 0, w), rtol=0, atol=1e-9)
 
 
+@needs_lib
 @pytest.mark.parametrize("family,seed", CASES)
 def test_closed_loop_controls_match(family, seed):
     py, c = _episode(family, seed, 300, False), _episode(family, seed, 300, True)

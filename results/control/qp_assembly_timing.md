@@ -65,7 +65,7 @@ Pod column (CPU of the GPU pod, empty until run): copy the table printed by the 
 cd /workspace/carla-sim && uv sync --extra dev && make native && uv run python scripts/time_mpc_step.py --backend both --ticks 600
 ```
 
-Needs gcc (the pod image has build-essential). The library is also built on first use; `make native` makes a failure visible.
+Needs gcc (the pod image has build-essential). Build it with `make native` before running; the controller never compiles on its own (a compile inside the control loop made the first ROS ticks late), so without the library it uses the Python path.
 On this Mac the default `cc` could not link (SDK 27.2 `libSystem.tbd` rejected by the linker); the library was built with
 `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk make native`. Without a working compiler the Python path is used.
 
