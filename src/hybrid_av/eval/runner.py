@@ -14,6 +14,7 @@ from hybrid_av.eval.metrics import (
 )
 from hybrid_av.features.spec import I_CROSS_VEH_TTC, I_LEAD_TTC
 from hybrid_av.geometry import wrap_angle
+from hybrid_av.mpc.qp import DIAG_FAMILIES
 from hybrid_av.rl.expert import ActionSource
 from hybrid_av.sim.base import Scenario, Sim
 from hybrid_av.sim.litesim.lanes import LaneSet
@@ -24,6 +25,7 @@ from hybrid_av.stack import AutonomyStack
 POLICY_PERIOD = 2  # steps (10 Hz)
 _STATUS = {"solved": 0, "solved_inaccurate": 1, "fallback_shift": 2, "fallback_brake": 3}
 _SLACK_EPS = 1e-3
+DIAG_KEYS = ("iter", "hit_cap") + tuple(f"{a}_{f}" for a in ("act", "dual") for f in DIAG_FAMILIES)
 INFRACTION_KEYS = (
     "collision_pedestrian",
     "collision_vehicle",
@@ -162,6 +164,9 @@ def run_episode(
             "policy_step": is_policy,
             **_nearest_object(obs, _DIAG_RANGE),
         }  # fmt: skip
+        if getattr(stack.mpc, "diagnostics", False):  # off by default: the trace keeps its columns
+            d = out.mpc.diag or {}
+            row.update({f"mpc_{k}": d.get(k, 0) for k in DIAG_KEYS}, fb_level=out.level, aeb=out.aeb)
         obs, info = sim.step(cmd)
         collision = info.collision != "none"
         events = {
