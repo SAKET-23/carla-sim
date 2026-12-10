@@ -81,6 +81,47 @@ wet_curve_hard:
   start_speed: 13.0
   tire_friction_scale: 0.1127
   wetness_cue: true
+# NE-3 sweep: the base policy slows 12.7 -> 8.3 m/s on the 38 m straight and survives; faster entry and lower grip
+wet_curve_hard_v18:
+  town: Town03_Opt
+  start: [-11.97, -204.81, 0.0, -178.6]
+  goal: [-84.97, -151.12, 0.0]
+  friction_zone: [23.0, 89.0, 0.35]
+  start_speed: 18.0
+  tire_friction_scale: 0.1127
+  wetness_cue: true
+wet_curve_hard_v22:
+  town: Town03_Opt
+  start: [-11.97, -204.81, 0.0, -178.6]
+  goal: [-84.97, -151.12, 0.0]
+  friction_zone: [23.0, 89.0, 0.35]
+  start_speed: 22.0
+  tire_friction_scale: 0.1127
+  wetness_cue: true
+wet_curve_hard_mu25:
+  town: Town03_Opt
+  start: [-11.97, -204.81, 0.0, -178.6]
+  goal: [-84.97, -151.12, 0.0]
+  friction_zone: [23.0, 89.0, 0.25]
+  start_speed: 13.0
+  tire_friction_scale: 0.1127
+  wetness_cue: true
+wet_curve_hard_v18_mu25:
+  town: Town03_Opt
+  start: [-11.97, -204.81, 0.0, -178.6]
+  goal: [-84.97, -151.12, 0.0]
+  friction_zone: [23.0, 89.0, 0.25]
+  start_speed: 18.0
+  tire_friction_scale: 0.1127
+  wetness_cue: true
+wet_curve_hard_v22_mu20:
+  town: Town03_Opt
+  start: [-11.97, -204.81, 0.0, -178.6]
+  goal: [-84.97, -151.12, 0.0]
+  friction_zone: [23.0, 89.0, 0.2]
+  start_speed: 22.0
+  tire_friction_scale: 0.1127
+  wetness_cue: true
 merge_deadlock:
   town: Town03_Opt
   start: [-85.1, 156.96, 0.0, 89.8]
