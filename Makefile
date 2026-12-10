@@ -1,4 +1,4 @@
-.PHONY: test lint ros-test litesim-bench report readme repro-check carla-bench showcase
+.PHONY: test lint ros-test litesim-bench report repro-check carla-bench showcase
 CARLA_NEEDED = @test -n "$$CARLA_ROOT" || { echo "needs a CARLA server on the pod: set CARLA_ROOT"; exit 1; }
 
 test:
@@ -11,8 +11,6 @@ litesim-bench:
 	uv run python scripts/run_final_bench.py --backend litesim --matrix configs/eval/final_matrix.yaml --out results/final/litesim --workers $$(sysctl -n hw.ncpu 2>/dev/null || nproc) --final
 report:
 	uv run python scripts/make_final_report.py --litesim results/final/litesim --carla results/final/carla --out results/final/report
-readme:
-	uv run python scripts/render_readme_results.py
 repro-check:
 	uv run python scripts/check_repro.py all
 carla-bench:
