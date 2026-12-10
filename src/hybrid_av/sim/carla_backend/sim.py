@@ -344,7 +344,10 @@ class CarlaSim:
         self._s = s = proj.s
         self._director.tick(t, s, state)
         front = s + self._front
-        objects = tuple(self._object(actor) for actor in self._director.actors if self._is_traffic(actor))
+        sid = {a.id: i for i, a in self._director._spawned.items()}  # scenario id (cones included): pass rules and metrics key on it
+        objects = tuple(
+            self._object(actor, sid.get(actor.id)) for actor in self._director.actors if actor.id in sid or self._is_traffic(actor)
+        )
 
         d = route.sample([s])
         light, d_line = LibLight.NONE, _INF
@@ -398,11 +401,11 @@ class CarlaSim:
         return actor is not self.ego and actor.type_id.startswith(("vehicle.", "walker."))
 
     @staticmethod
-    def _object(actor):
+    def _object(actor, object_id=None):
         box = actor.bounding_box
         wheels = int(actor.attributes.get("number_of_wheels", 4))
         return convert.object_from_actor(
-            actor.id,
+            actor.id if object_id is None else object_id,
             actor.type_id,
             actor.get_transform(),
             box.extent,
