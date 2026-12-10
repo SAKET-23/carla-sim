@@ -8,6 +8,7 @@ from hybrid_av.config import load_dataclass
 from hybrid_av.mpc import nmpc
 from hybrid_av.mpc.controller import Reference
 from hybrid_av.mpc.nmpc import BicycleNMPC, NMPCConfig, to_legacy
+from hybrid_av.mpc.qp import DIAG_FAMILIES
 from hybrid_av.scenarios import make_scenario
 from hybrid_av.types import EgoState
 from hybrid_av.vehicle.params import TyreParams, VehicleParams
@@ -140,3 +141,34 @@ def test_nmpc_closed_loop_circle_matches_ipopt_within_0p1m(acados_nmpc):
     i = run(BicycleNMPC(P, T, CFG, backend="ipopt"))
     assert "fallback_brake" not in list(a["status"])
     assert np.max(np.hypot(a["x"][:, 3] - i["x"][:, 3], a["x"][:, 4] - i["x"][:, 4])) < 0.1
+
+
+_DIAG_KEYS = {"iter", "hit_cap", *(f"{a}_{f}" for a in ("act", "dual") for f in DIAG_FAMILIES)}
+
+
+def _diag_run(m: BicycleNMPC, diagnostics: bool, v_ref: float, vx: float, ticks: int = 8):
+    m.diagnostics = diagnostics
+    _fresh(m)
+    x, out = EgoState(0.0, 0.0, 0.0, 0.0, vx, 0.0, 0.0), []
+    for _ in range(ticks):
+        out.append(m.solve(x, straight_reference(x, v_ref, CFG.N), mu=1.0))
+    m.diagnostics = False
+    return out
+
+
+def test_diagnostics_do_not_change_the_solution(acados_nmpc):
+    off = _diag_run(acados_nmpc, False, 15.0, 2.0)
+    on = _diag_run(acados_nmpc, True, 15.0, 2.0)
+    assert all(r.diag is None for r in off)
+    for a, b in zip(off, on, strict=True):
+        assert (a.control, a.status) == (b.control, b.status)
+        assert np.array_equal(a.predicted, b.predicted)
+
+
+def test_diagnostics_report_a_binding_ax_bound(acados_nmpc):
+    out = _diag_run(acados_nmpc, True, 15.0, 2.0)  # far below v_ref: the ax_max bound binds
+    assert set(out[-1].diag) == _DIAG_KEYS
+    assert out[0].diag["iter"] > 0
+    assert max(r.diag["act_ax"] for r in out) >= 1 and max(r.diag["dual_ax"] for r in out) >= 1
+    idle = _diag_run(acados_nmpc, True, 10.0, 10.0)  # on the reference: nothing binds
+    assert sum(r.diag["act_steer"] + r.diag["act_fric"] + r.diag["act_obs"] for r in idle) == 0

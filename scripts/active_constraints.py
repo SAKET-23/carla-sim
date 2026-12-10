@@ -1,4 +1,6 @@
-"""How often are the LTV-MPC constraints active? LiteSim, shipped base policy, dev seeds; writes results/control/active_constraints.{json,png}."""
+"""How often are the MPC constraints active? LiteSim, shipped base policy, dev seeds; writes results/control/active_constraints[_nmpc].{json,png}.
+
+--controller nmpc needs acados (Linux box or container); the default ltv runs anywhere."""
 
 import argparse
 import json
@@ -39,12 +41,14 @@ COLS += tuple(f"mpc_{a}_{f}" for a in ("act", "dual") for f in DIAG_FAMILIES)
 
 
 def _one(task):
-    family, seed, policy = task
+    family, seed, policy, controller, save_traces = task
     p, lm = VehicleParams(), LongitudinalMap()
-    stack = AutonomyStack(p, lm, MPCConfig(), ReferenceConfig(), safety=True)
+    stack = AutonomyStack(p, lm, MPCConfig(), ReferenceConfig(), safety=True, controller=controller)
     stack.mpc.diagnostics = True
     src = TorchPolicySource(load_policy(Path(policy))[0])
     r = run_episode(LiteSim(p, lm), make_scenario(family, seed, None), stack, src)
+    if save_traces:
+        np.savez(Path(save_traces) / f"{family}_{seed}.npz", **r.trace)
     return family, seed, {c: r.trace[c] for c in COLS}, r.route_completion
 
 
@@ -76,20 +80,34 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--policy", default="results/litesim/heldout/policies/base_policy.pt")
     ap.add_argument("--seeds", type=int, nargs=2, default=(50000, 50020), help="first, last+1")
-    ap.add_argument("--out", type=Path, default=Path("results/control/active_constraints"))
+    ap.add_argument("--controller", choices=("ltv", "nmpc"), default="ltv")
+    ap.add_argument("--out", type=Path, help="default results/control/active_constraints[_nmpc]")
+    ap.add_argument(
+        "--save-traces", type=Path, help="also write each episode's full trace (for make_video.py --litesim)"
+    )
     ap.add_argument("--workers", type=int, default=8)
     a = ap.parse_args()
+    a.out = a.out or Path("results/control/active_constraints" + ("_nmpc" if a.controller == "nmpc" else ""))
     seeds = range(*a.seeds)
     guard_seeds(seeds, heldout_ok=False)
-    tasks = [(f, s, a.policy) for f in FAMILIES for s in seeds]
+    if a.save_traces:
+        a.save_traces.mkdir(parents=True, exist_ok=True)
+    tasks = [(f, s, a.policy, a.controller, a.save_traces) for f in FAMILIES for s in seeds]
     with ProcessPoolExecutor(a.workers) as ex:
         res = list(ex.map(_one, tasks))
-    cfg = MPCConfig()
-    out = {"policy": a.policy, "seeds": list(a.seeds), "max_iter": cfg.max_iter, "scenarios": {}}
+    # NMPC: RTI does one QP per tick, so "at cap" is never true; max_iter is HPIPM's own limit, not set here
+    max_iter = MPCConfig().max_iter if a.controller == "ltv" else 10**9
+    out = {
+        "controller": a.controller,
+        "policy": a.policy,
+        "seeds": list(a.seeds),
+        "max_iter": max_iter,
+        "scenarios": {},
+    }
     for f in FAMILIES:
         rows = [r for r in res if r[0] == f]
         cols = {c: np.concatenate([r[2][c] for r in rows]) for c in COLS}
-        out["scenarios"][f] = {**summarise(cols, cfg.max_iter), "episodes": len(rows),
+        out["scenarios"][f] = {**summarise(cols, max_iter), "episodes": len(rows),
                                "completed": int(sum(r[3] >= 1.0 for r in rows))}  # fmt: skip
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.with_suffix(".json").write_text(json.dumps(out, indent=1))
@@ -101,7 +119,7 @@ def main() -> None:
         )
     ax.set_xticks(np.arange(len(FAMILIES)) + 3 * w, FAMILIES, rotation=20)
     ax.set_ylabel("% of MPC steps with >= 1 active row")
-    ax.set_title("LTV-MPC active constraints by family (LiteSim, dev seeds)")
+    ax.set_title(f"{a.controller.upper()} active constraints by family (LiteSim, dev seeds)")
     ax.legend(ncol=4, fontsize=8)
     fig.tight_layout()
     fig.savefig(a.out.with_suffix(".png"), dpi=130)

@@ -17,6 +17,7 @@ from hybrid_av.mpc.cbf import cbf_rows
 from hybrid_av.mpc.constraints import G, select_specs, spec_rows, specs_from_reference
 from hybrid_av.mpc.controller import BicycleMPC, MPCConfig, MPCResult, Reference, _yield_unavoidable
 from hybrid_av.mpc.corridor import resample_predictions
+from hybrid_av.mpc.qp import ACTIVE_TOL, ACTIVE_Y_TOL, DIAG_FAMILIES
 from hybrid_av.safety.fallback import FallbackConfig, _pursuit
 from hybrid_av.types import ConstraintSpec, Control, Corridor, EgoState, ObjectState, PredictedObject
 from hybrid_av.vehicle.dynamics import TAU_KIN, V_BLEND_LO, V_FLOOR_EPS, V_KIN_SWITCH, rk4_step
@@ -125,6 +126,10 @@ _NO_ROW = np.array([0.0, 0.0, 1.0])  # neutral row 0 x <= 1
 _BIG = 1e6  # lower bound of the one-sided soft rows
 _V_FREE = 1e3  # m/s, terminal speed bound when no yield row is active
 _OK = {"Solve_Succeeded": "solved", "Solved_To_Acceptable_Level": "solved_inaccurate"}
+
+
+def _near(v: float, lb: float, ub: float) -> bool:
+    return min(abs(v - lb), abs(v - ub)) <= ACTIVE_TOL
 
 
 def _dts(cfg: NMPCConfig) -> np.ndarray:
@@ -377,6 +382,10 @@ class BicycleNMPC:
             spec_prob_min=cfg.spec_prob_min,
         )
         self.osqp_times = (0.0, 0.0)  # (preparation, feedback) s of the last acados tick, read by bench_mpc
+        self.diagnostics = (
+            False  # on (acados): MPCResult.diag holds HPIPM iterations and active rows per family
+        )
+        self._iter, self._diag = 0, None
         self.reset()
 
     def reset(self) -> None:
@@ -443,6 +452,7 @@ class BicycleNMPC:
         st = 0
         for _ in range(c.init_iters):
             st = s.solve()
+            self._count_iter()
             if st != 0:
                 break
         s.options_set("globalization_fixed_step_length", 1.0)
@@ -479,6 +489,60 @@ class BicycleNMPC:
             rows[n - 1], fric[n - 1] = su[:J2], su[-1] if n == c.N else su[J2]
         return {"rows": rows, "friction": fric, "terminal": float(su[J2])}
 
+    def _count_iter(self) -> None:
+        if self.diagnostics:
+            self._iter += int(
+                np.sum(self._solver.get_stats("qp_iter"))
+            )  # RTI: one QP; the cold start sums its SQP steps
+
+    def _active_rows(self, mu: float, X: np.ndarray, U: np.ndarray, ok: bool) -> dict[str, int]:
+        """Active rows per family over nodes 1..N: primal |value - bound| <= ACTIVE_TOL, dual |lam| > ACTIVE_Y_TOL.
+        Families: steer = delta bound, ax = ax bound, rate = ddelta bound, fric = ellipse row, obs = object rows,
+        other = jerk bound, corridor rows, terminal speed row. Slack bounds and the node-0 x0 equalities are not counted.
+        shortcut: the CBF rows (cbf='substitution') are not counted, upgrade when a CBF run needs them."""
+        c, J2 = self.cfg, self.cfg.J + 2
+        act, dual = dict.fromkeys(DIAG_FAMILIES, 0), dict.fromkeys(DIAG_FAMILIES, 0)
+        if ok:
+            rows, vcap, cap = self._ctx
+            nh = 1 + c.J * (c.cbf == "substitution")
+            for n in range(1, c.N + 1):
+                last = n == c.N
+                nb, ng, nhn = 2 * (not last) + 2, J2 + last, 1 if last else nh
+                lam = np.abs(np.asarray(self._solver.get(n, "lam")).ravel())
+                lo, up = lam[: nb + ng + nhn], lam[nb + ng + nhn : 2 * (nb + ng + nhn)]
+                d = lo + up  # per row: lower plus upper multiplier
+                o = 0 if last else 2  # u bounds first (not at N), then x bounds, g rows, h rows
+                x, u, tol = X[n], U[n] if not last else None, ACTIVE_TOL
+                fam = {  # family -> (primal active, dual active)
+                    "steer": (_near(x[6], -cap[n - 1], cap[n - 1]), d[o] > ACTIVE_Y_TOL),
+                    "ax": (_near(x[7], c.ax_min, c.ax_max), d[o + 1] > ACTIVE_Y_TOL),
+                }  # fmt: skip
+                if not last:
+                    fam["rate"] = (
+                        _near(u[0], -c.ddelta_max / c.dt, c.ddelta_max / c.dt),
+                        d[0] > ACTIVE_Y_TOL,
+                    )
+                a, b, cc = rows[n - 1, :, 0], rows[n - 1, :, 1], rows[n - 1, :, 2]
+                val = a * x[0] + b * x[1] - cc  # a X + b Y <= c; the neutral row sits at -1
+                ig = o + 2
+                obs_p, obs_d = val[: c.J] >= -tol, d[ig : ig + c.J] > ACTIVE_Y_TOL
+                oth_p, oth_d = val[c.J :] >= -tol, d[ig + c.J : ig + J2] > ACTIVE_Y_TOL
+                ell = float(_ellipse(c, self.model, x, mu, c.c_x, c.c_y))
+                fric = (ell >= c.friction_margin**2 - tol, d[ig + ng : ig + ng + 1] > ACTIVE_Y_TOL)
+                p_oth = [x[3] - vcap >= -tol] if last and vcap < _V_FREE else []
+                d_oth = [d[ig + J2] > ACTIVE_Y_TOL] if last else []
+                if not last:  # jerk bound
+                    p_oth.append(_near(u[1], -c.jerk_max, c.jerk_max))
+                    d_oth.append(d[1] > ACTIVE_Y_TOL)
+                for k, (p, q) in {**fam, "fric": fric}.items():
+                    act[k] += int(np.any(p))
+                    dual[k] += int(np.any(q))
+                act["obs"] += int(obs_p.sum())
+                dual["obs"] += int(obs_d.sum())
+                act["other"] += int(oth_p.sum()) + int(sum(p_oth))
+                dual["other"] += int(oth_d.sum()) + int(sum(d_oth))
+        return {**{f"act_{f}": v for f, v in act.items()}, **{f"dual_{f}": v for f, v in dual.items()}}
+
     def _read(self) -> np.ndarray:
         return np.array([self._solver.get(k, "x") for k in range(self.cfg.N + 1)])
 
@@ -494,6 +558,7 @@ class BicycleNMPC:
             or abs(x0[2] - X[1, 2]) > c.reinit_jump
         )
         self.osqp_times = (0.0, 0.0)
+        self._iter = 0
         if X is None or self._reinit or jump:
             t = time.perf_counter()
             X, U, st = self._cold(x0, ref, mu)
@@ -511,6 +576,7 @@ class BicycleNMPC:
             s.set(0, "lbx", x0), s.set(0, "ubx", x0)
             s.options_set("rti_phase", 0)
             st = s.solve()
+            self._count_iter()
             fb = time.perf_counter() - t
             X, U = self._read(), np.array([s.get(k, "u") for k in range(c.N)])
         else:
@@ -518,12 +584,15 @@ class BicycleNMPC:
             s.set(0, "lbx", x0), s.set(0, "ubx", x0)
             s.options_set("rti_phase", 2)  # the preparation phase ran after the previous command
             st = s.solve()
+            self._count_iter()
             fb = time.perf_counter() - t
             X, U = self._read(), np.array([s.get(k, "u") for k in range(c.N)])
         ok = st == 0 and np.isfinite(X).all() and np.isfinite(U).all()
         self._reinit = not ok
         self._dirty = active
         self._slack = self._read_slack() if ok else self._no_slack()
+        if self.diagnostics:  # read before the preparation solve below overwrites the multipliers
+            self._diag = {"iter": self._iter, "hit_cap": 0, **self._active_rows(mu, X, U, ok)}
         if (
             ok and not active
         ):  # shift the solution one node and linearise it now; the next tick only needs the feedback phase
@@ -618,6 +687,7 @@ class BicycleNMPC:
         if lock_steer:  # hold delta near zero, unwinding at the slew limit (as the LTV)
             cap = np.maximum(_LOCK_DELTA, abs(self._u_applied[0]) - c.ddelta_max * (np.arange(N) + 1))
         self._ctx, self.last_rows = (np.concatenate([H, rows_c], axis=1), v_cap, cap), H
+        self._diag = None
         X, U, status = (self._ipopt if self._solver is None else self._acados)(x0, ref, mu)
         so = sc = sf = 0.0
         self._brake_next = False
@@ -651,4 +721,7 @@ class BicycleNMPC:
                 self._X, status = None, "fallback_brake"
                 control, X1 = Control(delta=float(self._u_applied[0]), ax=c.ax_min), np.tile(x0, (N + 1, 1))
         self._u_applied = np.array([control.delta, control.ax])
-        return MPCResult(control, status, time.perf_counter() - t0, to_legacy(X1).copy(), sf, so, 0.0, sc)
+        diag = self._diag if self.diagnostics and self._solver is not None else None
+        return MPCResult(
+            control, status, time.perf_counter() - t0, to_legacy(X1).copy(), sf, so, 0.0, sc, diag
+        )
