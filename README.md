@@ -10,6 +10,23 @@
 
 Everything runs in two simulators: **LiteSim**, a small 2-D simulator written for this project that tests decision logic on a laptop CPU, and **CARLA 0.9.16** on a rented GPU through ROS 2 Humble. Each result is labelled **PASSED** (met a bar set before the run), **FAILED** (missed it) or **THEORETICAL FAILURE** (the setup could not measure the claim). Failures are kept and listed, not hidden.
 
+## Simulations
+
+Each preview is an animated GIF; click it for the full-quality MP4. CARLA clips show a chase camera (left) and a top-down view (right) with the route lane, centreline and driven path. Failures are included.
+
+| | |
+|---|---|
+| [![nominal_town10hd](media/sim/nominal_town10hd.gif)](media/sim/mp4/nominal_town10hd.mp4) | [![cut_in](media/sim/cut_in.gif)](media/sim/mp4/cut_in.mp4) |
+| Nominal route, Town10HD (seed 9903), trained policy + NMPC + safety layer: **PASSED**, driving score 100, cross-track RMSE 0.12 m. Shown at 7x. | Cut-in scenario (seed 9903), NMPC: **PASSED**, driving score 100, min time-to-collision 9.3 s. Shown at 4x. |
+| [![lead_hard_brake](media/sim/lead_hard_brake.gif)](media/sim/mp4/lead_hard_brake.mp4) | [![cross_red_failed](media/sim/cross_red_failed.gif)](media/sim/mp4/cross_red_failed.mp4) |
+| Lead vehicle brakes hard (seed 9903), NMPC: **PASSED**, driving score 100, min time-to-collision 1.8 s. Shown at 4x. | Crossing at a red light (seed 9903), NMPC: **FAILED**, driving score 6.3; the car waits and the 40 s run times out (route completion 9 %). Shown at 3x. |
+| [![merge_fixed](media/sim/merge_fixed.gif)](media/sim/mp4/merge_fixed.mp4) | [![merge_collision_failed](media/sim/merge_collision_failed.gif)](media/sim/mp4/merge_collision_failed.mp4) |
+| Busy-junction merge after the junction fix (seed 9903): **PASSED**, driving score 100. | Same merge before the junction fix (seed 9902): **FAILED**, collision at the junction. |
+| [![wet_curve](media/sim/wet_curve.gif)](media/sim/mp4/wet_curve.mp4) | [![planners](media/sim/planners.gif)](media/sim/mp4/planners.mp4) |
+| Wet curve (seed 9902), NMPC: **PASSED**, driving score 100. | Planner comparison on a blocked lane (LiteSim): Hybrid A*, informed RRT*, potential fields and Frenet lattice. Potential fields **FAILED** (stuck); the other three succeed. Shown at 4x. |
+| [![slam_kitti07](media/sim/slam_kitti07.gif)](media/sim/mp4/slam_kitti07.mp4) | [![slam_carla_failed](media/sim/slam_carla_failed.gif)](media/sim/mp4/slam_carla_failed.mp4) |
+| KISS-SLAM on KITTI 07 (3-D map, route, error vs bar): **PASSED** on the pre-set drift bar (RPE 0.63 %/100 m against 1.0); ATE 0.81 m over 695 m, no ATE bar. Shown at 2x. | KISS-ICP on a CARLA Town10HD loop (327 m): **FAILED**, ATE 0.96 m against the 0.15 m plan bar. The on-screen PASSED badge uses a looser drift bar (RPE 0.51 %/100 m), not the ATE bar. |
+
 ## Contents
 
 1. [Results at a glance](#1-results-at-a-glance)
@@ -218,7 +235,7 @@ Evidence: [`results/control/README.md`](results/control/README.md), [`results/li
 
 ## 4. Videos
 
-Every run records a video, failures included. Click a preview for the MP4.
+Every run records a video, failures included. Click a preview for the MP4. More recent clips are in [Simulations](#simulations) above; this section keeps the earlier evidence packs and LiteSim videos.
 
 **CARLA evidence pack** (Town10HD, expert + MPC + safety: route 99.7 %, 0 infractions, cross-track RMSE 0.10 m). Synchronised panes with live metrics:
 
