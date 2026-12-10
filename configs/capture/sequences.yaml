@@ -41,7 +41,7 @@ sequences:
     seed: 2
     weather: ClearNoon
     bg: {"vehicles": 0, "walkers": 0}
-    route: null
+    route: {"town": "Town04_Opt", "start": [-390.32, 16.23, 0.28, 179.63], "goal": [-494.25, 240.91, 0.28]}
     max_ticks: 4000
     planning: false
     topics: ["/clock", "/tf", "/tf_static", "/carla/ground_truth/objects", "/carla/ego/ground_truth/odom", "/carla/ego/command", "/carla/ego/route", "/carla/ego/traffic_context", "/safety/health", "/autonomy/*", "/carla/ego/camera/front/image", "/carla/ego/camera/front/camera_info", "/carla/ego/lidar/points", "/carla/ego/imu", "/carla/ego/wheel_odom", "/carla/ego/gnss"]

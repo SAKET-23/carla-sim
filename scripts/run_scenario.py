@@ -163,6 +163,11 @@ def main() -> None:
         "--safety", action="store_true", help="stack with the fallback chain and AEB (records the supervisor)"
     )
     ap.add_argument(
+        "--junction-gap",
+        action="store_true",
+        help="junction go/no-go as in run_x7_matrix.py: junction_yield, occlusion_cap, gap_accept_a 1.45, creep_linearize",
+    )
+    ap.add_argument(
         "--layouts", default="", help="--evidence: render these layouts after the run, e.g. L1,L5,L6"
     )
     a = ap.parse_args()
@@ -223,8 +228,22 @@ def main() -> None:
         rec = EvidenceRecorder(a.evidence, sim, sim.dt, a.record_every, specs, a.safety)
     try:
         nmpc = load_dataclass(NMPCConfig, _ROOT / "configs/mpc/nmpc.yaml") if a.controller == "nmpc" else None
+        gap = (
+            {"junction_yield": True, "occlusion_cap": True, "gap_accept_a": 1.45} if a.junction_gap else {}
+        )  # as run_x7_matrix.py
+        if a.junction_gap:
+            mpc = dataclasses.replace(mpc, creep_linearize=True)
         stack = AutonomyStack(
-            params, lm, mpc, ref, a.planner, lattice, controller=a.controller, safety=a.safety, nmpc_cfg=nmpc
+            params,
+            lm,
+            mpc,
+            ref,
+            a.planner,
+            lattice,
+            controller=a.controller,
+            safety=a.safety,
+            nmpc_cfg=nmpc,
+            **gap,
         )
         res = run_episode(sim, sc, stack, source, on_tick=rec.on_tick if rec else None)
         route = sim.route()
@@ -252,6 +271,8 @@ def main() -> None:
                 "policy_hash": phash,
                 "planner": a.planner,
                 "controller": a.controller,
+                "safety": a.safety,
+                "junction_gap": a.junction_gap,
             },
         },
         root=a.out,

@@ -112,3 +112,14 @@ def test_unknown_blueprint_falls_back(fake_carla, monkeypatch):
         spawned = director.spawn(EGO)
     assert spawned and all(s.type_id.startswith("static.prop.") for s in spawned)
     assert all(s.type_id != "static.prop.constructioncone" for s in spawned)
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+def test_observed_object_ids_are_scenario_ids(fake_carla, family):
+    """Pass rules and metrics read act<scenario id>_x; CARLA's own actor ids must not leak into Observation.objects."""
+    scn = make_scenario(family, 3)
+    sim = _sim()
+    sim.reset(straight_nominal(actors=scn.actors, junction_s=scn.junction_s))
+    ids = {o.id for o in sim.step(ActuatorCommand(0, 0, 0))[0].objects}
+    wanted = {a.id for a in scn.actors if a.kind not in ("cross_stream", "oncoming_stream")}
+    assert wanted - set(sim._director.skipped) <= ids

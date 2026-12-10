@@ -19,6 +19,7 @@ from hybrid_av.sim.carla_backend.scenario_setup import (
     ActorDirector,
     FrictionController,
     chord_s,
+    junction_entries,
     route_from_waypoints,
     route_lights,
     snap_start,
@@ -157,7 +158,7 @@ class CarlaSim:
             np.radians([wp.transform.rotation.pitch for wp in wps])
         )  # CARLA reports 0..360, flat = ~360
         entry = [i for i, wp in enumerate(wps) if wp.is_junction and (i == 0 or not wps[i - 1].is_junction)]
-        self._junctions = [float(self._wp_s[i]) for i in entry]
+        self._junctions = junction_entries(sc.junction_s, [wp.is_junction for wp in wps], self._wp_s)
         # exit = first non-junction waypoint after the run (the route end if it ends inside one)
         self._junction_intervals = []
         for i in entry:
@@ -343,7 +344,10 @@ class CarlaSim:
         self._s = s = proj.s
         self._director.tick(t, s, state)
         front = s + self._front
-        objects = tuple(self._object(actor) for actor in self._director.actors if self._is_traffic(actor))
+        sid = {a.id: i for i, a in self._director._spawned.items()}  # scenario id (cones included): pass rules and metrics key on it
+        objects = tuple(
+            self._object(actor, sid.get(actor.id)) for actor in self._director.actors if actor.id in sid or self._is_traffic(actor)
+        )
 
         d = route.sample([s])
         light, d_line = LibLight.NONE, _INF
@@ -397,11 +401,11 @@ class CarlaSim:
         return actor is not self.ego and actor.type_id.startswith(("vehicle.", "walker."))
 
     @staticmethod
-    def _object(actor):
+    def _object(actor, object_id=None):
         box = actor.bounding_box
         wheels = int(actor.attributes.get("number_of_wheels", 4))
         return convert.object_from_actor(
-            actor.id,
+            actor.id if object_id is None else object_id,
             actor.type_id,
             actor.get_transform(),
             box.extent,

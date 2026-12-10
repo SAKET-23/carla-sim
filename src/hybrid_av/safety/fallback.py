@@ -228,6 +228,10 @@ class FallbackSelector:
             u = self._l2(ego, traj, mu_hat)
         else:
             u = _stop(ego, route, self.last, mu_hat, c, self.params)
+        if (
+            level >= 2 and ok and result.control.ax < u.ax
+        ):  # a held fallback never brakes weaker than a solved MPC
+            u = Control(u.delta, result.control.ax)
         self.last = u
         return level, u
 
