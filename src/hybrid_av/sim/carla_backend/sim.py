@@ -41,6 +41,7 @@ from hybrid_av.sim.litesim.rules import (
     route_completed,
     surface_roughness,
     timeout,
+    wetness,
 )
 from hybrid_av.types import ActuatorCommand, Observation, TrafficContext
 from hybrid_av.types import TrafficLightState as LibLight
@@ -195,7 +196,12 @@ class CarlaSim:
             phys
         )  # speed-dependent steering reduction, see control_to_actuator
         self.steer_params = {"max_steer_wheel": self.max_steer, "steer_curve_v": v, "steer_curve_k": k}
-        self._fric = FrictionController(ego, sc.friction_zones, cfg.tire_friction_scale)
+        self._wetness_cue = bool(
+            rc.get("wetness_cue")
+        )  # LiteSim's scenario-set cue; default None (camera, X-phase)
+        self._fric = FrictionController(
+            ego, sc.friction_zones, cfg.tire_friction_scale or rc.get("tire_friction_scale")
+        )
         wet = bool(sc.friction_zones)  # visual only, nothing depends on it
         self.world.set_weather(
             weather_params(cfg.weather)
@@ -371,7 +377,9 @@ class CarlaSim:
             float(np.interp(s, self._wp_s, self._pitch)),  # ECC-04: nose-up pitch = uphill, sign unverified
             surface_roughness(sc, s),
         )  # fmt: skip
-        obs = Observation(state, objects, ctx, self._mu_at(s), "ground_truth")
+        obs = Observation(
+            state, objects, ctx, self._mu_at(s), "ground_truth", wetness(sc, s) if self._wetness_cue else None
+        )
         if not stepped:
             return obs, None  # type: ignore[return-value]
 

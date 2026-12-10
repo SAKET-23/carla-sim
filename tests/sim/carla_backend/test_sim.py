@@ -355,3 +355,21 @@ def test_road_grade_wraps_carla_pitch_to_signed_angle(fake_carla):
     for wp, _ in trace:
         wp.transform.rotation = carla.Rotation(pitch=360.0 - 5.7296)
     assert sim.reset(straight_nominal()).context.road_grade == pytest.approx(-0.1, abs=1e-3)
+
+
+def test_route_wet_cue_and_tire_scale_are_opt_in(fake_carla):
+    zone = (FrictionZone(20.0, 40.0, 0.35),)
+    sim = _sim()  # default: no wetness cue (None)
+    sim.reset(straight_nominal(friction_zones=zone))
+    _move(fake_carla, 25.0)
+    assert sim.step(IDLE)[0].wetness is None
+    sim.close()
+    rc = {**straight_nominal().carla_route, "wetness_cue": True, "tire_friction_scale": 0.1127}
+    sim = _sim()
+    sim.reset(straight_nominal(friction_zones=zone, carla_route=rc))
+    _move(fake_carla, 25.0)
+    assert sim.step(IDLE)[0].wetness == 1.0
+    sim.step(IDLE)
+    assert all(
+        w.tire_friction == pytest.approx(3.5 * 0.1127) for w in fake_carla.ego.get_physics_control().wheels
+    )
