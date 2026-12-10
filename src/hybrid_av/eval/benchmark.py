@@ -106,7 +106,11 @@ def _episode(source, family, seed, overrides, port):
             )
         )  # fmt: skip
     try:
-        res = run_episode(sim, sc, AutonomyStack(params, lm, MPCConfig(), ref), source)
+        stack = AutonomyStack(params, lm, MPCConfig(), ref)
+        stack.mpc.diagnostics = bool(
+            os.environ.get("HYBRID_MPC_DIAG")
+        )  # adds the mpc_act_* / mpc_iter trace columns
+        res = run_episode(sim, sc, stack, source)
         return res, sim.route().length
     finally:
         sim.close()

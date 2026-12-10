@@ -151,3 +151,17 @@ def test_cold_start_far_from_path_solves():
     e = _ego(vx=10.5037, y=1.8757, psi=0.4290)
     out = m.solve(e, straight_reference(e, 4.4423), 1.0)
     assert out.status in ("solved", "solved_inaccurate")
+
+
+def test_diagnostics_do_not_change_the_solution_and_count_active_rows():
+    e = _ego()
+    on, off = BicycleMPC(P, CFG), BicycleMPC(P, CFG)
+    on.diagnostics = True
+    for brake in (False, True):
+        a = on.solve(e, straight_reference(e, 10.0), mu=1.0, brake_request=brake)
+        b = off.solve(e, straight_reference(e, 10.0), mu=1.0, brake_request=brake)
+        assert a.control == b.control and np.array_equal(a.predicted, b.predicted) and b.diag is None
+    assert (
+        a.diag["iter"] >= 25 and a.diag["act_ax"] > 0 and a.diag["dual_ax"] > 0
+    )  # full braking sits on the ax bound
+    assert a.diag["act_obs"] == 0 and a.diag["act_other"] == 0

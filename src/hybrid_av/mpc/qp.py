@@ -14,6 +14,9 @@ if TYPE_CHECKING:
     from hybrid_av.vehicle.params import VehicleParams
 
 NX, NU = 6, 2
+ACTIVE_TOL = 1e-3  # row value within this of its bound counts as active (OSQP eps_abs = eps_rel = 1e-4)
+ACTIVE_Y_TOL = 1e-4  # |dual| above this counts as active
+DIAG_FAMILIES = ("steer", "ax", "rate", "fric", "obs", "other")
 
 
 class QPBuilder:
@@ -55,6 +58,30 @@ class QPBuilder:
         out = y.copy()
         for r0, w, n in blocks:
             out[r0 : r0 + w * (n - 1)] = y[r0 + w : r0 + w * n]
+        return out
+
+    def active_rows(self, Acon, z, l, u, y, tol=ACTIVE_TOL, y_tol=ACTIVE_Y_TOL):
+        """Rows at a bound (|A z - bound| <= tol) and rows with a nonzero dual (|y| > y_tol), counted per family.
+        Dynamics equalities and the slack >= 0 rows are not counted; the steer/accel rows include the lock-steer cap."""
+        N, J = self.cfg.N, self.cfg.max_obstacles
+        az = Acon @ z
+        at = np.minimum(np.abs(az - l), np.abs(az - u)) <= tol
+        at &= np.isfinite(l) | np.isfinite(u)
+        nz = np.abs(y) > y_tol
+        r = NX + NX * N
+        fam = {
+            "steer": r + np.arange(0, 2 * N, 2),
+            "ax": r + np.arange(1, 2 * N, 2),
+            "rate": r + 2 * N + np.arange(N),
+            "fric": r + 3 * N + np.arange(2 * N),
+            "obs": r + 5 * N + np.arange(N * J),
+            "other": np.arange(
+                self.rc0, self.n_con
+            ),  # corridor, terminal-stop, CBF rows (off in the default config)
+        }
+        out = {}
+        for k, idx in fam.items():
+            out[f"act_{k}"], out[f"dual_{k}"] = int(at[idx].sum()), int(nz[idx].sum())
         return out
 
     @staticmethod

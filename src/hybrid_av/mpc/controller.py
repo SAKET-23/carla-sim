@@ -16,7 +16,7 @@ from hybrid_av.mpc.constraints import (
     specs_from_reference,
 )
 from hybrid_av.mpc.linearize import linearize_horizon
-from hybrid_av.mpc.qp import NX, QPBuilder
+from hybrid_av.mpc.qp import DIAG_FAMILIES, NX, QPBuilder
 from hybrid_av.types import ConstraintSpec, Control, Corridor, EgoState, ObjectState, PredictedObject
 from hybrid_av.vehicle.dynamics import rk4_step
 from hybrid_av.vehicle.params import VehicleParams
@@ -113,6 +113,9 @@ class MPCResult:
     slack_obstacle_max: float
     cost: float
     slack_corridor_max: float = 0.0  # 0.0 without corridor rows and on fallbacks
+    diag: dict[str, float] | None = (
+        None  # active-constraint counts and solver iterations; only with `diagnostics` on
+    )
 
 
 def _point_at(ref: Reference, s: float) -> np.ndarray:
@@ -135,6 +138,9 @@ def _project(ref: Reference, p: np.ndarray) -> float:
 class BicycleMPC:
     def __init__(self, params: VehicleParams, cfg: MPCConfig) -> None:
         self.params, self.cfg = params, cfg
+        self.diagnostics = (
+            False  # on: MPCResult.diag holds the active rows per family and the OSQP iterations
+        )
         self.qp = QPBuilder(params, cfg)
         self.reset()
 
@@ -214,6 +220,7 @@ class BicycleMPC:
         if cold:
             self._prob.update_settings(time_limit=c.time_limit * c.cold_start_time_factor)
         res = self._prob.solve(raise_error=False)
+        self._iter = int(res.info.iter)
         self.osqp_times = (res.info.update_time, res.info.solve_time)  # s, read by scripts/bench_mpc.py
         if cold:
             self._prob.update_settings(time_limit=c.time_limit)
@@ -300,6 +307,14 @@ class BicycleMPC:
         y0 = None if self._y is None or not c.dual_warm_start else qp.shift_dual(self._y)
         z = self._solve_qp(Pm, q, Acon, l, u, z0, y0)
         solve_time = time.perf_counter() - t0
+        diag = None
+        if self.diagnostics:
+            diag = {"iter": self._iter, "hit_cap": int(self._iter >= c.max_iter)}
+            diag.update(
+                qp.active_rows(Acon, z, l, u, self._y_new)
+                if z is not None
+                else dict.fromkeys((f"{a}_{f}" for a in ("act", "dual") for f in DIAG_FAMILIES), 0)
+            )
         if z is not None:
             self._fails = 0
             status = self._status
@@ -334,4 +349,4 @@ class BicycleMPC:
                     self._plan_x[k + 1] = rk4_step(self._plan_x[k], u_hold, p, c.dt)
         control = Control(delta=float(self._plan_u[0, 0]), ax=float(self._plan_u[0, 1]))
         self._u_applied = self._plan_u[0].copy()
-        return MPCResult(control, status, solve_time, self._plan_x.copy(), sf_max, so_max, cost, sc_max)
+        return MPCResult(control, status, solve_time, self._plan_x.copy(), sf_max, so_max, cost, sc_max, diag)
