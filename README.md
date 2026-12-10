@@ -26,7 +26,7 @@ Strongest verified results first. "Dev seeds" were used during development; "hel
 
 | # | Result | Where | Status | What it means |
 |---|---|---|---|---|
-| 1 | Driving score **100**, 0 infractions on Town10HD, Town01, wet-curve and highway routes (seeds 9900-9902), NMPC + safety layer | CARLA | **PASSED** (one seed per route) | The full control stack drives CARLA's vehicle physics end to end |
+| 1 | Driving score **100**, 0 infractions on Town10HD, Town01, wet-curve and highway routes (seeds 9900-9902), trained policy + NMPC + safety layer | CARLA | **PASSED** (one seed per route) | The full control stack drives CARLA's vehicle physics end to end |
 | 2 | A 5-weight edit fixes the wet curve: **90/100** held-out runs pass (base policy, expert and MPC alone: **0/100**); nominal driving unchanged (98/100) | LiteSim, held-out | **PASSED** | A failing network was repaired by hand-editing weights, with no retraining |
 | 3 | PointPillars 3-D detection on an unseen town: AP_R40 **Car 0.907, Cyclist 0.906** | CARLA data | **PASSED** (Pedestrian 0.028: **FAILED**) | The LiDAR detector finds cars and cyclists reliably |
 | 4 | KISS-SLAM on KITTI 00/05: **12 loop closures, 0 false**; ATE 13.1 → 10.8 m and 5.1 → 3.4 m | public data | **PASSED** | Loop closure works and removes drift on real-world LiDAR |
@@ -89,7 +89,7 @@ The math (vehicle model, MPC, EKF, PPO) is in [EQUATIONS.md](EQUATIONS.md).
 | Policy vs expert, LTV-MPC, seed 9900 | nominal, wet curve, Town10HD | driving score 100 for both, 0 infractions | **PASSED** (MPC p99 57-81 ms, too slow for safety mode) |
 | Policy, NMPC + safety, seed 9900 | Town10HD | 100, 0 fallbacks, MPC p99 38.1 ms | **PASSED** |
 | Policy, NMPC + safety, seed 9901 | Town10HD, nominal, wet curve, highway | 100 each, NMPC p99 5-6 ms | **PASSED** |
-| NMPC + safety, seed 9902 (2026-12-10) | Town10HD, Town01, wet curve, highway | 100 each | **PASSED** |
+| Policy, NMPC + safety, seed 9902 (2026-12-10) | Town10HD, Town01, wet curve, highway | 100 each | **PASSED** |
 | merge_deadlock, seeds 9901 and 9902 | Town03 junction | vehicle collision (9901: driving score 43.9) | **FAILED** |
 | merge_deadlock + `--junction-gap`, seed 9901 (2026-12-10) | Town03 junction | completion 1.0, driving score 100 | **PASSED** |
 | unprotected_left + `--junction-gap`, seed 9903 (2026-12-10) | junction | driving score 100 | **PASSED** |
