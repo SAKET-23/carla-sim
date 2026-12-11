@@ -112,6 +112,7 @@ class NMPCConfig:
     )
     obstacle_margin: float = 1.0  # m added to half-widths in the object rows (as MPCConfig)
     state_lpf_tau: float = 0.0  # s, first-order low-pass on the measured vy, r before the solve (0 = off; C3: CARLA's r chatters at 6-10 Hz)
+    steer_tau: float = 0.0  # s, steering actuator lag the stack compensates (AutonomyStack, F4); 0 = none
     standstill_hold: bool = (
         False  # C5: at standstill with a stop asked for, hold the brake without calling the solver
     )

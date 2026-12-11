@@ -212,7 +212,7 @@ class AutonomyStack:
             raise ValueError(f"controller must be 'ltv' or 'nmpc', got {controller!r}")
         if controller == "nmpc":
             nmpc_cfg = nmpc_cfg or NMPCConfig()
-            mpc_cfg = replace(mpc_cfg, N=nmpc_cfg.N, dt=nmpc_cfg.dt)  # the reference grid is the NMPC's
+            mpc_cfg = replace(mpc_cfg, N=nmpc_cfg.N, dt=nmpc_cfg.dt, steer_tau=nmpc_cfg.steer_tau)  # the reference grid is the NMPC's
         self.params, self.lm, self.mpc_cfg, self.ref_cfg = params, lm, mpc_cfg, ref_cfg
         if planner not in ("route", "frenet"):
             raise ValueError(f"planner must be 'route' or 'frenet', got {planner!r}")
@@ -279,6 +279,7 @@ class AutonomyStack:
             self.extractor = FeatureExtractor(self.params, route)
         self.mpc.reset()
         self.last_control = Control(0.0, 0.0)
+        self._d_real = 0.0  # steer_tau: modelled realised wheel angle
         self._go, self._go_until, self._go_t = False, 0.0, 0.0
         if self.safety:
             self.selector, self._aeb = FallbackSelector(self.params, self.fb_cfg), AebState()
@@ -553,8 +554,20 @@ class AutonomyStack:
             return line if stop_s is None else min(stop_s, line)
         return stop_s
 
+    def _lag_compensated(self, u: Control) -> Control:
+        """steer_tau > 0: the MPC plans the wheel angle the car should have next tick; the actuator is first-order, so
+        command the angle that gets it there from the modelled realised angle (shortcut: open loop, the fallback and
+        stop paths bypass it; upgrade by feeding the measured angle where a sim provides it)."""
+        c = self.mpc_cfg
+        a = 1.0 - np.exp(-c.dt / c.steer_tau)
+        cmd = float(np.clip(self._d_real + (u.delta - self._d_real) / a, -c.delta_max, c.delta_max))
+        step = np.clip(a * (cmd - self._d_real), -c.ddelta_max, c.ddelta_max)
+        self._d_real += float(step)
+        return replace(u, delta=cmd)
+
     def _finish(self, ego, action, feats, res, ref, traj=None) -> StackOutput:
-        command = control_to_actuator(res.control, ego.vx, self.params, self.lm)
+        u = self._lag_compensated(res.control) if self.mpc_cfg.steer_tau > 0 else res.control
+        command = control_to_actuator(u, ego.vx, self.params, self.lm)
         if (
             action.brake >= 0.5 and ego.vx < HOLD_SPEED
         ):  # stop request at standstill: the MPC would creep (R-30)

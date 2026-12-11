@@ -29,8 +29,9 @@ _INF = math.inf
 
 
 class LiteSim:
-    def __init__(self, params: VehicleParams, lm: LongitudinalMap, dt: float = 0.05) -> None:
+    def __init__(self, params: VehicleParams, lm: LongitudinalMap, dt: float = 0.05, steer_tau: float = 0.0) -> None:
         self.p, self.lm, self.dt = params, lm, dt
+        self._steer_alpha = 1.0 - math.exp(-dt / steer_tau) if steer_tau > 0 else 1.0  # steer_tau 0: no lag
         self._fzf = params.m * G * params.b / params.L
         self._fzr = params.m * G * params.a / params.L
 
@@ -66,9 +67,10 @@ class LiteSim:
         p, lm, dt = self.p, self.lm, self.dt
         x = self._x
         mu = self.mu_at(self._s)
-        # wheel angle, rate limited
+        # wheel angle: first-order lag (steer_tau), then rate limited
         d_cmd = -cmd.steer * p.max_steer_wheel
-        x[6] += max(-STEER_RATE * dt, min(STEER_RATE * dt, d_cmd - x[6]))
+        step = self._steer_alpha * (d_cmd - x[6])
+        x[6] += max(-STEER_RATE * dt, min(STEER_RATE * dt, step))
         # invert the actuator map to a drive acceleration, clip to the traction limit
         if cmd.throttle > 0:
             req = (cmd.throttle - lm.throttle_bias) / lm.throttle_gain
@@ -107,6 +109,10 @@ class LiteSim:
         return self._objects
 
     def steer_angle(self) -> float:
+        return self._x[6]
+
+    def measured_delta(self) -> float:
+        """Lagged front-wheel angle, rad, left positive (as CarlaSim.measured_delta)."""
         return self._x[6]
 
     def mu_at(self, s: float) -> float:

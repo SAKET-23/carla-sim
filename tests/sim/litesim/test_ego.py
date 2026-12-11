@@ -67,3 +67,15 @@ def test_brake_stops_at_zero():
         assert obs.ego.vx >= -1e-9
     e = obs.ego
     assert abs(e.vx) < 1e-9 and abs(e.vy) < 1e-3 and abs(e.r) < 1e-3
+
+
+def test_steer_lag_first_order():
+    import math
+
+    tau = 0.1
+    sim = LiteSim(VehicleParams(), LongitudinalMap(), steer_tau=tau)
+    sim.reset(_scn(RouteBuilder.straight(500, 13.89)))
+    target = -0.1 * VehicleParams().max_steer_wheel  # small step, below the rate limit
+    for k in range(1, 7):
+        sim.step(ActuatorCommand(0.1, 0.0, 0.0))
+        assert abs(sim.measured_delta() - target * (1 - math.exp(-k * 0.05 / tau))) < 1e-9
