@@ -219,8 +219,8 @@ def _xyz(wp) -> list[float]:
 
 
 def _inner_lane(wp, driving) -> bool:
-    """A driving lane outside junctions with a same-direction driving lane on each side."""
-    if wp.is_junction or wp.lane_type != driving:
+    """A driving lane with a same-direction driving lane on each side (Town04's highway crosses junction boxes)."""
+    if wp.lane_type != driving:
         return False
     sides = (wp.get_left_lane(), wp.get_right_lane())
     return all(n is not None and n.lane_type == driving and n.lane_id * wp.lane_id > 0 for n in sides)
@@ -234,12 +234,12 @@ def highway_sites(wmap):
         end = wp
         for _ in range(int(_HIGHWAY_M / _SITE_STEP)):
             nxt = end.next(_SITE_STEP)
-            # Town04's highway is cut into 100-600 m roads: follow the lane across them, gentle curvature allowed
-            if not (nxt and _inner_lane(nxt[0], carla.LaneType.Driving) and abs(_turn_deg(wp, nxt[0])) <= 15.0):
+            # Town04's highway is cut into 100-600 m roads: follow the lane across them; bends up to 30 deg in all
+            if not (nxt and _inner_lane(nxt[0], carla.LaneType.Driving) and abs(_turn_deg(wp, nxt[0])) <= 30.0):
                 break
             end = nxt[0]
         else:
-            if _inner_lane(wp, carla.LaneType.Driving):
+            if not wp.is_junction and _inner_lane(wp, carla.LaneType.Driving):
                 yield {"start": [*_xyz(wp), wp.transform.rotation.yaw], "goal": _xyz(end)}
 
 
