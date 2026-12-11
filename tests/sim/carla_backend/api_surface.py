@@ -175,7 +175,6 @@ API_SURFACE: frozenset[str] = frozenset(
         "destroy",
         "apply_control",
         "set_target_velocity",
-        "set_target_angular_velocity",
         "get_wheel_steer_angle",
         "get_control",
         "get_physics_control",

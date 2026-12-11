@@ -221,23 +221,25 @@ def test_friction_zone_applied_and_reported(fake_carla):
     sim = _sim(tire_friction_scale=0.3)
     sim.reset(straight_nominal(friction_zones=(FrictionZone(20.0, 40.0, 0.35),), base_mu=1.0))
     _move(fake_carla, 25.0)
-    obs, _ = sim.step(IDLE)  # entering the zone: applied after this step
+    obs, _ = sim.step(IDLE)  # the trigger box sets the friction on this tick; the observation reads it back
     assert obs.friction_true == 0.35
-    obs, _ = sim.step(IDLE)  # next tick: read back and checked
     assert all(
         w.tire_friction == pytest.approx(3.5 * 0.3) for w in fake_carla.ego.get_physics_control().wheels
     )
     assert obs.context.surface_roughness == pytest.approx(0.8)
+    _move(fake_carla, 45.0)
+    assert sim.step(IDLE)[0].friction_true == 1.0
 
 
 def test_friction_not_applied_raises_and_restores_server(fake_carla):
     sim = _sim()
     sim.reset(straight_nominal(friction_zones=(FrictionZone(20.0, 40.0, 0.35),)))
-    fake_carla.ego.physics_apply_mode = "ignore"
+    for a in [a for a in fake_carla.last_world.actors.values() if a.type_id == "static.trigger.friction"]:
+        a.destroy()  # the box never applies
     _move(fake_carla, 25.0)
-    sim.step(IDLE)
     with pytest.raises(FrictionNotApplied):
-        sim.step(IDLE)
+        for _ in range(6):
+            sim.step(IDLE)
     assert not fake_carla.last_world.get_settings().synchronous_mode
 
 

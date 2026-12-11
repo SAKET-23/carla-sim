@@ -102,35 +102,83 @@ def test_route_lights_match_stop_waypoints_to_route(fake_carla):
     assert found.light is on_route and found.stop_s == pytest.approx(40.0, abs=1.0)
 
 
-def test_friction_zone_applies_and_restores(fake_carla):
+def _friction(fake_carla, zones, tire_scale=0.3, x0=0.0):
+    """A 3.5-friction ego at x0 on a straight 1 m-spaced route along +x, and its controller."""
     v = fake_carla.spawn_vehicle(tire_friction=3.5)
-    fc = FrictionController(v, [FrictionZone(50.0, 80.0, 0.35)], tire_scale=0.3)
-    assert fc.update(40.0) is False
-    assert fc.update(55.0) is True
-    fc.verify()
-    assert all(w.tire_friction == pytest.approx(3.5 * 0.3) for w in v.get_physics_control().wheels)
-    assert fc.update(60.0) is False
-    assert fc.update(90.0) is True
-    fc.verify()
-    assert all(w.tire_friction == pytest.approx(3.5) for w in v.get_physics_control().wheels)
+    v.transform.location.x = x0
+    xs = np.arange(0.0, 200.0)
+    actors = []
+    fc = FrictionController(fake_carla.last_world, v, zones, tire_scale, np.c_[xs, 0 * xs], xs, actors)
+    return v, fc, actors
 
 
-def test_friction_scale_defaults_to_zone_mu_and_keeps_other_wheel_fields(fake_carla):
-    v = fake_carla.spawn_vehicle(tire_friction=3.5)
-    fc = FrictionController(v, [FrictionZone(0.0, 10.0, 0.35)])
-    fc.update(5.0)
+def _drive(fake_carla, v, fc, x):
+    v.transform.location.x = x
+    fake_carla.last_world.tick()
+    zone = fc.update(x)
     fc.verify()
-    (w, *_) = v.get_physics_control().wheels
-    assert w.tire_friction == pytest.approx(3.5 * 0.35) and w.max_steer_angle == 70.0 and w.radius == 30.0
+    return zone
+
+
+def _mu(v):
+    return {round(w.tire_friction, 6) for w in v.get_physics_control().wheels}
+
+
+def test_friction_zone_low_inside_base_outside_and_speed_unchanged(fake_carla):
+    from tests.fakes.carla_fake import Vector3D
+
+    v, fc, actors = _friction(fake_carla, [FrictionZone(50.0, 80.0, 0.35)], x0=10.0)
+    v.velocity = Vector3D(13.2, 0.0, 0.0)
+    (trigger,) = actors
+    assert trigger.type_id == "static.trigger.friction"
+    assert trigger.attributes["extent_x"] == "1500.0" and trigger.attributes["extent_y"] == "400.0"
+    assert _drive(fake_carla, v, fc, 40.0) is None and _mu(v) == {3.5}
+    assert _drive(fake_carla, v, fc, 55.0).mu == 0.35
+    assert _mu(v) == {round(3.5 * 0.3, 6)} and v.get_velocity().x == 13.2
+    for x in (60.0, 70.0, 75.0, 79.0):
+        _drive(fake_carla, v, fc, x)  # verify() passes after the entry ticks
+    assert _drive(fake_carla, v, fc, 95.0) is None and _mu(v) == {3.5} and v.get_velocity().x == 13.2
+
+
+def test_friction_scale_defaults_to_zone_mu(fake_carla):
+    v, fc, _ = _friction(fake_carla, [FrictionZone(20.0, 30.0, 0.35)], tire_scale=None)
+    _drive(fake_carla, v, fc, 5.0)
+    _drive(fake_carla, v, fc, 25.0)
+    assert _mu(v) == {round(3.5 * 0.35, 6)}
+
+
+def test_friction_zone_overlapping_the_spawn_point_raises(fake_carla):
+    with pytest.raises(ValueError, match="spawn"):
+        _friction(fake_carla, [FrictionZone(1.0, 30.0, 0.35)])
+
+
+def test_friction_zone_overlapping_the_route_before_it_raises(fake_carla):
+    v = fake_carla.spawn_vehicle(tire_friction=3.5)
+    xs = np.arange(0.0, 100.0)
+    xy = np.r_[np.c_[xs, 0 * xs], np.c_[xs[::-1], 0 * xs + 1.0]]  # a route that doubles back through the box
+    with pytest.raises(ValueError, match="before it"):
+        FrictionController(
+            fake_carla.last_world, v, [FrictionZone(150.0, 190.0, 0.35)], 0.3, xy, np.arange(200.0), []
+        )
+
+
+def test_friction_zone_at_the_spawn_is_ignored_by_the_trigger(fake_carla):
+    v = fake_carla.spawn_vehicle(tire_friction=3.5)
+    trigger = fake_carla.last_world.spawn_actor(
+        fake_carla.ActorBlueprint("static.trigger.friction"), fake_carla.Transform()
+    )
+    trigger.attributes.update(friction="1.0", extent_x="500", extent_y="500", extent_z="300")
+    fake_carla.last_world.tick()
+    assert _mu(v) == {3.5}
 
 
 def test_friction_readback_mismatch_raises(fake_carla):
-    v = fake_carla.spawn_vehicle(tire_friction=3.5)
-    v.physics_apply_mode = "ignore"
-    fc = FrictionController(v, [FrictionZone(0.0, 10.0, 0.35)])
-    fc.update(5.0)
+    v, fc, actors = _friction(fake_carla, [FrictionZone(20.0, 80.0, 0.35)])
+    _drive(fake_carla, v, fc, 5.0)
+    actors[0].destroy()  # the box never applies
     with pytest.raises(FrictionNotApplied):
-        fc.verify()
+        for x in (25.0, 26.0, 27.0, 28.0, 29.0, 30.0):
+            _drive(fake_carla, v, fc, x)
 
 
 EGO = EgoState(0.0, 1.0, 2.0, 0.0, 5.0, 0.0, 0.0)
@@ -318,15 +366,3 @@ def test_via_legs_concatenate_without_duplicates_and_without_via_unchanged(fake_
     with pytest.raises(TypeError):  # the stub traces nothing; only the leg sequence matters
         trace_waypoints(wmap, [0, 0, 0, 0], [0, 0, 0], planner=planner, via=[[100, 0, 0], [100, 100, 0]])
     assert legs == [(0, 100), (100, 100), (100, 0)]
-
-
-def test_friction_change_keeps_the_vehicle_moving(fake_carla):
-    """CARLA's apply_physics_control resets the velocity (13 m/s -> 0 in one tick at every wet-zone entry, 2026-12-11)."""
-    from tests.fakes.carla_fake import Vector3D
-
-    v = fake_carla.spawn_vehicle(tire_friction=3.5)
-    v.velocity, v.angular_velocity = Vector3D(13.0, 0.5, 0.0), Vector3D(0.0, 0.0, 12.0)
-    fc = FrictionController(v, [FrictionZone(20.0, 80.0, 0.35)], tire_scale=0.1127)
-    assert fc.update(25.0) is True
-    assert (v.get_velocity().x, v.get_velocity().y) == (13.0, 0.5)
-    assert v.get_angular_velocity().z == 12.0

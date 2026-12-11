@@ -228,10 +228,6 @@ class Actor:
         self.target_velocity = velocity
         self.velocity = velocity
 
-    def set_target_angular_velocity(self, velocity):
-        self.target_angular_velocity = velocity
-        self.angular_velocity = velocity
-
     def set_transform(self, transform):
         self.transform = transform
 
@@ -297,6 +293,42 @@ class Vehicle(Actor):
 
     def set_autopilot(self, enabled=True, tm_port=8000):
         self.autopilot = enabled
+
+
+class FrictionTrigger(Actor):
+    """static.trigger.friction: sets a vehicle's wheel friction while its centre is in the box, restores on exit.
+
+    As CARLA: a vehicle already inside at spawn is ignored until it leaves.
+    """
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.saved: dict[int, list[float]] = {}
+        self.ignored: set[int] = set()
+        self.started = False
+
+    def contains(self, vehicle):
+        a, c = self.attributes, self.transform
+        yaw = math.radians(c.rotation.yaw)
+        dx, dy = vehicle.transform.location.x - c.location.x, vehicle.transform.location.y - c.location.y
+        lon, lat = dx * math.cos(yaw) + dy * math.sin(yaw), -dx * math.sin(yaw) + dy * math.cos(yaw)
+        return abs(lon) <= float(a["extent_x"]) / 100 and abs(lat) <= float(a["extent_y"]) / 100
+
+    def on_tick(self):
+        for v in (a for a in self.world.actors.values() if isinstance(a, Vehicle)):
+            inside = self.contains(v)
+            if not self.started and inside:
+                self.ignored.add(v.id)
+            if not inside:
+                self.ignored.discard(v.id)
+                if v.id in self.saved:
+                    for w, f in zip(v.physics.wheels, self.saved.pop(v.id), strict=True):
+                        w.tire_friction = f
+            elif v.id not in self.ignored and v.id not in self.saved:
+                self.saved[v.id] = [w.tire_friction for w in v.physics.wheels]
+                for w in v.physics.wheels:
+                    w.tire_friction = float(self.attributes["friction"])
+        self.started = True
 
 
 class WalkerAIController(Actor):
@@ -516,6 +548,8 @@ class FakeWorld:
     def tick(self, seconds=None):
         self.frame += 1
         self.elapsed += self.settings.fixed_delta_seconds or 0.0
+        for trigger in [a for a in self.actors.values() if isinstance(a, FrictionTrigger)]:
+            trigger.on_tick()
         for sensor in self.actors.values():  # every listening sensor delivers one datum per tick
             if isinstance(sensor, Sensor) and sensor.id not in self._pending and sensor.callback:
                 datum = _default_datum(sensor.type_id)
@@ -573,6 +607,8 @@ class FakeWorld:
             if blueprint.id.startswith("controller.ai.walker")
             else TrafficLight
             if blueprint.id.startswith("traffic.traffic_light")
+            else FrictionTrigger
+            if blueprint.id == "static.trigger.friction"
             else Actor
         )
         actor = kind(self, blueprint.id, transform)

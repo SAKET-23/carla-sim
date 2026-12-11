@@ -208,7 +208,13 @@ class CarlaSim:
             rc.get("wetness_cue")
         )  # LiteSim's scenario-set cue; default None (camera, X-phase)
         self._fric = FrictionController(
-            ego, sc.friction_zones, cfg.tire_friction_scale or rc.get("tire_friction_scale")
+            self.world,
+            ego,
+            sc.friction_zones,
+            cfg.tire_friction_scale or rc.get("tire_friction_scale"),
+            [(wp.transform.location.x, wp.transform.location.y) for wp in wps],
+            self._wp_s,
+            s.actors,
         )
         wet = bool(sc.friction_zones)  # visual only, nothing depends on it
         self.world.set_weather(
@@ -258,7 +264,6 @@ class CarlaSim:
         self._lights = route_lights(self.world, wps)
         self._set_lights(sc)
 
-        self._fric.update(0.0)
         self._psi: float | None = None
         ego.apply_control(carla.VehicleControl())
         for _ in range(_SETTLE_TICKS):
@@ -342,9 +347,6 @@ class CarlaSim:
         }
         return names.get(lo.light.get_state(), LibLight.NONE)
 
-    def _mu_at(self, s: float) -> float:
-        return next((z.mu for z in self._sc.friction_zones if z.s_start <= s <= z.s_end), self._sc.base_mu)
-
     def _observe(self, stepped: bool) -> tuple[Observation, StepInfo]:
         import carla
 
@@ -385,8 +387,14 @@ class CarlaSim:
             float(np.interp(s, self._wp_s, self._pitch)),  # ECC-04: nose-up pitch = uphill, sign unverified
             surface_roughness(sc, s),
         )  # fmt: skip
+        zone = self._fric.update(s)  # the friction the wheels report now, set by the trigger box
         obs = Observation(
-            state, objects, ctx, self._mu_at(s), "ground_truth", wetness(sc, s) if self._wetness_cue else None
+            state,
+            objects,
+            ctx,
+            zone.mu if zone else sc.base_mu,
+            "ground_truth",
+            wetness(sc, s) if self._wetness_cue else None,
         )
         if not stepped:
             return obs, None  # type: ignore[return-value]
@@ -414,7 +422,6 @@ class CarlaSim:
             timeout=timeout(t, sc.time_limit),
             sim_time=t,
         )
-        self._fric.update(s)  # a change applies now and is read back after the next tick
         return obs, info
 
     def _is_traffic(self, actor) -> bool:

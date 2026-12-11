@@ -28,10 +28,9 @@ _BLUEPRINT = {
     ObjectClass.PEDESTRIAN: "walker.pedestrian.0001",
 }
 _CONE = "static.prop.constructioncone"  # unverified in 0.9.16 (X7 B1 step 2 checks the real library)
-_WHEEL_FIELDS = (
-    "tire_friction", "damping_rate", "max_steer_angle", "radius", "max_brake_torque", "max_handbrake_torque",
-    "lat_stiff_max_load", "lat_stiff_value", "long_stiff_value", "position",
-)  # fmt: skip
+_FRICTION_TRIGGER = "static.trigger.friction"
+_CAR_HALF_LENGTH = 2.5  # m, ego bumper reach past its centre
+_VERIFY_TICKS = 5
 
 
 class FrictionNotApplied(RuntimeError):
@@ -204,49 +203,81 @@ def route_lights(world, route_wps) -> list[LightOnRoute]:
 
 
 class FrictionController:
-    """Applies the zone's tire_friction scale to the ego, restores it outside, and checks the read-back."""
+    """One `static.trigger.friction` box per zone: CARLA sets the wheels' friction while the ego overlaps it.
+
+    Nothing is applied mid-run (apply_physics_control rebuilds the physics state and zeroes the speed in 0.9.16).
+    `update` reports the zone from the tyre friction read-back; `verify` checks the box took effect.
+    """
 
     def __init__(
-        self, vehicle, zones: list[FrictionZone] | tuple[FrictionZone, ...], tire_scale: float | None = None
+        self, world, vehicle, zones, tire_scale: float | None, xy, s, actors: list, half_width: float = 4.0
     ):
-        self.vehicle, self.zones, self.tire_scale = vehicle, tuple(zones), tire_scale
-        self.base = [w.tire_friction for w in vehicle.get_physics_control().wheels]
-        self._zone: FrictionZone | None = None
-        self._expected: list[float] | None = None
-
-    def update(self, route_s: float) -> bool:
-        zone = next((z for z in self.zones if z.s_start <= route_s <= z.s_end), None)
-        if zone is self._zone:
-            return False
-        self._zone = zone
-        # ECC-17: zone.mu is not 1:1 with tire_friction; the calibrated tire_scale replaces it when known
-        scale = 1.0 if zone is None else (zone.mu if self.tire_scale is None else self.tire_scale)
-        self._apply([b * scale for b in self.base])
-        return True
-
-    def _apply(self, frictions: list[float]) -> None:
         import carla
 
-        physics = self.vehicle.get_physics_control()
-        # ECC-16: new WheelPhysicsControl objects reassigned to .wheels (CARLA issue #5260); the other wheel fields
-        # are carried over by the 0.9.16 constructor keyword names, which are unverified (ECC-40)
-        physics.wheels = [
-            carla.WheelPhysicsControl(**{**{f: getattr(w, f) for f in _WHEEL_FIELDS}, "tire_friction": f})
-            for w, f in zip(physics.wheels, frictions, strict=True)
-        ]
-        v, w = self.vehicle.get_velocity(), self.vehicle.get_angular_velocity()
-        self.vehicle.apply_physics_control(physics)
-        # the physics rebuild resets the motion state (13 m/s -> 0 in one tick at each wet-zone entry, 2026-12-11)
-        self.vehicle.set_target_velocity(v)
-        self.vehicle.set_target_angular_velocity(w)
-        self._expected = frictions
+        self.vehicle, self.zones = vehicle, tuple(zones)
+        self.base = [w.tire_friction for w in vehicle.get_physics_control().wheels]
+        xy, s = np.asarray(xy, float), np.asarray(s, float)
+        spawn = vehicle.get_transform().location
+        bp_lib = world.get_blueprint_library()
+        self.values: list[float] = []
+        for z in self.zones:
+            # ECC-17: zone.mu is not 1:1 with tire_friction; the calibrated tire_scale replaces it when known
+            self.values.append(self.base[0] * (z.mu if tire_scale is None else tire_scale))
+            p = xy[(s >= z.s_start) & (s <= z.s_end)]
+            if len(p) < 2:
+                raise ValueError(f"friction zone {z.s_start}..{z.s_end} m covers fewer than 2 route points")
+            d = p[-1] - p[0]
+            length = float(np.hypot(*d))
+            u = d / length
+            lat = float(np.max(np.abs((p - p[0]) @ np.array([-u[1], u[0]]))))
+            hw, hl = (
+                half_width + lat,
+                length / 2,
+            )  # shortcut: the box is the chord, widened to hold a curved zone
+            c = (p[0] + p[-1]) / 2
+
+            def inside(q, margin=0.0, c=c, u=u, hl=hl, hw=hw):
+                r = np.asarray(q, float) - c
+                return abs(r @ u) <= hl + margin and abs(r @ np.array([-u[1], u[0]])) <= hw
+
+            # CARLA ignores a box the car already overlaps at spawn: the car body reaches ~2.5 m past its centre
+            if inside((spawn.x, spawn.y), _CAR_HALF_LENGTH):
+                raise ValueError(f"friction zone starting at s={z.s_start} m overlaps the spawn point")
+            if any(inside(q) for q in xy[s < z.s_start - 3.0]):
+                raise ValueError(f"friction zone starting at s={z.s_start} m overlaps the route before it")
+            bp = bp_lib.find(_FRICTION_TRIGGER)
+            for k, v in (
+                ("friction", self.values[-1]),
+                ("extent_x", hl * 100.0),
+                ("extent_y", hw * 100.0),
+                ("extent_z", 300.0),
+            ):
+                bp.set_attribute(k, str(v))  # centimetres, half-extents, strings
+            tf = carla.Transform(
+                carla.Location(float(c[0]), float(c[1]), spawn.z),
+                carla.Rotation(yaw=math.degrees(math.atan2(u[1], u[0]))),
+            )
+            actors.append(world.spawn_actor(bp, tf))
+        self._due: tuple[int, int] | None = None  # (zone index, updates since the ego centre passed s_start)
+
+    def _readback(self) -> list[float]:
+        return [w.tire_friction for w in self.vehicle.get_physics_control().wheels]
+
+    def update(self, route_s: float) -> FrictionZone | None:
+        """The zone whose box value the wheels currently report (what the car really has), else None."""
+        i = next((i for i, z in enumerate(self.zones) if z.s_start <= route_s <= z.s_end), None)
+        self._due = None if i is None else (i, self._due[1] + 1 if self._due and self._due[0] == i else 1)
+        got = self._readback()
+        return next(
+            (z for z, v in zip(self.zones, self.values, strict=True) if all(abs(g - v) <= 1e-3 for g in got)),
+            None,
+        )
 
     def verify(self) -> None:
-        """After the next tick: raise FrictionNotApplied if the vehicle does not report what was applied."""
-        if self._expected is None:
+        """Five ticks after the ego centre passed s_start the wheels must report the box value."""
+        if self._due is None or self._due[1] < _VERIFY_TICKS:
             return
-        got = [w.tire_friction for w in self.vehicle.get_physics_control().wheels]
-        expected, self._expected = self._expected, None
+        expected, got = [self.values[self._due[0]]] * len(self.base), self._readback()
         if any(abs(g - e) > 1e-3 for g, e in zip(got, expected, strict=True)):
             raise FrictionNotApplied(expected, got)
 

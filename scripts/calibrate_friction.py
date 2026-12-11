@@ -46,8 +46,8 @@ def parse_curve(text: str, town: str) -> dict:
 
 def curve_pass(sim, rc, k, v, params, lm) -> tuple[float, bool]:
     """One pass at constant speed v and friction scale k: (peak |vx*r| over the curve section, slid)."""
-    # ECC-17: a FrictionZone covering the whole route applies k x the base tire_friction (the scale replaces mu)
-    obs = sim.reset(plain_scenario(rc, v, (FrictionZone(-1e9, 1e9, k),)))
+    # ECC-17: a FrictionZone from 10 m (clear of the spawn) to the route end applies k x the base tire_friction (the scale replaces mu)
+    obs = sim.reset(plain_scenario(rc, v, (FrictionZone(10.0, 1e9, k),)))
     r0 = sim.route()
     route = dataclasses.replace(r0, speed_limit=np.full_like(r0.s, v))
     in_curve = np.abs(r0.kappa) > CURVE_KAPPA
