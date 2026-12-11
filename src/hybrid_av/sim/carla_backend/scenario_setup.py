@@ -210,7 +210,7 @@ class FrictionController:
     """
 
     def __init__(
-        self, world, vehicle, zones, tire_scale: float | None, xy, s, actors: list, half_width: float = 4.0
+        self, world, vehicle, zones, tire_scale: float | None, xy, s, actors: list, half_width: float = 8.0  # m: road plus shoulder, a car sliding wide stays on the wet surface
     ):
         import carla
 
@@ -220,6 +220,7 @@ class FrictionController:
         spawn = vehicle.get_transform().location
         bp_lib = world.get_blueprint_library()
         self.values: list[float] = []
+        self._inside = []  # per zone: is a point inside its box
         for z in self.zones:
             # ECC-17: zone.mu is not 1:1 with tire_friction; the calibrated tire_scale replaces it when known
             self.values.append(self.base[0] * (z.mu if tire_scale is None else tire_scale))
@@ -238,7 +239,7 @@ class FrictionController:
 
             def inside(q, margin=0.0, c=c, u=u, hl=hl, hw=hw):
                 r = np.asarray(q, float) - c
-                return abs(r @ u) <= hl + margin and abs(r @ np.array([-u[1], u[0]])) <= hw
+                return abs(r @ u) <= hl + margin and abs(r @ np.array([-u[1], u[0]])) <= hw + margin
 
             # CARLA ignores a box the car already overlaps at spawn: the car body reaches ~2.5 m past its centre
             if inside((spawn.x, spawn.y), _CAR_HALF_LENGTH):
@@ -258,6 +259,7 @@ class FrictionController:
                 carla.Rotation(yaw=math.degrees(math.atan2(u[1], u[0]))),
             )
             actors.append(world.spawn_actor(bp, tf))
+            self._inside.append(inside)
         self._due: tuple[int, int] | None = None  # (zone index, updates since the ego centre passed s_start)
 
     def _readback(self) -> list[float]:
@@ -279,6 +281,9 @@ class FrictionController:
         """Five ticks after the ego centre passed s_start the wheels must report the box value."""
         if self._due is None or self._due[1] < _VERIFY_TICKS:
             return
+        loc = self.vehicle.get_transform().location
+        if not self._inside[self._due[0]]((loc.x, loc.y), -_CAR_HALF_LENGTH):
+            return  # the car slid out of the box (off the road): dry ground there is correct
         expected, got = [self.values[self._due[0]]] * len(self.base), self._readback()
         if any(abs(g - e) > 1e-3 for g, e in zip(got, expected, strict=True)):
             raise FrictionNotApplied(expected, got)

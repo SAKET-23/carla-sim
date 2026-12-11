@@ -131,7 +131,7 @@ def test_friction_zone_low_inside_base_outside_and_speed_unchanged(fake_carla):
     v.velocity = Vector3D(13.2, 0.0, 0.0)
     (trigger,) = actors
     assert trigger.type_id == "static.trigger.friction"
-    assert trigger.attributes["extent_x"] == "1500.0" and trigger.attributes["extent_y"] == "400.0"
+    assert trigger.attributes["extent_x"] == "1500.0" and trigger.attributes["extent_y"] == "800.0"
     assert _drive(fake_carla, v, fc, 40.0) is None and _mu(v) == {3.5}
     assert _drive(fake_carla, v, fc, 55.0).mu == 0.35
     assert _mu(v) == {round(3.5 * 0.3, 6)} and v.get_velocity().x == 13.2
@@ -179,6 +179,15 @@ def test_friction_readback_mismatch_raises(fake_carla):
     with pytest.raises(FrictionNotApplied):
         for x in (25.0, 26.0, 27.0, 28.0, 29.0, 30.0):
             _drive(fake_carla, v, fc, x)
+
+
+def test_friction_check_skips_a_car_that_slid_out_of_the_box(fake_carla):
+    # a car sliding wide leaves the box inside the zone's s-range: back on dry ground, which is not a failed box
+    v, fc, _ = _friction(fake_carla, [FrictionZone(20.0, 80.0, 0.35)])
+    for x in (5.0, 25.0, 26.0, 27.0, 28.0, 29.0):
+        _drive(fake_carla, v, fc, x)
+    v.transform.location.y = 12.0  # 12 m off the route, outside the 8 m half-width
+    assert _drive(fake_carla, v, fc, 31.0) is None and _mu(v) == {3.5}
 
 
 EGO = EgoState(0.0, 1.0, 2.0, 0.0, 5.0, 0.0, 0.0)
