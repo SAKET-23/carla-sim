@@ -141,6 +141,9 @@ def run_episode(
     while True:
         obs_now = obs
         truth_now = list(ground_truth() if ground_truth else obs_now.objects)  # pre-step, like obs_now
+        delta_meas = getattr(
+            sim, "measured_delta", lambda: np.nan
+        )()  # CARLA: measured front wheels; LiteSim: none
         feats = stack.features(obs)
         is_policy = k % POLICY_PERIOD == 0
         if is_policy:
@@ -151,7 +154,7 @@ def run_episode(
         cmd, ego = out.command, obs.ego
         row = {
             "t": ego.t, "x": ego.x, "y": ego.y, "psi": ego.psi, "vx": ego.vx, "vy": ego.vy, "r": ego.r,
-            "delta": out.control.delta, "delta_meas": np.nan, "ax": out.control.ax,
+            "delta": out.control.delta, "delta_meas": delta_meas, "ax": out.control.ax,
             "steer": cmd.steer, "throttle": cmd.throttle, "brake": cmd.brake,
             "alpha_v": action.alpha_v, "delta_y": action.delta_y, "brake_flag": action.brake,
             "mu_true": obs.friction_true, "mu_est": feats.mu_est,
