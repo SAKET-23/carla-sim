@@ -54,7 +54,9 @@ def main(argv=None) -> int:
             plain_scenario(parse_curve(CURVE, a.town), a.speed, (FrictionZone(*a.zone, a.target_mu),))
         )
         log, inside = [], 0
-        while obs.ego.vx > 1.0 and len(log) < 600:
+        while len(log) < 1200 and not (
+            log and log[-1][4] and obs.ego.vx < 1.0
+        ):  # accelerate from rest, stop once braked to rest
             wet = obs.friction_true < 1.0
             inside = inside + 1 if wet else 0
             brake = inside >= 5
