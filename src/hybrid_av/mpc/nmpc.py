@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import logging
 import os
@@ -110,6 +111,7 @@ class NMPCConfig:
         1.0  # m, reference-to-prediction distance (or rad of heading) that forces a re-initialisation
     )
     obstacle_margin: float = 1.0  # m added to half-widths in the object rows (as MPCConfig)
+    state_lpf_tau: float = 0.0  # s, first-order low-pass on the measured vy, r before the solve (0 = off; C3: CARLA's r chatters at 6-10 Hz)
     terminal_stop: bool = True  # v_N <= v_cap while a yield row is active (control-1 4.3)
     a_comfort: float = 3.0
     spec_prob_min: float = 0.15
@@ -205,6 +207,14 @@ def _build_nlp(model: CasadiModel, cfg: NMPCConfig) -> dict:
     lbg = np.concatenate([np.zeros(n_g), np.full(len(ineq), -np.inf)])
     ubg = np.zeros(n_g + len(ineq))
     return {"solver": solver, "lbw": lbw, "ubw": ubw, "lbg": lbg, "ubg": ubg, "model": model}
+
+
+def lowpass_vy_r(ego: EgoState, mem: tuple[float, float] | None, tau: float, dt: float):
+    """First-order low-pass on the measured lateral velocity and yaw rate (the only chattering states); the first sample passes."""
+    if mem is not None:
+        a = dt / (tau + dt)
+        ego = dataclasses.replace(ego, vy=mem[0] + a * (ego.vy - mem[0]), r=mem[1] + a * (ego.r - mem[1]))
+    return ego, (ego.vy, ego.r)
 
 
 def solve_ipopt(
@@ -392,6 +402,7 @@ class BicycleNMPC:
 
     def reset(self) -> None:
         self._u_applied = np.zeros(2)  # [delta, ax] commanded last tick
+        self._lpf: tuple[float, float] | None = None  # filtered (vy, r), state_lpf_tau
         self._warm: np.ndarray | None = None  # IPOPT primal guess
         self._X: np.ndarray | None = None  # last (shifted on a fallback) plan, (N+1, 8)
         self._fails = 0
@@ -645,6 +656,8 @@ class BicycleNMPC:
         t0 = time.perf_counter()
         c, N, J = self.cfg, self.cfg.N, self.cfg.J
         mu = max(mu, 1e-3)
+        if c.state_lpf_tau > 0:
+            ego, self._lpf = lowpass_vy_r(ego, self._lpf, c.state_lpf_tau, c.dt)
         s = rk4_step(ego.as_mpc_vector(), self._u_applied, self.params, c.dt)  # one-step delay compensation
         x0 = np.concatenate([s[3:6], s[0:3], self._u_applied])  # [X, Y, psi, vx, vy, r, delta, ax]
         shift = unwrap_near(ref.psi[0], x0[2]) - ref.psi[0]

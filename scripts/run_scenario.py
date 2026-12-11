@@ -110,6 +110,7 @@ def main() -> None:
         "--reference-config", type=Path, help="ReferenceConfig YAML (default: the built-in defaults)"
     )
     ap.add_argument("--mpc-config", type=Path, help="MPCConfig YAML (default: the built-in defaults)")
+    ap.add_argument("--nmpc-config", type=Path, help="NMPCConfig YAML for --controller nmpc (default: configs/mpc/nmpc.yaml)")
     ap.add_argument(
         "--controller",
         choices=["ltv", "nmpc"],
@@ -241,7 +242,7 @@ def main() -> None:
         check_disk(a.evidence, ticks * estimate_bytes_per_tick(specs, a.record_every, sim.dt))
         rec = EvidenceRecorder(a.evidence, sim, sim.dt, a.record_every, specs, a.safety)
     try:
-        nmpc = load_dataclass(NMPCConfig, _ROOT / "configs/mpc/nmpc.yaml") if a.controller == "nmpc" else None
+        nmpc = load_dataclass(NMPCConfig, a.nmpc_config or _ROOT / "configs/mpc/nmpc.yaml") if a.controller == "nmpc" else None
         gap = (
             {"junction_yield": True, "occlusion_cap": True, "gap_accept_a": 1.45} if a.junction_gap else {}
         )  # as run_x7_matrix.py
