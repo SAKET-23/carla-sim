@@ -1,6 +1,6 @@
 """Control (delta, ax) → CARLA-style actuator command; see Plan/01-theory/vehicle-model.md §8."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -87,3 +87,40 @@ def control_to_actuator(u: Control, vx: float, p: VehicleParams, lm: Longitudina
         else:
             brake = float(np.clip(lm.brake_gain * -required, 0.0, 1.0))
     return ActuatorCommand(steer=steer, throttle=throttle, brake=brake)
+
+
+class AccelFeedback:
+    """Integral correction on measured acceleration around the `control_to_actuator` feedforward: the table's coast row
+    is not the plant's in every drivetrain state (a car launched by setting its velocity coasts at ~-0.2 m/s², not the
+    table's -5), so a braking request would otherwise map to throttle. i += ki (ax_cmd - a_meas) dt, ax_ff = ax + i.
+    a_meas is the backward difference of vx, low-passed (tau 0.15 s: ~3 ticks, above the 0.05 s sample noise yet inside
+    the ~0.2-0.3 s plant lag so the loop stays damped). Frozen below HOLD_SPEED and after an override tick; no
+    integration further into a saturated throttle/brake."""
+
+    def __init__(self, dt: float = 0.05, tau: float = 0.15, ki: float = 3.0, limit: float = 6.0):
+        self.dt, self.ki, self.limit, self.alpha = dt, ki, limit, dt / (tau + dt)
+        self.reset()
+
+    def reset(self) -> None:
+        self.i, self.a, self._v, self._ax, self._sat = 0.0, 0.0, None, None, 0
+
+    def _measure(self, vx: float) -> None:
+        if self._v is not None:
+            self.a += self.alpha * ((vx - self._v) / self.dt - self.a)
+        self._v = vx
+
+    def override(self) -> None:
+        """A fallback/AEB/stop command replaced this tick's: the next tick must not integrate against it."""
+        self._ax = None
+
+    def command(self, u: Control, vx: float, p: VehicleParams, lm: LongitudinalMap) -> ActuatorCommand:
+        moving = self._v is not None and min(abs(vx), abs(self._v)) >= HOLD_SPEED
+        self._measure(vx)
+        if self._ax is not None and moving:
+            e = self._ax - self.a
+            if e * self._sat <= 0:  # not into a saturated actuator
+                self.i = float(np.clip(self.i + self.ki * e * self.dt, -self.limit, self.limit))
+        self._ax = u.ax
+        cmd = control_to_actuator(replace(u, ax=u.ax + self.i), vx, p, lm)
+        self._sat = 1 if cmd.throttle >= 1.0 else -1 if cmd.brake >= 1.0 else 0
+        return cmd

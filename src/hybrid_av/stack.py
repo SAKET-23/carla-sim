@@ -45,7 +45,7 @@ from hybrid_av.types import (
     TrackDetail,
     TrafficLightState,
 )
-from hybrid_av.vehicle.actuation import LongitudinalMap, control_to_actuator
+from hybrid_av.vehicle.actuation import AccelFeedback, LongitudinalMap, control_to_actuator
 from hybrid_av.vehicle.params import TyreParams, VehicleParams
 
 _CORRIDOR_AHEAD = 80.0  # m
@@ -210,9 +210,12 @@ class AutonomyStack:
         occlusion_cap: bool = False,
         friction_cap_mu: float | None = None,
         gap_accept_a: float | None = None,
+        accel_fb: bool | None = None,
     ):
         """frenet mode only: `tracker` (anything with track_details(), i.e. Tracker with filter imm) replaces the
-        constant-velocity predictions; mapping "local" feeds the lattice a costmap from the voxel grid."""
+        constant-velocity predictions; mapping "local" feeds the lattice a costmap from the voxel grid.
+        accel_fb: closed-loop acceleration correction of the MPC's command (AccelFeedback); None = on with a table
+        longitudinal map (the identified CARLA car), off with the linear LiteSim map."""
         if controller not in ("ltv", "nmpc"):
             raise ValueError(f"controller must be 'ltv' or 'nmpc', got {controller!r}")
         if controller == "nmpc":
@@ -258,6 +261,7 @@ class AutonomyStack:
         )
         self.safety, self.selector, self.aeb_cfg, self._aeb = safety, None, AebConfig(), AebState()
         self.last_control = Control(0.0, 0.0)
+        self._accel_fb = AccelFeedback(mpc_cfg.dt) if (lm.table_speeds if accel_fb is None else accel_fb) else None
         self.fb_cfg, self.shoulder_lane = (
             FallbackConfig(),
             None,
@@ -284,6 +288,8 @@ class AutonomyStack:
             self.extractor = FeatureExtractor(self.params, route)
         self.mpc.reset()
         self.last_control = Control(0.0, 0.0)
+        if self._accel_fb:
+            self._accel_fb.reset()
         self._d_real = 0.0  # steer_tau: modelled realised wheel angle
         self._go, self._go_until, self._go_t = False, 0.0, 0.0
         if self.safety:
@@ -330,9 +336,15 @@ class AutonomyStack:
         ego, mu = obs.ego, min(out.features.mu_est, 1.0 if mu_odd is None else mu_odd)
         route = self._routes[self._frame] if self.planner == "frenet" else self.route  # the lane being driven
         u = controlled_stop(ego, route, prev, mu, self.fb_cfg, self.params)
-        cmd = control_to_actuator(u, ego.vx, self.params, self.lm)
+        cmd = self._override(u, ego.vx)
         self.last_control = u
         return replace(out, command=cmd, control=u)
+
+    def _override(self, u: Control, vx: float) -> ActuatorCommand:
+        """A stop/fallback control: feedforward only, and the correction freezes for the next tick."""
+        if self._accel_fb:
+            self._accel_fb.override()
+        return control_to_actuator(u, vx, self.params, self.lm)
 
     def _solve(self, *args, **kw) -> MPCResult:
         """safety: a solver exception becomes a failed result for the fallback chain; an engaged AEB is a brake request."""
@@ -359,7 +371,7 @@ class AutonomyStack:
         if (
             level
         ):  # the fallback's command is what the plant gets: the controller starts its next solve from it
-            cmd = control_to_actuator(u, ego.vx, self.params, self.lm)
+            cmd = self._override(u, ego.vx)
             self.last_control = u
             self.mpc.notify_applied(u)
         objs = objects_from_ground_truth(ego, obs.objects, self.aeb_cfg)
@@ -368,6 +380,8 @@ class AutonomyStack:
         )  # fmt: skip
         if eng:
             cmd = ActuatorCommand(cmd.steer, 0.0, brake)
+            if self._accel_fb:
+                self._accel_fb.override()
         return replace(out, command=cmd, control=u, level=level, aeb=eng)
 
     def _act(self, obs: Observation, action: PolicyAction, features: FeatureFrame | None) -> StackOutput:
@@ -576,7 +590,11 @@ class AutonomyStack:
 
     def _finish(self, ego, action, feats, res, ref, traj=None) -> StackOutput:
         u = self._lag_compensated(res.control) if self.mpc_cfg.steer_tau > 0 else res.control
-        command = control_to_actuator(u, ego.vx, self.params, self.lm)
+        command = (
+            self._accel_fb.command(u, ego.vx, self.params, self.lm)
+            if self._accel_fb
+            else control_to_actuator(u, ego.vx, self.params, self.lm)
+        )
         if (
             action.brake >= 0.5 and ego.vx < HOLD_SPEED
         ):  # stop request at standstill: the MPC would creep (R-30)
