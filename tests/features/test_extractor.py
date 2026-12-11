@@ -235,3 +235,14 @@ def test_stop_dist_includes_junction_give_way_line_but_stop_s_does_not():
     assert feats(5.0, 80.0).raw[I_STOP_DIST] == 100.0  # beyond junction_range(5.0) = 50
     assert feats(12.7, 80.0).raw[I_STOP_DIST] == 80.0  # junction_range(12.7) = 90.6
     assert feats(5.0, 30.0, light=L.RED, dist_to_stop_line=20.0).raw[I_STOP_DIST] == 20.0
+
+
+def test_crossing_car_with_yaw_flipped_against_its_velocity_is_still_crossing():
+    # CARLA run a1b r4/9907: the cross car spins, its reported yaw ends up 180 deg off its motion (here: parallel to the
+    # route) while it drives across at 10 m/s; the direction of a moving object is its velocity, not its yaw
+    cross = ObjectState(5, ObjectClass.CAR, 80, -30, 0, 0.0, 4.5, 1.9, 1.5, 0, 10)
+    f = FeatureExtractor(VehicleParams(), RouteBuilder.straight(300, 13.89)).extract(
+        _obs(ego=EgoState(0, 50, 0, 0, 10, 0, 0), objects=(cross,), dist_to_junction=25.0), Control(0, 0), 0.05
+    )
+    np.testing.assert_allclose(f.raw[[I_CROSS_VEH_DIST, I_CROSS_VEH_SPEED, I_CROSS_VEH_TTC]], [30, 10, 3.0], atol=1e-6)
+    assert f.lead is None  # and it is not a same-direction lead either
