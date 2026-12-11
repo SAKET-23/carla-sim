@@ -234,7 +234,11 @@ class FrictionController:
             carla.WheelPhysicsControl(**{**{f: getattr(w, f) for f in _WHEEL_FIELDS}, "tire_friction": f})
             for w, f in zip(physics.wheels, frictions, strict=True)
         ]
+        v, w = self.vehicle.get_velocity(), self.vehicle.get_angular_velocity()
         self.vehicle.apply_physics_control(physics)
+        # the physics rebuild resets the motion state (13 m/s -> 0 in one tick at each wet-zone entry, 2026-12-11)
+        self.vehicle.set_target_velocity(v)
+        self.vehicle.set_target_angular_velocity(w)
         self._expected = frictions
 
     def verify(self) -> None:

@@ -221,6 +221,11 @@ class Actor:
 
     def set_target_velocity(self, velocity):
         self.target_velocity = velocity
+        self.velocity = velocity
+
+    def set_target_angular_velocity(self, velocity):
+        self.target_angular_velocity = velocity
+        self.angular_velocity = velocity
 
     def set_transform(self, transform):
         self.transform = transform
@@ -272,6 +277,9 @@ class Vehicle(Actor):
     def apply_physics_control(self, physics):
         if self.physics_apply_mode == "ok":
             self.physics = copy.deepcopy(physics)
+        self.velocity = self.angular_velocity = (
+            Vector3D()
+        )  # as CARLA 0.9.16: the physics rebuild drops the motion state
 
     def get_traffic_light(self):
         return None

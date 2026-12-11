@@ -318,3 +318,15 @@ def test_via_legs_concatenate_without_duplicates_and_without_via_unchanged(fake_
     with pytest.raises(TypeError):  # the stub traces nothing; only the leg sequence matters
         trace_waypoints(wmap, [0, 0, 0, 0], [0, 0, 0], planner=planner, via=[[100, 0, 0], [100, 100, 0]])
     assert legs == [(0, 100), (100, 100), (100, 0)]
+
+
+def test_friction_change_keeps_the_vehicle_moving(fake_carla):
+    """CARLA's apply_physics_control resets the velocity (13 m/s -> 0 in one tick at every wet-zone entry, 2026-12-11)."""
+    from tests.fakes.carla_fake import Vector3D
+
+    v = fake_carla.spawn_vehicle(tire_friction=3.5)
+    v.velocity, v.angular_velocity = Vector3D(13.0, 0.5, 0.0), Vector3D(0.0, 0.0, 12.0)
+    fc = FrictionController(v, [FrictionZone(20.0, 80.0, 0.35)], tire_scale=0.1127)
+    assert fc.update(25.0) is True
+    assert (v.get_velocity().x, v.get_velocity().y) == (13.0, 0.5)
+    assert v.get_angular_velocity().z == 12.0
