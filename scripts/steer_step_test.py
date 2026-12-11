@@ -10,7 +10,14 @@ import numpy as np
 import yaml
 
 V0, STEPS, STEP_S = 8.0, (0.0, 0.1, 0.0, -0.1), 2.0
-FIXTURE = Path(__file__).resolve().parents[1] / "tests/integration/fixtures/town03_points.yaml"
+ROUTES = Path(__file__).resolve().parents[1] / "configs/scenarios/carla_routes.yaml"
+
+
+def straight_route() -> dict:
+    """First nominal_highway route (Town04_Opt, picked on a pod as a highway run): the test drives only its first ~76 m
+    (1.5 s hold + 4 steps of 2 s at 8 m/s), straight on the highway, and never reaches its end."""
+    e = yaml.safe_load(ROUTES.read_text())["nominal_highway"][0]
+    return {k: e[k] for k in ("town", "start", "goal")}
 
 
 def sign_changes(r: np.ndarray, eps: float = 1e-3) -> int:
@@ -24,23 +31,22 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=Path("runs/steer_step.npz"))
     ap.add_argument("--port", type=int, default=2000)
-    ap.add_argument("--town", default="Town03_Opt")
-    ap.add_argument("--fixture", type=Path, default=FIXTURE)
     ap.add_argument("--dry-run", action="store_true", help="print the plan and exit (no CARLA)")
     a = ap.parse_args(argv)
     if a.dry_run:
         print(
             f"plan: hold {V0} m/s (P-loop), steer steps {STEPS} for {STEP_S} s each at 20 Hz, port {a.port}"
         )
-        print(f"      route: straight fixture {a.fixture} in {a.town}; output {a.out}")
+        rc = straight_route()
+        print(f"      route: {rc['town']} {rc['start']} -> {rc['goal']}; output {a.out}")
         return
     from hybrid_av.sim.carla_backend.client import CarlaSimConfig
-    from hybrid_av.sim.carla_backend.routes import plain_scenario, straight_route
+    from hybrid_av.sim.carla_backend.routes import plain_scenario
     from hybrid_av.sim.carla_backend.sim import CarlaSim
     from hybrid_av.types import ActuatorCommand
 
-    rc = straight_route(yaml.safe_load(a.fixture.read_text()), a.town)
-    sim = CarlaSim(CarlaSimConfig(town=a.town, port=a.port, sensors=None, no_rendering=True))
+    rc = straight_route()
+    sim = CarlaSim(CarlaSimConfig(town=rc["town"], port=a.port, sensors=None, no_rendering=True))
     try:
         obs = sim.reset(plain_scenario(rc, V0))
         n_hold, n_step = round(1.5 / sim.dt), round(STEP_S / sim.dt)

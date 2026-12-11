@@ -18,6 +18,8 @@ def build(seed: int, c: dict) -> Scenario:
         "gap_mean": float(rng.uniform(*c["gap_mean"])), "gap_min": c["gap_min"], "path_offset": c["cross_path_offset"],
     })  # fmt: skip
     rough = float(rng.uniform(*c["roughness"]))
+    if c["hole_t"]:  # drawn last: the other draws of a seed do not move
+        stream.params["hole"] = (float(rng.uniform(*c["hole_t"])), float(rng.uniform(*c["hole_w"])))
     return Scenario(
         "unprotected_left", seed, route, None, (), 1.0, (stream,), (), (tuple(c["junction"]),),
         c["time_limit"], c["start_speed"], rough,

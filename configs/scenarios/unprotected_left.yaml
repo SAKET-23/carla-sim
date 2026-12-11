@@ -13,3 +13,5 @@ gap_min: 2.5
 start_speed: 5.0
 roughness: [0.0, 0.3]
 time_limit: 120.0
+hole_t: null  # [lo, hi] s: a gap in the stream begins at the conflict point at this time (null: none; CARLA maneuver sets)
+hole_w: null  # [lo, hi] s: width of that gap; the stack needs about 7 s from standstill (results/carla/merge_diagnosis.md)

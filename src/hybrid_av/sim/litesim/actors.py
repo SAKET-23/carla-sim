@@ -32,10 +32,11 @@ class ActorManager:
 
     def _pose(self, s: float, lateral: float) -> tuple[float, float, float, float, float]:
         """World (x, y), route heading and left normal (nx, ny) at s, offset by `lateral`."""
-        d = self.route.sample(np.array([s]))
+        on = min(max(s, 0.0), self.route.length)
+        d = self.route.sample(np.array([on]))
         psi = float(d["psi"][0])
         nx, ny = -math.sin(psi), math.cos(psi)
-        over = max(s - self.route.length, 0.0)  # past the route end: continue straight, do not park on it
+        over = s - on  # past either route end: continue straight, do not park on it (behind the start: s < 0)
         x, y = float(d["x"][0]) + over * math.cos(psi), float(d["y"][0]) + over * math.sin(psi)
         return x + lateral * nx, y + lateral * ny, psi, nx, ny
 
@@ -79,12 +80,21 @@ class ActorManager:
                 for d, s in self._streams(a):
                     lane = {"actor": a, "dir": d, "s": s, "spawns": [], "n": 0}
                     # pre-roll so the stream is already flowing at t = 0
-                    lane["next"] = -2 * _SPAWN_DIST / a.params["speed"] + self._gap(a)
+                    lane["next"] = self._next_spawn(a, -2 * _SPAWN_DIST / a.params["speed"])
                     self._cross.append(lane)
 
     def _gap(self, a: ScriptedActor, rng: np.random.Generator | None = None) -> float:
         p = a.params
         return p["gap_min"] + (rng or self._rng).exponential(p["gap_mean"] - p["gap_min"])
+
+    def _next_spawn(self, a: ScriptedActor, t: float) -> float:
+        """Spawn time after t. `hole` = (t, width): no car reaches the conflict point from t to t + width (s), so the
+        stream is guaranteed one gap of that width; a spawn that would fall inside it moves to its end."""
+        nxt = t + self._gap(a)
+        if "hole" in a.params:
+            lo = a.params["hole"][0] - _SPAWN_DIST / a.params["speed"]  # arrival time -> spawn time
+            nxt = lo + a.params["hole"][1] if lo < nxt < lo + a.params["hole"][1] else nxt
+        return nxt
 
     def sample_gaps(self, stream_index: int, n: int) -> np.ndarray:
         """Next n headways of a stream, from a separate generator (simulation unaffected)."""
@@ -272,7 +282,7 @@ class ActorManager:
         while lane["next"] <= te:
             lane["spawns"].append((lane["next"], lane["n"]))
             lane["n"] += 1
-            lane["next"] += self._gap(a)
+            lane["next"] = self._next_spawn(a, lane["next"])
         lane["spawns"] = [(ts, n) for ts, n in lane["spawns"] if v * (te - ts) - _SPAWN_DIST <= _SPAWN_DIST]
         d, res = lane["dir"], []
         for ts, n in lane["spawns"]:

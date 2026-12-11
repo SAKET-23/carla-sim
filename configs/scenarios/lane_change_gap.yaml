@@ -10,3 +10,10 @@ follower_gap: [5.0, 60.0]  # m behind the ego start
 follower_rel_speed: [-5.0, 5.0]  # follower speed minus ego start speed
 car_length: 4.5
 time_limit: 120.0
+# Highway traffic (CARLA maneuver set; null: only the lead and the follower above). The target lane (+1) and the right
+# lane (-1) carry IDM cars, stream_n ahead and behind; the target lane has one gap of stream_hole m beside the start.
+stream_v: null  # [lo, hi] m/s desired speed of the target lane; the right lane is 2 m/s slower
+stream_headway: [45.0, 70.0]  # m between consecutive cars (1.9-2.9 s at 24 m/s)
+stream_hole: [120.0, 145.0]  # m between the target-lane car ahead of the start and the one behind it (>= 2 (5 + 1.8 v) + length)
+stream_ahead: [5.0, 20.0]  # m, centre of the first target-lane car ahead of the ego start
+stream_n: 3

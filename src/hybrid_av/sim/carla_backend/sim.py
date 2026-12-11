@@ -20,6 +20,7 @@ from hybrid_av.sim.carla_backend.scenario_setup import (
     FrictionController,
     chord_s,
     junction_entries,
+    resolve_site,
     route_from_waypoints,
     route_lights,
     snap_start,
@@ -155,12 +156,16 @@ class CarlaSim:
                 rc["goal"],
                 rc["town"],
             )
+        if rc.get("site"):
+            rc = {**rc, **resolve_site(self.world, wmap, rc["site"])}
+            log.warning("site %s on %s: %s -> %s", rc["site"], rc["town"], rc["start"], rc["goal"])
         wps = trace_waypoints(wmap, rc["start"], rc["goal"], via=rc.get("via", ()))
         rc = {**rc, "start": snap_start(rc["start"], wps)}  # the ego spawns on its route
         self._route = route_from_waypoints(wps, rc.get("cache"))
-        if rc.get("time_from_route"):  # scenarios.md: time limit = length / (0.5 * speed limit) + slack
+        if rc.get("time_from_route"):  # scenarios.md: time limit = length / (0.5 * speed limit) + slack + the designed wait
             lim = float(rc.get("time_limit_speed") or np.median(self._route.speed_limit))
-            sc = dataclasses.replace(sc, time_limit=self._route.length / (0.5 * lim) + _TIME_SLACK)
+            wait = max((sum(a.params["hole"]) for a in sc.actors if "hole" in a.params), default=0.0)  # last stream gap ends
+            sc = dataclasses.replace(sc, time_limit=self._route.length / (0.5 * lim) + _TIME_SLACK + wait)
             self._sc = sc
         self._wp_s = chord_s(wps)
         self._pitch = wrap_angle(
