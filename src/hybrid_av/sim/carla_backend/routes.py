@@ -3,6 +3,7 @@
 import dataclasses
 from pathlib import Path
 
+import numpy as np
 import yaml
 
 from hybrid_av.sim.base import FrictionZone
@@ -45,12 +46,15 @@ def carla_scenario(
     route["time_from_route"] = True
     # optional wet-curve variant (E1): the zone in CARLA-route s (LiteSim's zone lies past the end of a short CARLA route),
     # the entry speed, the calibrated tire scale and the LiteSim wetness cue
-    route |= {k: entry[k] for k in ("tire_friction_scale", "wetness_cue") if k in entry}
+    route |= {k: entry[k] for k in ("tire_friction_scale", "wetness_cue", "time_limit_speed") if k in entry}
     changes = {}
     if "friction_zone" in entry:
         changes["friction_zones"] = (FrictionZone(*entry["friction_zone"]),)
     if "start_speed" in entry:
         changes["ego_start_speed"] = float(entry["start_speed"])
+    if "start_speed_range" in entry:  # one draw per seed, so seeds are not copies of one run
+        lo, hi = entry["start_speed_range"]
+        changes["ego_start_speed"] = float(np.random.default_rng(seed).uniform(lo, hi))
     return dataclasses.replace(sc, route=None, carla_route=route, **changes)
 
 

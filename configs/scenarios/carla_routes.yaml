@@ -122,6 +122,19 @@ wet_curve_hard_v22_mu20:
   start_speed: 22.0
   tire_friction_scale: 0.1127
   wetness_cue: true
+# A4 in CARLA (2026-12-11): the hard variant at LiteSim's speed limit (13.89 m/s; the town default 8.33 m/s kept the base
+# policy below the grip limit, so it never failed), entry speed drawn per seed (LiteSim's 12-14 m/s), grip held at the
+# calibrated mu 0.35 (k* is calibrated only there). The time limit keeps the hard variant's speed so it does not shrink.
+wet_curve_fast:
+  town: Town03_Opt
+  start: [-11.97, -204.81, 0.0, -178.6]
+  goal: [-84.97, -151.12, 0.0]
+  friction_zone: [23.0, 89.0, 0.35]
+  start_speed_range: [12.0, 14.0]
+  tire_friction_scale: 0.1127
+  wetness_cue: true
+  cache: {speed_limit: 13.89}
+  time_limit_speed: 8.333333333333334
 merge_deadlock:
   town: Town03_Opt
   start: [-85.1, 156.96, 0.0, 89.8]

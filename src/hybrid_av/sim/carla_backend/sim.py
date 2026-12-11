@@ -151,7 +151,7 @@ class CarlaSim:
         rc = {**rc, "start": snap_start(rc["start"], wps)}  # the ego spawns on its route
         self._route = route_from_waypoints(wps, rc.get("cache"))
         if rc.get("time_from_route"):  # scenarios.md: time limit = length / (0.5 * speed limit) + slack
-            lim = float(np.median(self._route.speed_limit))
+            lim = float(rc.get("time_limit_speed") or np.median(self._route.speed_limit))
             sc = dataclasses.replace(sc, time_limit=self._route.length / (0.5 * lim) + _TIME_SLACK)
             self._sc = sc
         self._wp_s = chord_s(wps)
