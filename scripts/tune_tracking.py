@@ -79,7 +79,7 @@ def run_route(job: tuple) -> dict:
         "heading_rmse_deg": m["heading_rmse_deg_ss"],
         "cross_track_rmse": m["cross_track_rmse_ss"],
         "steering_jerk_rms": m["steering_jerk_rms_ss"],
-        "fallback_ticks": int((res.trace["mpc_status"] >= 2).sum()),
+        "fallback_ticks": int(np.isin(res.trace["mpc_status"], (2, 3)).sum()),
         "course_error_deg": heading_rmse_deg(course[ss]) if ss.any() else float("nan"),
         "route_completion": res.route_completion,
     }

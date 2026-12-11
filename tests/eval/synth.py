@@ -40,7 +40,7 @@ def make_bench(d, n_seeds=12):
                 v = np.linspace(2, 12, T) + rng.normal(0, 0.1, T)
                 z = np.clip(rng.normal(0, 0.5, (T, 24)), -1, 1).astype(np.float32)
                 z[:, 20] = np.linspace(-1, 1, T)
-                np.savez(d / "traces" / f"{m}__{fam}__{s}.npz", t=np.arange(T) * 0.05, x=np.linspace(0, 100, T), y=rng.normal(0, 1, T).cumsum() * 0.1, vx=v, r=rng.normal(0, 0.05, T), mu_true=np.where(np.arange(T) > 60, 0.3, 1.0), route_s=np.linspace(0, 100, T), solve_ms=rng.uniform(2, 10, T), z=z)  # fmt: skip
+                np.savez(d / "traces" / f"{m}__{fam}__{s}.npz", t=np.arange(T) * 0.05, x=np.linspace(0, 100, T), y=rng.normal(0, 1, T).cumsum() * 0.1, vx=v, r=rng.normal(0, 0.05, T), mu_true=np.where(np.arange(T) > 60, 0.3, 1.0), route_s=np.linspace(0, 100, T), solve_ms=rng.uniform(2, 10, T), mpc_status=np.zeros(T, np.int8), z=z)  # fmt: skip
     (d / "policies").mkdir(exist_ok=True)
     for name in ("M0", "M3_wet"):
         p = CompactPolicy()

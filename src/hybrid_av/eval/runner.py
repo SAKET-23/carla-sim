@@ -23,7 +23,8 @@ from hybrid_av.sim.litesim.rules import ego_box_offset
 from hybrid_av.stack import AutonomyStack
 
 POLICY_PERIOD = 2  # steps (10 Hz)
-_STATUS = {"solved": 0, "solved_inaccurate": 1, "fallback_shift": 2, "fallback_brake": 3}
+_STATUS = {"solved": 0, "solved_inaccurate": 1, "fallback_shift": 2, "fallback_brake": 3, "hold": 4}
+FALLBACK_CODES = (2, 3)  # 4 (hold) is not a fallback
 _SLACK_EPS = 1e-3
 DIAG_KEYS = ("iter", "hit_cap") + tuple(f"{a}_{f}" for a in ("act", "dual") for f in DIAG_FAMILIES)
 INFRACTION_KEYS = (
@@ -51,6 +52,7 @@ class EpisodeResult:
     mpc_solve_ms_p50: float
     mpc_solve_ms_p99: float
     mpc_fallbacks: int
+    mpc_hold_ticks: int
     slack_friction_steps: int
     max_lat_accel_ratio: float
     min_ttc: float
@@ -219,7 +221,8 @@ def run_episode(
     if scenario.lanes != (0, 0):
         tr["lane_edges_xy"] = LaneSet(route, *scenario.lanes).edge_lines()  # for the BEV video
     completion = 1.0 if info.route_completed else min(1.0, info.route_s / route.length)
-    p = solve_time_percentiles(tr["solve_ms"])
+    live = tr["mpc_status"] != _STATUS["hold"]  # hold ticks do not call the solver
+    p = solve_time_percentiles(tr["solve_ms"][live] if live.any() else tr["solve_ms"])
     return EpisodeResult(
         scenario=scenario.name,
         seed=scenario.seed,
@@ -231,7 +234,8 @@ def run_episode(
         steering_jerk_rms=steering_jerk_rms(tr["delta"], sim.dt),
         mpc_solve_ms_p50=p["p50"],
         mpc_solve_ms_p99=p["p99"],
-        mpc_fallbacks=int(np.sum(tr["mpc_status"] >= 2)),
+        mpc_fallbacks=int(np.isin(tr["mpc_status"], FALLBACK_CODES).sum()),
+        mpc_hold_ticks=int(np.sum(tr["mpc_status"] == _STATUS["hold"])),
         slack_friction_steps=int(np.sum(tr["slack_f"] > _SLACK_EPS)),
         max_lat_accel_ratio=max_lat_accel_ratio(tr["vx"], tr["r"], tr["mu_true"]),
         min_ttc=float(np.min(tr["ttc_min"])),

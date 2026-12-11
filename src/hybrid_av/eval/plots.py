@@ -245,7 +245,7 @@ def plot_attribution_shift(base, edited, traces, out):
 def plot_solve_time_hist(traces, out, methods=WET_METHODS):
     fig, ax = plt.subplots(figsize=(6, 4))
     for m in methods:
-        s = [t["solve_ms"] for (mm, _, _), t in traces.items() if mm in {_m(m, f) for f in SHORT}]
+        s = [t["solve_ms"][t["mpc_status"] != 4] for (mm, _, _), t in traces.items() if mm in {_m(m, f) for f in SHORT}]
         if s:
             ax.hist(np.concatenate(s), bins=40, alpha=0.5, label=m)
     ax.axvline(20, color="r", ls="--")

@@ -722,7 +722,7 @@ class BicycleNMPC:
                 self._u_applied = np.array([control.delta, control.ax])
                 return MPCResult(
                     control,
-                    "solved",
+                    "hold",
                     time.perf_counter() - t0,
                     to_legacy(self._X).copy(),
                     0.0,

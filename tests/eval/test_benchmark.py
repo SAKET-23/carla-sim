@@ -23,7 +23,7 @@ def _result(**kw):
     d = {
         "scenario": "x", "seed": 0, "route_completion": 1.0, "infractions": {k: 0 for k in KEYS},
         "driving_score": 100.0, "cross_track_rmse": 0.0, "heading_rmse_deg": 0.0, "steering_jerk_rms": 0.0,
-        "mpc_solve_ms_p50": 1.0, "mpc_solve_ms_p99": 1.0, "mpc_fallbacks": 0, "slack_friction_steps": 0,
+        "mpc_solve_ms_p50": 1.0, "mpc_solve_ms_p99": 1.0, "mpc_fallbacks": 0, "mpc_hold_ticks": 0, "slack_friction_steps": 0,
         "max_lat_accel_ratio": 0.5, "min_ttc": 10.0, "deadlock": False, "duration": 10.0, "trace": {},
     }  # fmt: skip
     d.update(kw)

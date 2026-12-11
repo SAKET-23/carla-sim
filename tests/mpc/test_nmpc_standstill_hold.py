@@ -41,6 +41,6 @@ def test_hold_returns_hold_without_solver():
     nmpc._ipopt = None  # would raise if called
     nmpc._u_applied = np.array([0.05, 0.0])
     res = nmpc.solve(ego, _ref(0.0), 1.0, specs=())
-    assert res.status == "solved"
+    assert res.status == "hold"
     assert res.control.delta == pytest.approx(0.05) and res.control.ax == nmpc.cfg.ax_min
     assert nmpc._reinit and nmpc._X is not None

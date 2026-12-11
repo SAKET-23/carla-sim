@@ -303,3 +303,9 @@ def test_l2_steering_limited_to_grip():
                         mu_hat=mu, traj=traj, route=ROUTE)  # fmt: skip
     k_us = P.m / P.L * (P.b / P.Cf - P.a / P.Cr)
     assert abs(u.delta) <= 0.9 * mu * G * (P.L + k_us * v**2) / v**2 + 1e-9
+
+
+def test_hold_is_not_a_fault():
+    sel = FallbackSelector(P, CFG)
+    for _ in range(5):
+        assert _step(sel, _res("hold"))[0] == 0

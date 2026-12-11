@@ -70,7 +70,8 @@ def summarise(cols: dict[str, np.ndarray], max_iter: int) -> dict:
         _pct(cols["slack_f"] > SLACK_EPS),
         _pct(cols["slack_o"] > SLACK_EPS),
     )
-    out["mpc_fallback_steps"] = int((cols["mpc_status"] >= 2).sum())
+    out["mpc_fallback_steps"] = int(np.isin(cols["mpc_status"], (2, 3)).sum())
+    out["mpc_hold_steps"] = int((cols["mpc_status"] == 4).sum())
     out["fb_level_steps"] = int((cols["fb_level"] > 0).sum())
     out["aeb_steps"] = int(cols["aeb"].sum())
     return out

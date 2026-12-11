@@ -55,8 +55,9 @@ def test_mpc_fallback():
     tr["mpc_status"][150] = 1  # solved_inaccurate is not a fallback
     tr["mpc_status"][200] = 2
     tr["mpc_status"][250] = 3
+    tr["mpc_status"][300] = 4  # hold: a standstill tick, not a fallback
     m = steady_state_mask(tr, _sc(), DT)
-    assert m[150] and not m[200] and not m[250]
+    assert m[150] and not m[200] and not m[250] and m[300]
 
 
 def test_uses_trace_time_key():

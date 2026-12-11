@@ -111,7 +111,7 @@ class MPCResult:
     """On `fallback_*` statuses, `cost`, `slack_friction_max` and `slack_obstacle_max` are 0.0 and not meaningful; read `status` first."""
 
     control: Control  # first move, after any fallback
-    status: Literal["solved", "solved_inaccurate", "fallback_shift", "fallback_brake"]
+    status: Literal["solved", "solved_inaccurate", "fallback_shift", "fallback_brake", "hold"]
     solve_time: float  # s, wall clock including assembly
     predicted: np.ndarray  # (N+1, 6)
     slack_friction_max: float
