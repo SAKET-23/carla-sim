@@ -112,6 +112,9 @@ class NMPCConfig:
     )
     obstacle_margin: float = 1.0  # m added to half-widths in the object rows (as MPCConfig)
     state_lpf_tau: float = 0.0  # s, first-order low-pass on the measured vy, r before the solve (0 = off; C3: CARLA's r chatters at 6-10 Hz)
+    standstill_hold: bool = (
+        False  # C5: at standstill with a stop asked for, hold the brake without calling the solver
+    )
     terminal_stop: bool = True  # v_N <= v_cap while a yield row is active (control-1 4.3)
     a_comfort: float = 3.0
     spec_prob_min: float = 0.15
@@ -207,6 +210,17 @@ def _build_nlp(model: CasadiModel, cfg: NMPCConfig) -> dict:
     lbg = np.concatenate([np.zeros(n_g), np.full(len(ineq), -np.inf)])
     ubg = np.zeros(n_g + len(ineq))
     return {"solver": solver, "lbw": lbw, "ubw": ubw, "lbg": lbg, "ubg": ubg, "model": model}
+
+
+_HOLD_V = 0.3  # m/s, |vx| below this counts as stopped
+_HOLD_STOP_DIST = 2.0  # m, a yield row this close (or less) asks to stay stopped
+
+
+def should_hold(vx: float, ref_v: np.ndarray, stop_dist: float | None, cfg: NMPCConfig) -> bool:
+    """Stopped and the reference asks to stay so: ref.v ~ 0 over the first third of the horizon, or a yield row within _HOLD_STOP_DIST."""
+    if abs(vx) >= _HOLD_V:
+        return False
+    return bool(ref_v[: cfg.N // 3].max() < 0.1 or (stop_dist is not None and stop_dist <= _HOLD_STOP_DIST))
 
 
 def lowpass_vy_r(ego: EgoState, mem: tuple[float, float] | None, tau: float, dt: float):
@@ -692,6 +706,31 @@ class BicycleNMPC:
             )  # a full-braking plan: steering would only ease the brake
         if brake_request or latched:
             ref = Reference(ref.x, ref.y, ref.psi, np.zeros_like(ref.v), ref.kappa, ref.s)
+        if c.standstill_hold:
+            stop = min(slotted[j].s_a for j in yield_slots) - ref.s[0] if yield_slots else None
+            if should_hold(
+                x0[3], ref.v, stop, c
+            ):  # the QP returns MINSTEP here (C5); keep the state for the next real solve
+                self._X, self._warm, self._fails, self._reinit, self._brake_next = (
+                    np.tile(x0, (N + 1, 1)),
+                    None,
+                    0,
+                    True,
+                    False,
+                )
+                control = Control(delta=float(self._u_applied[0]), ax=c.ax_min)
+                self._u_applied = np.array([control.delta, control.ax])
+                return MPCResult(
+                    control,
+                    "solved",
+                    time.perf_counter() - t0,
+                    to_legacy(self._X).copy(),
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    None,
+                )
         rows_c = np.tile(_NO_ROW, (N, 2, 1))
         if corridor is not None:  # nodes 1..N, left then right
             rows_c = np.stack(
