@@ -295,6 +295,8 @@ class FrictionController:
 
         self.vehicle, self.zones = vehicle, tuple(zones)
         self.base = [w.tire_friction for w in vehicle.get_physics_control().wheels]
+        if self.zones:  # CARLA shares a TireConfig between vehicles; this re-apply duplicates the ego's (car still at rest)
+            vehicle.apply_physics_control(vehicle.get_physics_control())
         xy, s = np.asarray(xy, float), np.asarray(s, float)
         spawn = vehicle.get_transform().location
         bp_lib = world.get_blueprint_library()

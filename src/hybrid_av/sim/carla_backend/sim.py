@@ -245,7 +245,10 @@ class CarlaSim:
         )  # spawn-time pose; _unwrap is not live yet
         self._director.spawn(ego0)
         if cfg.n_bg_vehicles or cfg.n_bg_walkers:  # all in s.actors, so _observe lists them in objects
-            spawn_background(s, random.Random(sc.seed), cfg.n_bg_vehicles, cfg.n_bg_walkers)
+            spawn_background(
+                s, random.Random(sc.seed), cfg.n_bg_vehicles, cfg.n_bg_walkers,
+                exclude=cfg.ego_blueprint if sc.friction_zones else None,  # no tyre config shared with the ego
+            )
         collision = self.world.spawn_actor(
             bp_lib.find("sensor.other.collision"), carla.Transform(), attach_to=ego
         )

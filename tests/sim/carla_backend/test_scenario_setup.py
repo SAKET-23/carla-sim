@@ -181,6 +181,20 @@ def test_friction_readback_mismatch_raises(fake_carla):
             _drive(fake_carla, v, fc, x)
 
 
+def test_friction_controller_gives_the_ego_its_own_tyre_config_at_rest(fake_carla):
+    # CARLA shares a TireConfig between vehicles until apply_physics_control duplicates it: a traffic car leaving the
+    # box would reset the ego's grip (friction_drop, 2026-12-11). Applied once at construction, before the car moves.
+    v = fake_carla.spawn_vehicle(tire_friction=3.5)
+    calls = []
+    orig = v.apply_physics_control
+    v.apply_physics_control = lambda ph: (calls.append(ph), orig(ph))
+    xs = np.arange(0.0, 200.0)
+    FrictionController(fake_carla.last_world, v, [FrictionZone(50.0, 80.0, 0.35)], 0.3, np.c_[xs, 0 * xs], xs, [])
+    assert len(calls) == 1 and [w.tire_friction for w in calls[0].wheels] == [3.5] * 4
+    FrictionController(fake_carla.last_world, v, [], 0.3, np.c_[xs, 0 * xs], xs, [])
+    assert len(calls) == 1  # no zone: nothing to isolate
+
+
 def test_friction_check_skips_a_car_that_slid_out_of_the_box(fake_carla):
     # a car sliding wide leaves the box inside the zone's s-range: back on dry ground, which is not a failed box
     v, fc, _ = _friction(fake_carla, [FrictionZone(20.0, 80.0, 0.35)])

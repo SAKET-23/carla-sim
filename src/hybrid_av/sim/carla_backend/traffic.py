@@ -177,6 +177,7 @@ def spawn_background(
     spawns: list | None = None,
     n_cyclists: int = 0,
     walker_pairs: list | None = None,
+    exclude: str | None = None,
 ):
     """Spawn up to `n_vehicles` Traffic Manager vehicles (on `spawns`, default the shuffled map spawn points) and
     `n_walkers` walkers with AI controllers; returns the vehicles and walkers (not the controllers).
@@ -191,7 +192,7 @@ def spawn_background(
         spawns = world.get_map().get_spawn_points()
         rng.shuffle(spawns)
     spawned = []
-    vehicles = bp_lib.filter("vehicle.*")
+    vehicles = [b for b in bp_lib.filter("vehicle.*") if b.id != exclude]  # exclude: the ego's, so no tyre config is shared
     for transform in spawns[:n_vehicles]:
         vehicle = world.try_spawn_actor(rng.choice(vehicles), transform)
         if vehicle is not None:
