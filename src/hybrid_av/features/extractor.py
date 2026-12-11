@@ -23,6 +23,11 @@ JUNCTION_RANGE = 50.0  # m, minimum
 JUNCTION_PLAN_DECEL = 1.0  # m/s², planning decel for the junction stop
 JUNCTION_MARGIN = 10.0  # m
 _VEHICLES = (ObjectClass.CAR, ObjectClass.TRUCK, ObjectClass.CYCLIST)
+MOVING = 1.0  # m/s: above this an object's direction is its velocity's (CARLA cross cars spin: yaw ends up 180 deg off)
+
+
+def _heading(o: ObjectState) -> float:
+    return float(np.arctan2(o.vy, o.vx)) if np.hypot(o.vx, o.vy) >= MOVING else o.yaw
 
 
 def junction_range(vx: float) -> float:
@@ -129,7 +134,7 @@ class FeatureExtractor:
         e, best = obs.ego, None
         for o in obs.objects:
             pr = self._project(o, ego_s, e.x, e.y, e.psi)
-            if abs(wrap_angle(o.yaw - pr.heading)) >= SAME_DIR:
+            if abs(wrap_angle(_heading(o) - pr.heading)) >= SAME_DIR:
                 continue
             if abs(pr.lateral - self.lateral_target) > self.p.width / 2 + CORRIDOR_MARGIN:
                 continue
@@ -191,7 +196,7 @@ class FeatureExtractor:
             if o.cls not in _VEHICLES or speed < CLOSING_MIN:
                 continue
             pr = self._project(o, self._s_hint, e.x, e.y, e.psi)
-            if abs(wrap_angle(o.yaw - pr.heading)) <= SAME_DIR:
+            if abs(wrap_angle(_heading(o) - pr.heading)) <= SAME_DIR:
                 continue
             d = np.array([o.vx, o.vy]) * CROSS_HORIZON
             den = _cross(d, seg)
