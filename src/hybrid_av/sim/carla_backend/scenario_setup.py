@@ -265,6 +265,8 @@ class FrictionController:
 
     def update(self, route_s: float) -> FrictionZone | None:
         """The zone whose box value the wheels currently report (what the car really has), else None."""
+        if not self.zones:
+            return None  # no read-back RPC on routes without a zone
         i = next((i for i, z in enumerate(self.zones) if z.s_start <= route_s <= z.s_end), None)
         self._due = None if i is None else (i, self._due[1] + 1 if self._due and self._due[0] == i else 1)
         got = self._readback()
