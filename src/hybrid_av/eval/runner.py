@@ -1,5 +1,6 @@
 """run_episode: Sim + AutonomyStack + ActionSource -> EpisodeResult (interfaces.md section 11)."""
 
+import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -23,7 +24,8 @@ from hybrid_av.sim.litesim.rules import ego_box_offset
 from hybrid_av.stack import AutonomyStack
 
 POLICY_PERIOD = 2  # steps (10 Hz)
-_STATUS = {"solved": 0, "solved_inaccurate": 1, "fallback_shift": 2, "fallback_brake": 3}
+_STATUS = {"solved": 0, "solved_inaccurate": 1, "fallback_shift": 2, "fallback_brake": 3, "hold": 4}
+FALLBACK_CODES = (2, 3)  # 4 (hold) is not a fallback
 _SLACK_EPS = 1e-3
 DIAG_KEYS = ("iter", "hit_cap") + tuple(f"{a}_{f}" for a in ("act", "dual") for f in DIAG_FAMILIES)
 INFRACTION_KEYS = (
@@ -51,6 +53,7 @@ class EpisodeResult:
     mpc_solve_ms_p50: float
     mpc_solve_ms_p99: float
     mpc_fallbacks: int
+    mpc_hold_ticks: int
     slack_friction_steps: int
     max_lat_accel_ratio: float
     min_ttc: float
@@ -138,7 +141,10 @@ def run_episode(
     truth: list[list] = []
     ground_truth = getattr(sim, "ground_truth", None)  # LiteSim lists hidden actors too
     k = 0
+    t_prev = None  # wall time of the previous tick start
     while True:
+        t_now = time.perf_counter()
+        tick_ms, t_prev = (np.nan if t_prev is None else (t_now - t_prev) * 1e3), t_now
         obs_now = obs
         truth_now = list(ground_truth() if ground_truth else obs_now.objects)  # pre-step, like obs_now
         delta_meas = getattr(
@@ -161,7 +167,7 @@ def run_episode(
             "cross_track": feats.lateral - action.delta_y,
             "heading_err": course_error(ego, route, feats.route_s),
             "route_s": feats.route_s, "mpc_status": _STATUS[out.mpc.status],
-            "solve_ms": out.mpc.solve_time * 1e3,
+            "solve_ms": out.mpc.solve_time * 1e3, "tick_ms": tick_ms,  # wall time since the previous tick start
             "slack_f": out.mpc.slack_friction_max, "slack_o": out.mpc.slack_obstacle_max,
             "ttc_min": _ttc_min(feats, ego.vx),
             "policy_step": is_policy,
@@ -219,7 +225,8 @@ def run_episode(
     if scenario.lanes != (0, 0):
         tr["lane_edges_xy"] = LaneSet(route, *scenario.lanes).edge_lines()  # for the BEV video
     completion = 1.0 if info.route_completed else min(1.0, info.route_s / route.length)
-    p = solve_time_percentiles(tr["solve_ms"])
+    live = tr["mpc_status"] != _STATUS["hold"]  # hold ticks do not call the solver
+    p = solve_time_percentiles(tr["solve_ms"][live] if live.any() else tr["solve_ms"])
     return EpisodeResult(
         scenario=scenario.name,
         seed=scenario.seed,
@@ -231,7 +238,8 @@ def run_episode(
         steering_jerk_rms=steering_jerk_rms(tr["delta"], sim.dt),
         mpc_solve_ms_p50=p["p50"],
         mpc_solve_ms_p99=p["p99"],
-        mpc_fallbacks=int(np.sum(tr["mpc_status"] >= 2)),
+        mpc_fallbacks=int(np.isin(tr["mpc_status"], FALLBACK_CODES).sum()),
+        mpc_hold_ticks=int(np.sum(tr["mpc_status"] == _STATUS["hold"])),
         slack_friction_steps=int(np.sum(tr["slack_f"] > _SLACK_EPS)),
         max_lat_accel_ratio=max_lat_accel_ratio(tr["vx"], tr["r"], tr["mu_true"]),
         min_ttc=float(np.min(tr["ttc_min"])),

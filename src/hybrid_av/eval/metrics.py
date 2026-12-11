@@ -71,7 +71,7 @@ def steady_state_mask(trace: dict[str, np.ndarray], scenario, dt: float = 0.05) 
     """True = step kept. Drops the first 5 s, junction windows (+-5 m), brake_flag >= 0.5 and MPC fallbacks."""
     n = len(trace["route_s"])
     t = trace["t"] if "t" in trace else np.arange(n) * dt
-    keep = (t >= 5.0) & (trace["brake_flag"] < 0.5) & (trace["mpc_status"] < 2)  # status >= 2: fallback_*
+    keep = (t >= 5.0) & (trace["brake_flag"] < 0.5) & ~np.isin(trace["mpc_status"], (2, 3))  # 2, 3: fallback_*; 4 (hold) is kept
     for entry, exit_ in scenario.junction_s:
         keep &= ~((trace["route_s"] >= entry - 5.0) & (trace["route_s"] <= exit_ + 5.0))
     return keep

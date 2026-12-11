@@ -42,7 +42,7 @@ def per_tick_rows(frames, percep, trace, dt, route_length, speed_limit) -> list[
                 cross_track=float(tr["cross_track"][k]), heading_err=float(tr["heading_err"][k]),
                 steer=float(steer[k]), steer_rate=(steer[k] - steer[k - 1]) / dt if k else 0.0,
                 throttle=float(tr["throttle"][k]), brake=float(tr["brake"][k]), ax=float(ax[k]),
-                jerk=(ax[k] - ax[k - 1]) / dt if k else 0.0, solve_ms=float(tr["solve_ms"][k]),
+                jerk=(ax[k] - ax[k - 1]) / dt if k else 0.0, solve_ms=float(tr["solve_ms"][k]), mpc_status=float(tr["mpc_status"][k]) if "mpc_status" in tr else np.nan,  # traces from bags have none
                 mu_est=float(tr["mu_est"][k]), slack=float(tr["slack_f"][k]), ttc_min=float(tr["ttc_min"][k]),
                 nearest_obj_m=float(np.hypot(tr["obj_dx"][k], tr["obj_dy"][k])), infraction=code,
                 ttc_closing=closing_ttc(tr["obj_dx"][k], tr["obj_dy"][k], tr["obj_vx"][k], tr["obj_vy"][k], tr["vx"][k], tr["vy"][k]) if "obj_vx" in tr else np.nan,
@@ -73,7 +73,7 @@ def summarize(col, n: int, bars: dict) -> dict:
             mean_speed=float(np.nanmean(col("speed"))), min_ttc=_nanmin(col("ttc_closing")), min_ttc_stack=_nanmin(col("ttc_min")),
             min_nearest_obj_m=_nanmin(col("nearest_obj_m")), route_completion=float(col("route_completion")[-1]),
             driving_score=float(col("driving_score")[-1]), infraction_ticks=int(np.nansum(col("infraction") > 0)),
-            **{f"solve_ms_{k}": v for k, v in solve_time_percentiles(col("solve_ms")).items()},
+            **{f"solve_ms_{k}": v for k, v in solve_time_percentiles(col("solve_ms")[col("mpc_status") != 4]).items()},
         )  # fmt: skip
     if np.isfinite(col("tp")).any():
         out.update({k: int(np.nansum(col(k))) for k in ("tp", "fp", "fn")})

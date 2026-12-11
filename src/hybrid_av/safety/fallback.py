@@ -21,7 +21,7 @@ _DDELTA = 0.15  # rad per tick, steering slew of every non-primary level (= MPCC
 _K_STANLEY, _K_SOFT = 1.0, 1.0  # Stanley gain and softening speed, m/s
 _KP, _KI, _A_MAX, _I_MAX = 1.0, 0.3, 2.5, 5.0  # speed PI
 _HOLD_A = 0.3  # m/s2, braking kept at standstill
-_OK = ("solved", "solved_inaccurate")
+_OK = ("solved", "solved_inaccurate", "hold")  # hold: the NMPC standstill hold is a healthy tick
 
 
 @dataclass(frozen=True, slots=True)
