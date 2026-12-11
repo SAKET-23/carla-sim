@@ -76,9 +76,9 @@
   },
   "osqp_update": "reuses",
   "osqp_update_detail": {
-    "unchanged_median_us": 62.833,
-    "changed_median_us": 62.875,
-    "ratio": 1.0006684385593556,
+    "unchanged_median_us": 63.0205,
+    "changed_median_us": 64.291,
+    "ratio": 1.020160106631969,
     "n_calls": 500,
     "osqp": "1.1.3"
   }
