@@ -62,3 +62,17 @@ Cause found in the traces (stack, not policy): the policy's brake request reache
 - Seeds 9990-10019 (30 fresh seeds, never run on any configuration), policies base / edited / random, route `wet_curve_confirm`, NMPC + safety, mode A: `A4_NAME=a4_confirm2 A4_FIRST=9990 A4_LAST=10019 infra/runpod/x1/a4_confirm.sh`.
 - Primary, secondary, tests, alpha, decision rule and retry rule: exactly section 3. All 90 runs reported.
 - Confirmation 1 stays reported as failed whatever confirmation 2 shows; the write-up states both and the fix between them.
+
+## 7. Confirmation 2 result (seeds 9990-10019, run 2026-12-11, commit 62e0017): FAILED
+
+Scored exactly as section 3, all 90 runs, none removed, 0 crashes.
+
+| policy | a4_stable | peak sideslip median (min-max) deg | ood_failed | collisions | off-road runs | completion < 1 | speed at zone entry, median m/s |
+|---|---|---|---|---|---|---|---|
+| base | 7/30 | 22.6 (2.0-47.5) | 30/30 | 0 | 10 | 1 | 12.4 |
+| edited | 0/30 | 28.4 (16.6-34.9) | 27/30 | 0 | 0 | 0 | 7.1 |
+| random | 13/30 | 19.6 (1.7-51.1) | 30/30 | 1 | 17 | 1 | 12.4 |
+
+Exact McNemar on a4_stable: edited vs base 0 vs 7, p = 0.016 (base better); edited vs random 0 vs 13, p = 0.00024 (random better); base vs random 4 vs 10, p = 0.18. The claim is rejected again. Both confirmations stand as failed: on the pre-registered criterion the weight edit does not transfer to CARLA.
+
+Not part of the test (seen after scoring): the braking fix works, the edited policy now enters the zone at 7.1 m/s instead of 12.4, and it is the only policy with no off-road run, no collision and every route completed (base 10 and random 17 off-road runs of 30). It still fails because its peak sideslip inside the zone is 17-35 deg on every seed. Why a car at 7 m/s reaches that sideslip (braking in the curve, or the sideslip measure at low speed) is not diagnosed. Any new criterion would need fresh seeds and its own pre-registration.

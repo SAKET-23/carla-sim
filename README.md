@@ -30,6 +30,8 @@ Each preview is an animated GIF; click it for the full-quality MP4. CARLA clips 
 | Nominal route, Town10HD (seed 9902), trained policy + NMPC + safety layer, with the lane ribbon (blue), planned route (yellow) and driven path (magenta): **PASSED**, driving score 100. Shown at 7x. | KISS-ICP vs KISS-SLAM on KITTI 07, side by side: KISS-SLAM closes the loop at the end of the drive (ATE 0.81 m vs 0.83 m). Reported, no pass bar. |
 | [![slam_carla_compare](media/sim/slam_carla_compare.gif)](media/sim/mp4/slam_carla_compare.mp4) | |
 | KISS-ICP vs KISS-SLAM on the CARLA Town10HD loop (327 m): ATE 0.96 m and 1.02 m against the 0.15 m bar: **FAILED**. The route never revisits a place, so no loop closes. The on-screen badge uses a looser drift bar. | |
+| [![merge_maneuver_9970](media/sim/merge_maneuver_9970.gif)](media/sim/mp4/merge_maneuver_9970.mp4) | [![lane_change_failed](media/sim/lane_change_failed.gif)](media/sim/mp4/lane_change_failed.mp4) |
+| Merge into a traffic stream (seed 9970, 2026-12-11), policy + NMPC + safety layer + gap acceptance: **PASSED**, driving score 100; the car waits for the gap, then merges (5/5 seeds pass). Shown at 2x. | Highway lane change with traffic in all lanes (seed 9970, 2026-12-11): **FAILED**; the car never starts the lane change, stops and times out at 19 % of the route, no collision (0/4 seeds pass). Shown at 4x. |
 
 ## Contents
 
@@ -60,8 +62,10 @@ Strongest verified results first. "Dev seeds" were used during development; "hel
 | 11 | Busy-junction merge with the new gap acceptance (`--junction-gap`): **14/19** dev seeds pass in CARLA (9901-9919), 0 collisions, the other 5 stall; held-out merge: policy 7/10, expert 5/10 | CARLA | **FAILED** (pass-rate bar; LiteSim dev seeds 31/50) | The car no longer collides at the junction, but it still hesitates too long |
 | 12 | LiDAR odometry on a CARLA Town10HD loop (327 m): ATE **0.96 m** against a 0.15 m bar | CARLA | **FAILED** | CARLA localisation is not accurate enough yet |
 | 13 | MPC constraints are active on **14.6 %** of steps in nominal CARLA driving (LiteSim 0.7 %) and **39.6 %** when the lead car brakes hard; the acados NMPC in LiteSim **30.8 %** nominal and **89.5 %** in the cut-in, mostly its terminal speed cap before a stop line | CARLA + LiteSim | reported | The MPC shield is doing real work in CARLA, not idling ([CARLA](results/control/active_constraints_carla.md), [LiteSim](results/control/active_constraints.md), [NMPC](results/control/active_constraints_nmpc.md)) |
+| 14 | Planning manoeuvres with a traffic stream (seeds 9970-9974): merge into traffic **5/5**, unprotected left turn **5/5**, highway lane change **0/4** | CARLA | merge and left turn **PASSED**; lane change **FAILED** | The gap-acceptance rule handles the junction manoeuvres with no collision; no lane-change decision is active yet, so the car never changes lane ([runs](results/carla/dev_2026-12-11/README.md)) |
+| 15 | The 5-weight edit on a faster CARLA wet curve, two pre-registered confirmations of 30 fresh seeds each: stable runs edited **1/30** and **0/30**, base 12/30 and 7/30 | CARLA | **FAILED** (twice) | The LiteSim repair does not transfer to CARLA on the criterion fixed before the runs ([design and results](results/carla/transfer/a4_confirm_design.md)) |
 
-CARLA driving runs of 2026-12-10 are in [`results/carla/dev_2026-12-10/`](results/carla/dev_2026-12-10/README.md) and [`results/carla/heldout/`](results/carla/heldout/README.md). The SLAM runs marked "(2026-12-10)" below have no committed result files yet.
+CARLA driving runs are in [`results/carla/dev_2026-12-10/`](results/carla/dev_2026-12-10/README.md), [`results/carla/dev_2026-12-11/`](results/carla/dev_2026-12-11/README.md) and [`results/carla/heldout/`](results/carla/heldout/README.md). The SLAM runs marked "(2026-12-10)" below have no committed result files yet.
 
 ## 2. How it works
 
@@ -122,6 +126,16 @@ Why the NMPC p99 differs between the seed 9900 and 9901 rows: cameras and render
 
 Evidence: [`results/carla/README.md`](results/carla/README.md) (calibration, timing, sessions), [per-run results of the 2026-12-09 and 12-10 policy runs](results/carla/dev_2026-12-10/README.md) ([`runs.csv`](results/carla/dev_2026-12-10/runs.csv): 172 results, 143 PASSED, 29 FAILED), [timing table](results/carla/timing.md), [driving score per route](results/carla/g2/final/task8_driving_score.png).
 
+**Planning manoeuvres (2026-12-11).** Three manoeuvres against a stream of traffic with one guaranteed 9-12 s gap, seeds 9970-9974, policy + NMPC + safety layer. Pass = route complete, no infraction.
+
+| Manoeuvre | Passed | Min time-to-collision | Status |
+|---|---|---|---|
+| Merge into the stream (Town03 junction) | 5/5 | 1.2-2.7 s | **PASSED** |
+| Unprotected left turn (Town05) | 5/5 | 1.8-9.5 s | **PASSED** (the stream crosses from the side, not head-on; no video, the recorded run crashed CARLA) |
+| Highway lane change, traffic in all lanes at 25-29 m/s (Town04) | 0/4, one seed no result | no car in the ego path | **FAILED** |
+
+In the lane change the car never leaves its lane: the run used the plain route follower, with no lane-change decision active, and the car stops and times out with no collision. The fix planned is a gap rule on the target lane with lane-based prediction of the nearby cars. The same session re-ran four earlier crossing failures after a "stop short or clear" rule: one now passes, one no longer collides but times out, one still collides. Details: [`results/carla/dev_2026-12-11/README.md`](results/carla/dev_2026-12-11/README.md).
+
 **Held-out CARLA matrix (2026-12-10).** Five routes (Town01, Town10HD, highway, wet curve, Town03 junction merge) x three intent sources x seeds 100000-100009, NMPC + safety layer, frozen commit (tag `sr1-heldout-freeze`), each run once; a second try only after a CARLA server crash. Pass = route complete, driving score 100, no infraction. Numbers are k/n with a Wilson 95 % interval.
 
 | Route | Trained policy | Rule-based expert | Constant reference |
@@ -156,6 +170,8 @@ Evidence: [`results/carla/README.md`](results/carla/README.md) (calibration, tim
 | PPO fine-tuning at the same budget (4 variants) | retention 0.37-0.95 | no wet-curve fix | **FAILED** (negative baseline) |
 
 **In CARLA (2026-12-10).** The LiteSim wet-curve failure does not reproduce in CARLA with NMPC + safety layer: base and edited policies both pass all six wet-curve variants tried (entry 12.7-21.5 m/s, grip 0.20-0.35); the edit brakes earlier and stays closer to the lane centre (0.08-0.23 m vs 0.27 m). With the simpler LTV-MPC + safety layer most runs time out for both policies: over 20 seeds and two grip levels, base 10/40 and edited 9/40 pass, with no paired difference (McNemar p = 1.0). So the edit's benefit is shown in LiteSim only; it does not transfer to CARLA in either controller setting. The policy's lateral-offset output is near zero everywhere because the expert it imitates always outputs zero, not because of a bug ([E4 note](results/carla/transfer/e4_lateral_and_obs.md)).
+
+**Faster CARLA wet curve, pre-registered (2026-12-11).** The route above was too slow for the base policy to fail (30 km/h limit), so the test was redone at a 50 km/h limit with the criterion fixed before running: peak sideslip in the wet zone ≤ 10°, no collision, route complete; exact McNemar on 30 fresh seeds. Confirmation 1 (seeds 9960-9989): edited 1/30, base 12/30, random edit 13/30. Its traces showed a stack bug, not a policy effect: the brake request was turned into light throttle by the longitudinal map. After a closed-loop acceleration correction, confirmation 2 (seeds 9990-10019): edited **0/30**, base 7/30, random edit 13/30. **FAILED** both times. Seen after scoring, so not a result: in confirmation 2 the edited policy slows to 7.1 m/s before the zone (others 12.4) and is the only one with no off-road run or collision, but its sideslip is 17-35° on every seed. [Design, rule and all 180 runs](results/carla/transfer/a4_confirm_design.md).
 
 The frozen final benchmark (seeds 100000-100049, run once) agrees: edited wet-curve failure rate 0.20 against 1.00 for the base policy, nominal unchanged. Evidence: [held-out summary](results/litesim/heldout/README.md), [final benchmark](results/litesim/heldout/report.md), [edit details](results/litesim/phase4/README.md), [PPO diagnosis](results/litesim/m6/d1_diagnosis.md).
 
@@ -259,6 +275,9 @@ Other localisation results (synthetic): GNSS dropout and re-entry error 0.32 m (
 | LTV-MPC linearisation in C (ctypes, Python fallback) | step p50/p99 4.41/10.9 → 0.90/1.66 ms on the Mac; on a pod 20.4 → 3.1 ms p50 (p99 36 ms with two CARLA servers on the same CPU) | faster, same output | **PASSED** |
 | How often MPC constraints bind | LiteSim nominal 0.7 %; CARLA nominal 14.6 % (steering bound on tight corners), lead_hard_brake 39.6 %, stopped_vehicle 10.2 %; where they bind hard, OSQP passes its first 25-iteration check on only 37-49 % of steps | report | reported |
 | How often NMPC (acados) constraints bind, LiteSim, 7 scenarios x 20 seeds | nominal 30.8 % (12.9 % without the terminal speed cap before a stop line), cut_in 89.5 % (69.3 %), wet_curve friction 25.8 % vs LTV 19.4 %; median 9 solver iterations, fallback on 14 of 175,860 steps | report | reported |
+| NMPC solve time under sensor load in CARLA (2026-12-11, one pod, CPU quota 7.65 cores) | p99 25.2 ms with no sensors, 47.4 cameras, 78.8 LiDAR + radar, 50.6 full rig; the container is CPU-throttled with LiDAR on | < 20 ms | **FAILED** on this pod (5.0-5.9 ms on earlier pods with no sensors) |
+| Solver fallbacks with standstill waiting logged separately as `hold` (10 CARLA runs) | fallback 0.00-0.75 % of ticks; hold 77-85 % in the runs that wait behind a stopped car | report | reported |
+| Steering-lag compensation (first-order actuator model in LiteSim) | [sweep](results/control/steer_lag_sweep.md); not yet measured on CARLA | report | reported |
 
 Evidence: [`results/control/README.md`](results/control/README.md), [`results/litesim/x2/`](results/litesim/x2/), [QP timing](results/control/qp_assembly_timing.md), [active constraints LiteSim](results/control/active_constraints.md), [CARLA](results/control/active_constraints_carla.md) and [NMPC](results/control/active_constraints_nmpc.md).
 
@@ -298,6 +317,9 @@ More: [top-down CARLA replays](results/carla/g2/final/replays/) (including the [
 **Open failures** (each measured against a bar set before the run):
 - **Busy-junction merge**: with gap acceptance 14/19 dev seeds pass in CARLA and none collide, but the rest stall; 31/50 in LiteSim. Without it the car collided in CARLA.
 - **The trained policy adds nothing over a constant reference in CARLA** (held-out 40/47 vs 41/46); the weight edit's wet-curve gain is shown in LiteSim only.
+- **The weight edit failed two pre-registered CARLA confirmations** (stable runs 1/30 and 0/30 against 12/30 and 7/30 for the base policy).
+- **Highway lane change**: 0/4, the car never starts the manoeuvre; the left-turn test's traffic crosses from the side, not head-on.
+- **NMPC solve time with sensors on** misses the 20 ms bar on a CPU-limited pod (p99 47-79 ms); the `friction_drop` route cannot be run because CARLA's friction trigger does not act on the ego there (cause unknown).
 - **CARLA localisation**: 0.96 m ATE on a 327 m loop against 0.15 m; LIO-SAM loses tracking on KITTI 07.
 - **Pedestrian detection** (AP 0.028) from a label shortage; retraining on a set with 2.9× the labels.
 - **Segmentation domain gap**: mIoU 53 % on the unseen town against 91 % on validation.
