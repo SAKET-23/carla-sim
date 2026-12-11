@@ -153,6 +153,11 @@ class MapLayer(Enum):
     All = 65535
 
 
+class VehicleWheelLocation(Enum):
+    FL_Wheel = 0
+    FR_Wheel = 1
+
+
 class TrafficLightState(Enum):
     Red = 0
     Yellow = 1
@@ -273,6 +278,9 @@ class Vehicle(Actor):
 
     def get_physics_control(self):
         return copy.deepcopy(self.physics)
+
+    def get_wheel_steer_angle(self, wheel):
+        return self.control.steer * 35.0  # degrees, right positive, no steering lag
 
     def apply_physics_control(self, physics):
         if self.physics_apply_mode == "ok":

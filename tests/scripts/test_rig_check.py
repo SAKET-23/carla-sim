@@ -135,7 +135,7 @@ def test_probe_radar_sign_ignores_off_fov_altitude_returns(fake_carla, monkeypat
     monkeypatch.setattr(probe, "SETTLE_S", 0)
     r = probe.case_radar_sign(fake_carla.last_world, ticks=3)
     assert r["pass"] is True and abs(r["car_velocity"] - -8.0) < 0.1 and r["car_returns"] == 9
-    assert r["car_speed_mps"] == 0.0 and r["car_raw_velocities"] == [-8.0] * 9  # the fake car does not move
+    assert r["car_speed_mps"] == 8.0 and r["car_raw_velocities"] == [-8.0] * 9  # the fake applies set_target_velocity
 
 
 def test_probe_radar_sign_discards_warmup_returns(fake_carla, monkeypatch):
