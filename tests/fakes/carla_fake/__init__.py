@@ -423,6 +423,14 @@ class Waypoint:
         )
         return [Waypoint(Transform(loc, t.rotation), self.lane_width)]
 
+    def previous(self, distance):  # one waypoint `distance` behind along the heading
+        return self.next(-distance)
+
+    def get_left_lane(self):  # test hook: set on an instance to give the road neighbours
+        return None
+
+    get_right_lane = get_left_lane
+
     def get_junction(self):
         return None
 

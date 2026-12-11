@@ -199,6 +199,86 @@ def route_lights(world, route_wps) -> list[LightOnRoute]:
     return sorted(found, key=lambda lo: lo.stop_s)
 
 
+# --- sites found on the loaded map ---------------------------------------------------------------------------
+
+
+_SITE_STEP = 50.0  # m between the waypoints a site search walks
+_HIGHWAY_M = 700.0  # m, length of the straight inner-lane run of the `highway` site
+# CARLA yaw runs clockwise seen from above: a left turn lowers it by about 90 deg
+_LEFT_TURN_DEG = (-110.0, -70.0)
+# route s of the cross lane the ego joins: unprotected_left's stream is at s = 80 + 2, its lanes -+1.75 m
+_STREAM_S = 81.75
+
+
+def _turn_deg(a, b) -> float:
+    return (b.transform.rotation.yaw - a.transform.rotation.yaw + 180.0) % 360.0 - 180.0
+
+
+def _xyz(wp) -> list[float]:
+    return [wp.transform.location.x, wp.transform.location.y, wp.transform.location.z]
+
+
+def _inner_lane(wp, driving) -> bool:
+    """A driving lane outside junctions with a same-direction driving lane on each side."""
+    if wp.is_junction or wp.lane_type != driving:
+        return False
+    sides = (wp.get_left_lane(), wp.get_right_lane())
+    return all(n is not None and n.lane_type == driving and n.lane_id * wp.lane_id > 0 for n in sides)
+
+
+def highway_sites(wmap):
+    """Routes of _HIGHWAY_M along the inner lane of a straight road with a same-direction lane on each side."""
+    import carla
+
+    for wp in wmap.generate_waypoints(_SITE_STEP):
+        end = wp
+        for _ in range(int(_HIGHWAY_M / _SITE_STEP)):
+            nxt = end.next(_SITE_STEP)
+            if not (nxt and nxt[0].road_id == wp.road_id and _inner_lane(nxt[0], carla.LaneType.Driving)):
+                break
+            if abs(_turn_deg(wp, nxt[0])) > 5.0:
+                break
+            end = nxt[0]
+        else:
+            if _inner_lane(wp, carla.LaneType.Driving):
+                yield {"start": [*_xyz(wp), wp.transform.rotation.yaw], "goal": _xyz(end)}
+
+
+def left_turn_sites(world, wmap):
+    """Left turns out of the stem of an unsignalised T-junction, started so that the exit lane (the cross road lane the
+    ego joins) lies at route s = _STREAM_S, where LiteSim's stream crosses."""
+    import carla
+
+    seen = set()
+    for entry, _ in wmap.get_topology():
+        junction = entry.get_junction() if entry.is_junction else None
+        if junction is None or junction.id in seen:
+            continue
+        seen.add(junction.id)
+        pairs = junction.get_waypoints(carla.LaneType.Driving)
+        if len({a.road_id for a, _ in pairs}) != 3 or world.get_traffic_lights_in_junction(junction.id):
+            continue
+        for a, b in pairs:
+            if not _LEFT_TURN_DEG[0] < _turn_deg(a, b) < _LEFT_TURN_DEG[1]:
+                continue
+            yaw = math.radians(a.transform.rotation.yaw)
+            ax, ay, _ = _xyz(a)
+            back_m = _STREAM_S - ((_xyz(b)[0] - ax) * math.cos(yaw) + (_xyz(b)[1] - ay) * math.sin(yaw))
+            back, out = (a.previous(back_m) if back_m >= 30.0 else None), b.next(30.0)
+            if back and out and not back[0].is_junction and abs(_turn_deg(back[0], a)) < 3.0:  # straight stem
+                yield {"start": [*_xyz(back[0]), back[0].transform.rotation.yaw], "goal": _xyz(out[0])}
+
+
+def resolve_site(world, wmap, site: str) -> dict:
+    """{start, goal} of the first match of a route entry's `site` on the loaded map: its coordinates are not known
+    without a server (scripts/find_maneuver_sites.py lists every match)."""
+    if site not in ("highway", "left_turn"):
+        raise ValueError(f"unknown site {site!r}: highway or left_turn")
+    for route in highway_sites(wmap) if site == "highway" else left_turn_sites(world, wmap):
+        return route
+    raise LookupError(f"no {site} site on {wmap.name}")
+
+
 # --- friction -------------------------------------------------------------------------------------------------
 
 

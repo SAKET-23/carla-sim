@@ -91,3 +91,27 @@ def test_policy_vs_expert_dry_run_lists_both_sources_on_three_scenarios():
         sum("--route-set town10hd" in ln for ln in lines) == 2
         and sum("wet_curve" in ln.split("--out")[0] for ln in lines) == 2
     )
+
+
+def test_maneuvers_dry_run_lists_five_seeds_and_one_recording_per_maneuver():
+    r = subprocess.run(
+        ["bash", str(X1 / "maneuvers.sh")],
+        env={**os.environ, "DRY": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    lines = r.stdout.splitlines()
+    assert r.returncode == 0 and len(lines) == 18
+    assert all(
+        f"--route-set maneuver --controller" not in ln and "--safety --junction-gap" in ln for ln in lines
+    )
+    for fam in ("merge_deadlock", "lane_change_gap", "unprotected_left"):
+        mine = [ln for ln in lines if f"--family {fam} " in ln]
+        assert sorted(re.search(r"--seed (\d+)", ln).group(1) for ln in mine if "--record " not in ln) == [
+            str(s) for s in range(9970, 9975)
+        ]
+        (rec,) = [ln for ln in mine if "--record " in ln]
+        assert "--seed 9970 " in rec and "--record-views chase,bev" in rec
+        assert ("--planner frenet" in mine[0]) == (fam == "lane_change_gap")
+    assert "set -euo pipefail" in (X1 / "maneuvers.sh").read_text()

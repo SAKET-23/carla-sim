@@ -29,6 +29,25 @@ def min_ttc(trace: dict) -> float:
     return best
 
 
+def min_time_headway(trace: dict, half_lane: float = 1.75, v_min: float = 1.0) -> float | None:
+    """Smallest bumper gap / ego speed (s) to a vehicle ahead in the ego's own lane (inside half_lane of its heading
+    line) while the ego moves faster than v_min; None if there never was one. Ground-truth actors, report-only."""
+    length, _, off = trace["ego_box"]
+    psi, moving = trace["psi"], trace["vx"] > v_min
+    cx, cy = trace["x"] + off * np.cos(psi), trace["y"] + off * np.sin(psi)
+    best = None
+    for i in _ids(trace):
+        dx, dy = trace[f"act{i}_x"] - cx, trace[f"act{i}_y"] - cy
+        u, w = np.cos(psi) * dx + np.sin(psi) * dy, -np.sin(psi) * dx + np.cos(psi) * dy
+        gap = u - (length + trace[f"act{i}_length"]) / 2
+        with np.errstate(invalid="ignore"):
+            ok = moving & (u > 0) & (np.abs(w) < half_lane)
+        if ok.any():
+            h = float(np.min(gap[ok] / trace["vx"][ok]))
+            best = h if best is None else min(best, h)
+    return best
+
+
 def pet(trace: dict, conflict: tuple[float, float]) -> float:
     """Post-encroachment time: |t_ego - t_actor| of closest approach to the conflict point (min over actors)."""
     cx, cy = conflict

@@ -38,9 +38,13 @@ def carla_scenario(
         return dataclasses.replace(
             sc, route=None, carla_route={"town": town or "Town03_Opt", "spawn_fallback": True}
         )
-    route = {k: entry[k] for k in ("town", "start", "goal")} | {
-        k: entry[k] for k in ("cache", "via") if k in entry
-    }
+    if "scenario" in entry:  # the family's config ranges for this route set (e.g. highway speeds)
+        from hybrid_av.scenarios import make_scenario
+
+        sc = make_scenario(family, seed, entry["scenario"])
+    # a `site` entry names a map search (scenario_setup.resolve_site) that CarlaSim runs at reset in place of start/goal
+    keys = ("town", "site") if "site" in entry else ("town", "start", "goal")
+    route = {k: entry[k] for k in keys} | {k: entry[k] for k in ("cache", "via") if k in entry}
     route["town"] = town or route["town"]
     # the LiteSim time limit was computed for LiteSim's route; CarlaSim redoes it for the planned CARLA route
     route["time_from_route"] = True

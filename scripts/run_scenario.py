@@ -15,6 +15,7 @@ from typing import get_args, get_type_hints
 import numpy as np
 
 from hybrid_av.config import load_dataclass, make_run_dir
+from hybrid_av.eval.criticality import min_time_headway
 from hybrid_av.eval.metrics import steady_state_metrics
 from hybrid_av.eval.plots import plot_episode
 from hybrid_av.eval.recorder import Recorder, write_rig
@@ -308,6 +309,7 @@ def main() -> None:
     if a.backend == "carla":  # sc.junction_s describes the LiteSim route, not the CARLA one driven
         sc = dataclasses.replace(sc, junction_s=tuple(sim.junction_intervals()))
     meta.update(steady_state_metrics(res.trace, sc, sim.dt))
+    meta["min_headway"] = min_time_headway(res.trace)  # s to the car ahead in the own lane; min_ttc is already in meta
     if phash:
         meta["policy_hash"] = phash
     (d / "metrics.json").write_text(json.dumps(meta, indent=2))

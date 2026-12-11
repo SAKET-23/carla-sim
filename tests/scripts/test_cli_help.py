@@ -12,6 +12,7 @@ SCRIPTS = [
     "scripts/identify_vehicle.py",
     "scripts/calibrate_friction.py",
     "scripts/find_map_features.py",
+    "scripts/find_maneuver_sites.py",
     "scripts/export_bundle.py",
     "scripts/run_edit_loop.py",
     "scripts/eval_stereo.py",

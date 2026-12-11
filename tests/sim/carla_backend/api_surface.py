@@ -146,6 +146,9 @@ API_SURFACE: frozenset[str] = frozenset(
         "lane_id",
         "is_junction",
         "next",
+        "previous",
+        "get_left_lane",
+        "get_right_lane",
         "get_junction",
     )
     | _cls("BoundingBox", "extent", "location")
