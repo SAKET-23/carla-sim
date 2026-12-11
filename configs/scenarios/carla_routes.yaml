@@ -176,14 +176,14 @@ merge_deadlock_maneuver:
   start: [-85.1, 156.96, 0.0, 89.8]
   goal: [-3.15, 204.04, 0.0]
   scenario: {hole_t: [20.0, 40.0], hole_w: [9.0, 12.0]}
-# Left turn: an unsignalised T-junction of Town03_Opt found at reset (stem start placed so the exit lane lies where the
+# Left turn: an unsignalised junction of Town05 (Town03_Opt has none with a straight stem) found at reset (stem start placed so the exit lane lies where the
 # stream crosses); the stream is LiteSim's bidirectional cross stream (8-12 m/s, gaps 2.5 s + Exp(4-8 s)), with the same
 # guaranteed gap. Not oncoming traffic: FeatureExtractor.crossings drops head-on cars (CROSS_MAX_ANGLE 135 deg).
 unprotected_left_maneuver:
-  town: Town03_Opt
+  town: Town05
   site: left_turn
   scenario: {hole_t: [20.0, 40.0], hole_w: [9.0, 12.0]}
-# Highway lane change: the inner lane of a straight 3-lane Town04_Opt road (found at reset), 700 m at a 30 m/s limit.
+# Highway lane change: the inner lane of a 4-lane (per direction) Town04_Opt highway stretch, curvature up to 15 deg (found at reset), 700 m at a 30 m/s limit.
 # Ego starts at 24 m/s behind a 22 m/s lead (40-55 m ahead); the left lane carries 25-29 m/s cars at 45-70 m headway
 # with one 120-145 m gap (>= 2 (5 + 1.8 v) + length: lattice headway 1.8 s and 5 m standstill gap each side), the
 # right lane 2 m/s slower cars at the same headway.

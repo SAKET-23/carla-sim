@@ -234,9 +234,8 @@ def highway_sites(wmap):
         end = wp
         for _ in range(int(_HIGHWAY_M / _SITE_STEP)):
             nxt = end.next(_SITE_STEP)
-            if not (nxt and nxt[0].road_id == wp.road_id and _inner_lane(nxt[0], carla.LaneType.Driving)):
-                break
-            if abs(_turn_deg(wp, nxt[0])) > 5.0:
+            # Town04's highway is cut into 100-600 m roads: follow the lane across them, gentle curvature allowed
+            if not (nxt and _inner_lane(nxt[0], carla.LaneType.Driving) and abs(_turn_deg(wp, nxt[0])) <= 15.0):
                 break
             end = nxt[0]
         else:
@@ -245,7 +244,7 @@ def highway_sites(wmap):
 
 
 def left_turn_sites(world, wmap):
-    """Left turns out of the stem of an unsignalised T-junction, started so that the exit lane (the cross road lane the
+    """Left turns out of a straight stem into an unsignalised junction, started so that the exit lane (the cross road lane the
     ego joins) lies at route s = _STREAM_S, where LiteSim's stream crosses."""
     import carla
 
@@ -256,7 +255,7 @@ def left_turn_sites(world, wmap):
             continue
         seen.add(junction.id)
         pairs = junction.get_waypoints(carla.LaneType.Driving)
-        if len({a.road_id for a, _ in pairs}) != 3 or world.get_traffic_lights_in_junction(junction.id):
+        if world.get_traffic_lights_in_junction(junction.id):  # road_id counts connecting roads, not arms
             continue
         for a, b in pairs:
             if not _LEFT_TURN_DEG[0] < _turn_deg(a, b) < _LEFT_TURN_DEG[1]:
