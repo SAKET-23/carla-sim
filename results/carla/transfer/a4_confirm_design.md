@@ -41,3 +41,24 @@ Chosen after seeing these runs' peak sideslip; the threshold was fixed from phys
 | random | 0/30 | 52.2 (51.3-53.9) | 30/30 | 0 | 30 |
 
 Exact McNemar, a4_stable: edited vs base 30 vs 0 discordant, p = 1.9e-9; edited vs random 30 vs 0, p = 1.9e-9; base vs random 0 vs 0, p = 1. These are 30 near-identical launches from rest (section 1), so they show the effect exists in that setup but not that it generalises; the confirmation run decides.
+
+## 5. Confirmation 1 result (seeds 9960-9989, run 2026-12-11, commit f85c92c): FAILED
+
+Scored exactly as section 3, all 90 runs, none removed, 0 crashes (wet zone as a `static.trigger.friction` box, no speed reset; entry speed at the zone median 12.5-13.3 m/s).
+
+| policy | a4_stable | peak sideslip median (min-max) deg | ood_failed | collisions | completion < 1 |
+|---|---|---|---|---|---|
+| base | 12/30 | 12.7 (2.4-33.0) | 30/30 | 1 | 1 |
+| edited | 1/30 | 2.6 (0.6-56.7) | 29/30 | 24 | 24 |
+| random | 13/30 | 11.1 (2.9-58.9) | 30/30 | 1 | 1 |
+
+Exact McNemar on a4_stable: edited vs base 1 vs 12, p = 0.0034 (base better); edited vs random 0 vs 12, p = 0.00049 (random better); base vs random 8 vs 9, p = 1. The claim (edited better than both) is rejected for this configuration.
+
+Cause found in the traces (stack, not policy): the policy's brake request reaches the MPC (commanded ax -4.5 m/s^2 from s 8 m on, seed 9971), but `control_to_actuator` turns it into throttle 0.058 / brake 0: the identified longitudinal map says the car coasts at -5.2 m/s^2 at 12.5 m/s, while a car launched at its start speed by `set_target_velocity` coasts at about -0.2 m/s^2 in CARLA (12.89 -> 12.79 m/s in 0.6 s). The edited policy, the one that brakes before the curve, therefore enters it at about 12 m/s instead of slowing and leaves the road (low sideslip, off-road, wall). Base and random do not ask to brake and slide instead.
+
+## 6. Confirmation 2 (pre-registered before running, 2026-12-11)
+
+- Change: closed-loop acceleration correction around the longitudinal map (commit 6fb074a, `AccelFeedback`, on for table maps). Nothing else in the stack, policies, route or criterion changes.
+- Seeds 9990-10019 (30 fresh seeds, never run on any configuration), policies base / edited / random, route `wet_curve_confirm`, NMPC + safety, mode A: `A4_NAME=a4_confirm2 A4_FIRST=9990 A4_LAST=10019 infra/runpod/x1/a4_confirm.sh`.
+- Primary, secondary, tests, alpha, decision rule and retry rule: exactly section 3. All 90 runs reported.
+- Confirmation 1 stays reported as failed whatever confirmation 2 shows; the write-up states both and the fix between them.

@@ -4,7 +4,8 @@
 # Shared queue (flock). Usage: a4_confirm.sh init | a4_confirm.sh lane PORT | DRY=1 a4_confirm.sh (prints all 90 commands, runs nothing).
 # Out /workspace/runs/a4_confirm/<policy>/. One lane per CARLA server, e.g. tmux new -d -s l2000 'bash a4_confirm.sh lane 2000 > /workspace/logs/a4_confirm_2000.log 2>&1'
 set -euo pipefail
-Q=/workspace/runs/a4_confirm_queue; OUT=/workspace/runs/a4_confirm; POL=results/litesim/heldout/policies
+NAME=${A4_NAME:-a4_confirm}; FIRST=${A4_FIRST:-9960}; LAST=${A4_LAST:-9989}  # confirmation 2: A4_NAME=a4_confirm2 A4_FIRST=9990 A4_LAST=10019
+Q=/workspace/runs/${NAME}_queue; OUT=/workspace/runs/$NAME; POL=results/litesim/heldout/policies
 file() { case $1 in base) echo base_policy.pt;; edited) echo edited_wet.pt;; random) echo random_edit_wet.pt;; esac; }
 run() { # policy seed port
   echo python scripts/run_scenario.py --backend carla --mode A --family wet_curve --route-set confirm --seed $2 \
@@ -13,11 +14,11 @@ run() { # policy seed port
     --out $OUT/$1
 }
 if [ -n "${DRY:-}" ]; then
-  for s in $(seq 9960 9989); do for p in base edited random; do echo "HYBRID_MPC_DIAG=1 OMP_NUM_THREADS=1 CARLA_PORT=2000 CARLA_TM_PORT=8000 $(run $p $s)"; done; done; exit 0
+  for s in $(seq "$FIRST" "$LAST"); do for p in base edited random; do echo "HYBRID_MPC_DIAG=1 OMP_NUM_THREADS=1 CARLA_PORT=2000 CARLA_TM_PORT=8000 $(run $p $s)"; done; done; exit 0
 fi
 if [ "${1:-}" = init ]; then
   mkdir -p $OUT; : > $Q
-  for s in $(seq 9960 9989); do for p in base edited random; do echo "$p $s" >> $Q; done; done; wc -l $Q; exit 0
+  for s in $(seq "$FIRST" "$LAST"); do for p in base edited random; do echo "$p $s" >> $Q; done; done; wc -l $Q; exit 0
 fi
 P=${2:?port}
 set +u; source /etc/profile.d/carla-sim.sh; source /workspace/acados/env.sh; set -u  # the env files read unset variables
