@@ -1,0 +1,9 @@
+# C4 sensor load (fix-plan F3): subset of carla_rig.yaml, used with run_scenario.py --mode C --sensors.
+# cameras only.
+sensors:
+  - {id: camera_front, frame: camera_front, blueprint: sensor.camera.rgb,
+     mount: {x: 1.5, y: 0.0, z: 1.6, yaw: 0.0},
+     attributes: {image_size_x: "1280", image_size_y: "720", fov: "90", sensor_tick: "0.0"}}
+  - {id: camera_front_semantic, frame: camera_front, blueprint: sensor.camera.semantic_segmentation,
+     mount: {x: 1.5, y: 0.0, z: 1.6, yaw: 0.0},
+     attributes: {image_size_x: "1280", image_size_y: "720", fov: "90", sensor_tick: "0.0"}}

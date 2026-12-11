@@ -1,5 +1,6 @@
 """run_episode: Sim + AutonomyStack + ActionSource -> EpisodeResult (interfaces.md section 11)."""
 
+import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -140,7 +141,10 @@ def run_episode(
     truth: list[list] = []
     ground_truth = getattr(sim, "ground_truth", None)  # LiteSim lists hidden actors too
     k = 0
+    t_prev = None  # wall time of the previous tick start
     while True:
+        t_now = time.perf_counter()
+        tick_ms, t_prev = (np.nan if t_prev is None else (t_now - t_prev) * 1e3), t_now
         obs_now = obs
         truth_now = list(ground_truth() if ground_truth else obs_now.objects)  # pre-step, like obs_now
         delta_meas = getattr(
@@ -163,7 +167,7 @@ def run_episode(
             "cross_track": feats.lateral - action.delta_y,
             "heading_err": course_error(ego, route, feats.route_s),
             "route_s": feats.route_s, "mpc_status": _STATUS[out.mpc.status],
-            "solve_ms": out.mpc.solve_time * 1e3,
+            "solve_ms": out.mpc.solve_time * 1e3, "tick_ms": tick_ms,  # wall time since the previous tick start
             "slack_f": out.mpc.slack_friction_max, "slack_o": out.mpc.slack_obstacle_max,
             "ttc_min": _ttc_min(feats, ego.vx),
             "policy_step": is_policy,

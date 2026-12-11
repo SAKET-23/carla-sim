@@ -151,6 +151,7 @@ def main() -> None:
         help="CARLA only: save rendered camera frames + frames.csv + trace/metrics to DIR "
         "(turns rendering on and replaces the sensor rig with the recording cameras; slower, see make_video.py)",
     )  # fmt: skip
+    ap.add_argument("--sensors", type=Path, help="CARLA --mode C: sensor rig YAML instead of configs/sensors/carla_rig.yaml")
     ap.add_argument("--record-views", default="chase", help="comma list from: chase, bev")
     ap.add_argument(
         "--record-every", type=int, default=2, help="save every k-th tick (2 = 10 fps at dt 0.05)"
@@ -230,7 +231,7 @@ def main() -> None:
             a.record.mkdir(parents=True, exist_ok=True)
             sensors, no_rendering = write_rig(a.record / "rig.yaml", views), False
         else:
-            sensors, no_rendering = (None if a.mode == "A" else RIG), a.mode == "A"
+            sensors, no_rendering = (None if a.mode == "A" else a.sensors or RIG), a.mode == "A"
         sim = CarlaSim(
             CarlaSimConfig(
                 town=sc.carla_route["town"], quality=a.quality, sensors=sensors, no_rendering=no_rendering
