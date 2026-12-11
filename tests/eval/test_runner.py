@@ -36,6 +36,16 @@ def test_run_episode_straight():
     )
 
 
+def test_delta_meas_is_what_the_sim_reports():
+    class Meas(LiteSim):
+        def measured_delta(self):
+            return 0.123
+
+    sc = make_scenario("nominal", 50000, {"traffic": False})
+    res = run_episode(Meas(VehicleParams(), LongitudinalMap()), sc, _stack(), ConstantAction())
+    assert (res.trace["delta_meas"] == 0.123).all()
+
+
 def test_trace_logs_nearest_object_in_ego_frame():
     sc = make_scenario("nominal", 50000, {"traffic": False})
     obj = ObjectState(1, ObjectClass.CAR, 13.0, 4.0, 0.0, 0.0, 4.5, 2.0, 1.5, -3.0, 0.0)

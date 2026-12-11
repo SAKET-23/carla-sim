@@ -117,6 +117,14 @@ class CarlaSim:
             self.close()
             raise
 
+    def measured_delta(self) -> float:
+        """Measured front-wheel angle, rad, left positive (CARLA reports degrees, right positive)."""
+        import carla
+
+        w = carla.VehicleWheelLocation
+        deg = (self.ego.get_wheel_steer_angle(w.FL_Wheel) + self.ego.get_wheel_steer_angle(w.FR_Wheel)) / 2
+        return -math.radians(deg)
+
     # --- reset --------------------------------------------------------
     def _reset(self, sc: Scenario, rc: dict) -> Observation:
         import carla
