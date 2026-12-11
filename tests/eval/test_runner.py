@@ -29,7 +29,7 @@ def test_run_episode_straight():
     assert res.trace["z"].shape[1] == 24 and len(res.trace["t"]) == len(res.trace["delta"])
     ps = res.trace["policy_step"]
     assert ps[0] and not ps[1] and ps[2]
-    assert np.isnan(res.trace["delta_meas"]).all() and "h1" not in res.trace
+    assert np.isfinite(res.trace["delta_meas"]).all() and "h1" not in res.trace  # LiteSim reports its (lagged) wheel angle
     assert np.isnan(res.trace["obj_dx"]).all()  # no traffic: no nearest object
     assert (
         res.trace["actors_xy"].shape[:2] == (len(res.trace["t"]), 0) and res.trace["route_xy"].shape[1] == 2

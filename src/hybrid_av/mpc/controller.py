@@ -52,6 +52,9 @@ class MPCConfig:
     state_lpf_tau: float = (
         0.0  # s, first-order low-pass on the measured vy, r at the start of solve (0 = off; C3)
     )
+    steer_tau: float = (
+        0.0  # s, steering actuator lag the stack compensates (AutonomyStack, F4); the plan itself is lag-free
+    )
     Q: tuple[float, ...] = (1.0, 0.5, 0.5, 0.0, 0.0, 0.0)  # weights on [vx, vy, r, X, Y, psi]
     w_lat: float = 20.0  # cross-track error weight
     w_lon: float = 2.0  # along-track error weight
