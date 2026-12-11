@@ -49,6 +49,9 @@ def _yield_unavoidable(H, yield_slots, x0, a_dec, dt) -> bool:
 class MPCConfig:
     N: int = 20  # horizon steps
     dt: float = 0.05  # s
+    state_lpf_tau: float = (
+        0.0  # s, first-order low-pass on the measured vy, r at the start of solve (0 = off; C3)
+    )
     Q: tuple[float, ...] = (1.0, 0.5, 0.5, 0.0, 0.0, 0.0)  # weights on [vx, vy, r, X, Y, psi]
     w_lat: float = 20.0  # cross-track error weight
     w_lon: float = 2.0  # along-track error weight
@@ -151,6 +154,7 @@ class BicycleMPC:
             None  # OSQP keeps duals/rho across solves; a new episode must start from a fresh setup
         )
         self._u_applied = np.zeros(2)
+        self._lpf: tuple[float, float] | None = None  # filtered (vy, r), state_lpf_tau
         self._plan_x: np.ndarray | None = None  # previous (N+1, 6) prediction
         self._plan_u: np.ndarray | None = None  # previous (N, 2) inputs
         self._y: np.ndarray | None = None  # duals of the last solved QP; None after a fallback tick
@@ -249,6 +253,10 @@ class BicycleMPC:
         t0 = time.perf_counter()
         c, p, qp = self.cfg, self.params, self.qp
         N = c.N
+        if c.state_lpf_tau > 0:
+            from hybrid_av.mpc.nmpc import lowpass_vy_r  # nmpc imports this module
+
+            ego, self._lpf = lowpass_vy_r(ego, self._lpf, c.state_lpf_tau, c.dt)
         mu = max(mu, 1e-3)  # a non-positive estimate would make the a_x bounds cross
         x0 = rk4_step(ego.as_mpc_vector(), self._u_applied, p, c.dt)  # one-step delay compensation
         shift = unwrap_near(ref.psi[0], x0[5]) - ref.psi[0]
