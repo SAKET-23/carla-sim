@@ -5,7 +5,8 @@ from typing import Literal
 
 import numpy as np
 
-from hybrid_av.features.extractor import BUMPER_EXTRA, FeatureExtractor, FeatureFrame
+from hybrid_av.features.extractor import BUMPER_EXTRA, MOVING, SAME_DIR, FeatureExtractor, FeatureFrame, _heading
+from hybrid_av.geometry import wrap_angle
 from hybrid_av.features.spec import I_INTERSECTION_GAP, I_LEAD_DIST
 from hybrid_av.mapping.config import MappingConfig
 from hybrid_av.mapping.costmap import build_costmap
@@ -83,6 +84,10 @@ _PED_SLACK_S = 1.0  # s, the path must be in the lane this long (or less) after 
 _PED_RADIUS = 0.3  # m, pedestrian body radius
 _PED_NEAR = 2.5  # m, a pedestrian this close to the lane edge may step out unannounced: creep past it
 HOLD_BRAKE = 0.5  # brake held at standstill
+CROSS_STOP_DECEL, CROSS_STOP_LAG_S = 4.0, 0.3  # m/s2, s: a crossing car is yielded to only if this stops the ego short
+CROSS_STOP_M = 1.0  # m, bumper short of the crossing car's lane
+CROSS_LAUNCH_A, CROSS_MARGIN_S = 1.0, 0.5  # m/s2 the ego is assumed to gain, s of margin between the two occupancy windows
+_CROSS_T = np.arange(0.0, 8.05, 0.1)
 _EXTEND_M = 150.0  # straight continuation past the route end so the lattice never plans off the route
 _PRED_RANGE = 100.0  # m, ground-truth objects farther than this get no constant-velocity prediction
 _MOUNT_Z = 1.9  # m, lidar2d's default sensor height
@@ -381,6 +386,10 @@ class AutonomyStack:
             action = self._gap_accept(obs, feats, action, stop_s)
         if self.junction_yield and np.isfinite(feats.dist_to_junction):
             stop_s = self._junction_stop(ego, feats, action, stop_s)
+        cross = [c for c in self._crossing_cars(obs, feats.route_s) if c[2] and c[3]]  # conflict and still stoppable
+        if cross:
+            line = min(c[1] for c in cross) - CROSS_STOP_M
+            stop_s = line if stop_s is None else min(stop_s, line)
         if stop_s is not None:
             stop_s -= self.params.a + BUMPER_EXTRA  # line is a bumper position; the reference s is the CG's
         v_hard = (
@@ -737,8 +746,40 @@ class AutonomyStack:
             r_inscribed=m.r_inscribed, r_inflate=m.r_inflate, k=m.k, stamp=ego.t,
         )  # fmt: skip
 
+    def _crossing_cars(self, obs: Observation, route_s: float) -> list[tuple[ObjectState, float, bool, bool]]:
+        """Vehicles driving across the route, as (car, route s of its lane's near edge, conflict, stoppable). Conflict: the
+        car's constant-velocity occupancy of the ego's lane overlaps, in time, the ego's occupancy of that lane. Stoppable:
+        the ego can still stop its nose short of the lane (CROSS_STOP_DECEL, lag). Stop short or clear: a stoppable
+        conflict is yielded to (stop line), anything else is not braked for - stopping with the nose in the lane is worse."""
+        r, ego, p = self.route, obs.ego, self.params
+        i0, i1 = np.searchsorted(r.s, [route_s - 5.0, route_s + _CORRIDOR_AHEAD + 5.0])
+        w = slice(max(i0 - 1, 0), i1 + 1)
+        wx, wy, wpsi, ws = r.x[w], r.y[w], r.psi[w], r.s[w]
+        nose, v, out = route_s + p.a + BUMPER_EXTRA, max(ego.vx, 0.0), []
+        a = CROSS_LAUNCH_A
+        for o in obs.objects:
+            if o.cls not in (ObjectClass.CAR, ObjectClass.TRUCK, ObjectClass.CYCLIST) or np.hypot(o.vx, o.vy) < MOVING:
+                continue
+            px, py = o.x + o.vx * _CROSS_T, o.y + o.vy * _CROSS_T
+            j = np.argmin((px[:, None] - wx) ** 2 + (py[:, None] - wy) ** 2, axis=1)
+            lat = -(px - wx[j]) * np.sin(wpsi[j]) + (py - wy[j]) * np.cos(wpsi[j])
+            ang = abs(wrap_angle(_heading(o) - wpsi[j[0]]))
+            inside = (np.abs(lat) <= p.width / 2 + o.length / 2) & (ws[j] >= route_s) & (ws[j] <= route_s + _CORRIDOR_AHEAD)
+            if not SAME_DIR < ang < np.pi - SAME_DIR or not inside.any():
+                continue  # same-direction and oncoming traffic is the lead / obstacle logic's
+            k = np.flatnonzero(inside)
+            t_in, t_out, s_c = _CROSS_T[k[0]], _CROSS_T[k[-1]], float(ws[j[k[0]]])
+            z0, z1 = s_c - o.width / 2, s_c + o.width / 2  # the car's lane along the route
+            when = lambda d: 0.0 if d <= 0 else (np.sqrt(v * v + 2 * a * d) - v) / a  # ego reaches `d` m ahead
+            conflict = when(z0 - nose) - CROSS_MARGIN_S < t_out and when(z1 - nose + p.length) + CROSS_MARGIN_S > t_in
+            stoppable = z0 - nose > 0 and v * CROSS_STOP_LAG_S + v * v / (2 * CROSS_STOP_DECEL) <= z0 - CROSS_STOP_M - nose + 0.5
+            out.append((o, z0, bool(conflict), bool(stoppable)))
+        return out
+
     def _obstacles(self, obs: Observation, route_s: float, delta_y: float) -> list[ObjectState]:
-        """Objects whose constant-velocity path enters the ego corridor within the horizon, nearest first."""
+        """Objects whose constant-velocity path enters the ego corridor within the horizon, nearest first. A crossing car the
+        ego can no longer stop short of is left out (the ego clears the lane; braking inside it gets the ego hit)."""
+        skip = {c[0].id for c in self._crossing_cars(obs, route_s) if not c[3]}
         r, c, ego = self.route, self.mpc_cfg, obs.ego
         i0, i1 = np.searchsorted(r.s, [route_s - 5.0, route_s + _CORRIDOR_AHEAD + 5.0])
         w = slice(max(i0 - 1, 0), i1 + 1)
@@ -747,6 +788,8 @@ class AutonomyStack:
         half = self.params.width / 2 + _CORRIDOR_MARGIN
         hits = []
         for o in obs.objects:
+            if o.id in skip:
+                continue
             px, py = o.x + o.vx * t, o.y + o.vy * t
             j = np.argmin((px[:, None] - wx) ** 2 + (py[:, None] - wy) ** 2, axis=1)
             lat = -(px - wx[j]) * np.sin(wpsi[j]) + (py - wy[j]) * np.cos(wpsi[j])
