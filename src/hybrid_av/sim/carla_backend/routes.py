@@ -50,6 +50,11 @@ def carla_scenario(
     changes = {}
     if "friction_zone" in entry:
         changes["friction_zones"] = (FrictionZone(*entry["friction_zone"]),)
+    if "zone_start_range" in entry:  # own stream (seed + 1): independent of the entry-speed draw
+        lo, hi = entry["zone_start_range"]
+        z = FrictionZone(*entry["friction_zone"])
+        start = float(np.random.default_rng(seed + 1).uniform(lo, hi))
+        changes["friction_zones"] = (dataclasses.replace(z, s_start=start),)
     if "start_speed" in entry:
         changes["ego_start_speed"] = float(entry["start_speed"])
     if "start_speed_range" in entry:  # one draw per seed, so seeds are not copies of one run

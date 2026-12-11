@@ -68,3 +68,42 @@ def test_saturation_fraction_counts_clipped_steps():
     z[:3, 5] = -1.0
     z[3, 5] = 1.0
     assert saturation_fraction(z, 5) == 0.4 and saturation_fraction(z[:0], 5) == 0.0
+
+
+def test_max_sideslip_deg_masked_and_floors_vx():
+    from hybrid_av.eval.metrics import max_sideslip_deg
+
+    vx, vy = np.array([10.0, 10.0, 0.2]), np.array([10.0, 1.0, 2.0])
+    assert (
+        abs(max_sideslip_deg(vx, vy, np.array([False, True, False])) - np.degrees(np.arctan2(1, 10))) < 1e-9
+    )
+    assert (
+        abs(max_sideslip_deg(vx, vy, np.array([False, False, True])) - np.degrees(np.arctan2(2, 1.0))) < 1e-9
+    )
+    assert max_sideslip_deg(vx, vy, np.zeros(3, bool)) == 0.0
+
+
+def _trace(vy_peak, infraction=0):
+    from hybrid_av.sim.base import FrictionZone
+
+    s = np.arange(0.0, 100.0)
+    vy = np.where((s >= 40) & (s <= 50), vy_peak, 0.0)
+    return {
+        "route_s": s,
+        "vx": np.full(100, 8.0),
+        "vy": vy,
+        "infraction": np.full(100, infraction),
+    }, FrictionZone(20.0, 89.0, 0.35)
+
+
+def test_a4_stable():
+    from hybrid_av.eval.metrics import a4_stable
+
+    assert a4_stable(*_trace(1.0))  # 7.1 deg
+    assert not a4_stable(*_trace(2.0))  # 14 deg
+    assert not a4_stable(*_trace(1.0, infraction=2))  # collision_vehicle
+    assert not a4_stable(*_trace(1.0), route_completion=0.9)
+    t, z = _trace(2.0)
+    t["vy"][:20] = 9.0  # sliding before the zone does not count
+    t["vy"][40:51] = 1.0
+    assert a4_stable(t, z)

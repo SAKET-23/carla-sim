@@ -47,6 +47,26 @@ def ood_failed(result, family: str) -> bool:
     return any(v != 0 for v in inf.values()) or result.route_completion < 1
 
 
+def max_sideslip_deg(vx: np.ndarray, vy: np.ndarray, mask: np.ndarray) -> float:
+    """Peak body sideslip atan2(|vy|, max(vx, 1)) in degrees over the masked steps (0 if none)."""
+    if not np.any(mask):
+        return 0.0
+    return float(np.degrees(np.max(np.arctan2(np.abs(vy[mask]), np.maximum(vx[mask], 1.0)))))
+
+
+A4_SIDESLIP_MAX_DEG = 10.0  # pre-registered in results/carla/transfer/a4_confirm_design.md
+
+
+def a4_stable(trace: dict[str, np.ndarray], zone, route_completion: float = 1.0) -> bool:
+    """A4 primary criterion: peak sideslip inside the wet zone <= 10 deg, no collision, route completed."""
+    inside = (trace["route_s"] >= zone.s_start) & (trace["route_s"] <= zone.s_end)
+    return (
+        max_sideslip_deg(trace["vx"], trace["vy"], inside) <= A4_SIDESLIP_MAX_DEG
+        and not np.isin(trace["infraction"], (1, 2, 3)).any()  # collision_pedestrian/_vehicle/_static
+        and route_completion >= 1.0
+    )
+
+
 def steady_state_mask(trace: dict[str, np.ndarray], scenario, dt: float = 0.05) -> np.ndarray:
     """True = step kept. Drops the first 5 s, junction windows (+-5 m), brake_flag >= 0.5 and MPC fallbacks."""
     n = len(trace["route_s"])

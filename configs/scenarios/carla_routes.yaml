@@ -135,6 +135,19 @@ wet_curve_fast:
   wetness_cue: true
   cache: {speed_limit: 13.89}
   time_limit_speed: 8.333333333333334
+# A4 confirmation: wet_curve_fast with the zone start drawn per seed (the zone entry resets the car to rest, see
+# results/carla/transfer/a4_confirm_design.md, so the zone start is what varies the run). Grip stays at the calibrated 0.35.
+wet_curve_confirm:
+  town: Town03_Opt
+  start: [-11.97, -204.81, 0.0, -178.6]
+  goal: [-84.97, -151.12, 0.0]
+  friction_zone: [23.0, 89.0, 0.35]
+  zone_start_range: [15.0, 35.0]
+  start_speed_range: [12.0, 14.0]
+  tire_friction_scale: 0.1127
+  wetness_cue: true
+  cache: {speed_limit: 13.89}
+  time_limit_speed: 8.333333333333334
 merge_deadlock:
   town: Town03_Opt
   start: [-85.1, 156.96, 0.0, 89.8]
