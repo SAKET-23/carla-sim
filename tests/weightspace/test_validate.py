@@ -98,7 +98,7 @@ def test_make_eval_fn_runs_gate_seeds_and_caches(zero_policy):
         calls.append(scenario.seed if hasattr(scenario, "seed") else None)
         inf = {"collision_vehicle": 1 if len(calls) == 3 else 0, "off_road_m": 0}
         return EpisodeResult(
-            "x", 0, 1.0, inf, 50.0, 0, 0, 0, 0, 0, 2, 0, 0.5, 9.0, False, 1.0, {"t": np.zeros(7)}
+            "x", 0, 1.0, inf, 50.0, 0, 0, 0, 0, 0, 2, 0, 0, 0.5, 9.0, False, 1.0, {"t": np.zeros(7)}
         )
 
     orig = validate.run_episode

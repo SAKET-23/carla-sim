@@ -44,6 +44,7 @@ def fake_result(seed, T, scenario="wet_curve", slack=0.0, fail_at=None):
         mpc_solve_ms_p50=3.0,
         mpc_solve_ms_p99=8.0,
         mpc_fallbacks=0,
+            mpc_hold_ticks=0,
         slack_friction_steps=0,
         max_lat_accel_ratio=1.02 if fail_at is not None else 0.0,
         min_ttc=10.0,
